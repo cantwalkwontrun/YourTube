@@ -17,8 +17,9 @@ Install the signed build that matches the Android OS ABI. Use armv7 for armeabi-
 - Settings → Casting diagnostics shows receiver state and message counts. Refresh requests the current playlist. Reconnect restarts the listener without deleting the TV link.
 - On Home, select the cast icon next to Search. In the player, open the controls and press Up twice, or move right past Queue. Select **Disconnect device** to pause playback before ending the cast. Your phone stays paired. Cancel leaves playback alone. If the TV cannot confirm the request, check playback on the phone.
 - Settings → Voice search allows speech when Android exposes recognition. Assistant keys reserved by the OS may open its own search. Keyboard input remains available.
-- Home filters only change Home. Search, channel pages, Subscriptions, History, Watch Later and playback queues keep their videos. Select **Hide undated uploads** to exclude uploads without a reliable date while an age limit is active.
-- **Minimum length** and **Maximum length** accept presets and custom values from 1 to 240 minutes. The limits include the exact minute by default. Set the maximum to 10 minutes and turn on **Strict maximum** to keep 9:59 and exclude 10:00. Any active runtime limit excludes live, upcoming and unknown-length videos on Home.
+- Home filters only change Home. Search, channel pages, Subscriptions, History, Watch Later and playback queues keep their videos.
+- Hold OK on a Home video and choose **Filter channel uploads** to set an age limit for that channel. Edit or remove it in **Settings → Home feed → Channel rules**. Other channels have no age limit. Older name-only age rules need to be added again using a video with a channel ID.
+- Under **Count as watched**, 90% hides videos with 10% or less remaining. Home has no minimum or maximum video length.
 
 ## SponsorBlock
 
@@ -42,7 +43,7 @@ Open the player controls and choose **SponsorBlock**. A short press of Menu also
 
 ## Local transfers
 
-Settings → Channel import and export reads and writes channels.json in the directory shown in the dialog. Use a YouTube Master Suite channel export in English (format version 1). Merge keeps unlisted rules. Replacement removes them. Use the YourTube preferences backup for rules without a channel ID, unlimited age or names that Master Suite cannot accept. Home hides uploads when they reach the selected age. Imported Master Suite channel rules keep the boundary and use calendar months and years. Dates shown by YouTube as rounded labels are approximate.
+Settings → Channel import and export reads and writes channels.json in the directory shown in the dialog. Use a YouTube Master Suite channel export in English (format version 1). Merge keeps unlisted rules. Replacement removes them. Use the YourTube preferences backup for rules without a channel ID, unlimited age or names that Master Suite cannot accept. Home keeps uploads exactly at the age limit or with an unknown date. New and imported month and year rules use calendar dates. Dates shown by YouTube as rounded labels are approximate.
 
 Settings → YourTube preferences uses preferences.json in the same app-specific folder. It covers feed filters, channel rules, the Home menu, voice, markers, mini player options, text size, high contrast and reduced motion. Copy files off-device before uninstalling. For the original player, captions and account settings use the existing full Backup/Restore separately. Keep that backup private.
 

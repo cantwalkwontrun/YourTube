@@ -51,6 +51,7 @@ final class SettingsPanel {
         left.setPadding(0,ui.px(10),ui.px(18),0);
         body.addView(left,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
         search = ui.button("Search settings", this::find);
+        ui.filledFocus(search,PANEL);
         search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);
         search.setCompoundDrawablePadding(ui.px(12));
         left.addView(search,MATCH_PARENT,ui.px(54));
@@ -83,7 +84,7 @@ final class SettingsPanel {
             return true;
         });
         search.setOnFocusChangeListener((v,on) -> {
-            if (on) describe("Search settings","Find a Home filter or settings category. Try “watched”, “duration” or “sponsor”. Back clears your search.");
+            if (on) describe("Search settings","Find a Home filter or settings category. Try “watched”, “upload age” or “sponsor”. Back clears your search.");
         });
         refresh();
     }
@@ -153,15 +154,14 @@ final class SettingsPanel {
             row.addView(text,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
             row.addView(status,WRAP_CONTENT,WRAP_CONTENT);
         }
-        ui.focusStyle(row,PANEL);
+        row.setFocusable(true);
+        YourTubeMotion.responsive(row,false);
         boolean contrast=options.highContrast;
-        int idle=contrast?0xff08090c:PANEL;
-        row.setBackground(ui.box(idle,10,contrast?0xff686d78:0));
-        status.setTextColor(contrast?WHITE:"On".equals(value)?0xffff6875:MUTED);
+        ui.filledFocus(row,contrast?0xff08090c:PANEL);
+        int valueColor=contrast?WHITE:"On".equals(value)?0xffff6875:MUTED;
+        status.setTextColor(valueColor);
         row.setOnFocusChangeListener((v,on) -> {
-            row.setBackground(ui.box(on?WHITE:idle,10,contrast?(on?RED:0xff686d78):0));
-            text.setTextColor(on ? 0xff101014 : WHITE);
-            status.setTextColor(on ? 0xff101014 : contrast?WHITE:"On".equals(value) ? 0xffff6875 : MUTED);
+            status.setTextColor(on ? WHITE : valueColor);
             if (on) { selected=key; describe(name,help); }
         });
         String readable=value.replace("›","").trim();
@@ -212,9 +212,9 @@ final class SettingsPanel {
             toggle(name,local,help,()->set.accept(!local));
             return;
         }
-        row(name,"On · General",help+" Turning this off also changes the shared Home filter for all profiles.",
+        row(name,"On · Shared",help+" Turning this off also changes the shared Home filter for all profiles.",
             ()->new YourTubeDialog.Builder(ui.host).setTitle(name)
-                .setMessage("Turn off the shared General filter on Home for all profiles? YourTube will also turn off this Home rule in the current settings. Other sections keep their own filters.")
+                .setMessage("Turn off the shared filter on Home for all profiles? YourTube will also turn off this Home rule in the current settings. Other sections keep their own filters.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Turn off",(d,i)->{
                     if (!active()) return;
                     set.accept(false);
@@ -228,89 +228,6 @@ final class SettingsPanel {
     private static int find(int[] values,int value) {
         for (int i=0;i<values.length;i++) if (value==values[i]) return i;
         return -1;
-    }
-    private static final int[] LENGTH_PRESETS={1,3,5,10,15,20,30,45,60,90,120,180,240};
-    private static final int CUSTOM_GROUP_SIZE=15;
-
-    private void durationRow(boolean min) {
-        String title=min?"Minimum length":"Maximum length";
-        int current=min?f.min:f.max;
-        boolean strict=min?options.strictMinDuration():options.strictMaxDuration();
-        String relation=min?(strict?"Over":"At least"):(strict?"Under":"At most");
-        String status=current==0?"No limit":relation+" "+current+" min";
-        String terms=min?"longer more than over above":"shorter less than under below";
-        String help="Home only. Choose a preset or Custom for 1–240 minutes. A limit hides live, upcoming and unknown-length videos on Home. Other sections stay unchanged.";
-        row(title,status+"  ›",help,()->chooseDuration(min,title,current),
-                SettingsSearch.durationTerms(min),terms,ui.host.getString(com.liskovsoft.smartyoutubetv2.common.R.string.video_duration),
-                ui.host.getString(min?com.liskovsoft.smartyoutubetv2.common.R.string.video_duration_over_20:
-                        com.liskovsoft.smartyoutubetv2.common.R.string.video_duration_under_4));
-        int example=current==0?10:current;
-        String strictHelp=(min?"Over ":"Under ")+example+" min excludes videos exactly "+example+" min long. Turn off to include them.";
-        if (current==0) strictHelp+=" This takes effect when you set a "+(min?"minimum":"maximum")+" length.";
-        row(min?"Strict minimum":"Strict maximum",strict?"On":"Off",strictHelp,()->{
-            if (!strict && f.min>0 && f.min==f.max) {
-                new YourTubeDialog.Builder(ui.host).setTitle("Equal length limits")
-                        .setMessage("Choose different lengths before turning this on. With both limits the same, no video would match.")
-                        .setNegativeButton("Back",null).show();
-                return;
-            }
-            if (min) options.setStrictMinDuration(!strict); else options.setStrictMaxDuration(!strict);
-            save();
-        },"duration length minutes runtime time filter exclude exact",terms);
-    }
-
-    private void chooseDuration(boolean min,String title,int current) {
-        // Either strict bound excludes equal limits. Always keep No limit available.
-        int gap=options.strictMinDuration() || options.strictMaxDuration()?1:0;
-        int low=min || f.min==0?1:f.min+gap;
-        int high=!min || f.max==0?240:f.max-gap;
-        if (low>high) {
-            new YourTubeDialog.Builder(ui.host).setTitle(title)
-                    .setMessage(min?"Increase the maximum above 1 minute or turn off strict limits first.":
-                            "Reduce the minimum below 240 minutes or turn off strict limits first.")
-                    .setNegativeButton("Back",null).show();
-            return;
-        }
-        SortedSet<Integer> values=new TreeSet<>();
-        values.add(0);
-        for (int value:LENGTH_PRESETS) if (value>=low && value<=high) values.add(value);
-        if (current>=low && current<=high) values.add(current);
-        List<Integer> minutes=new ArrayList<>(values);
-        List<String> labels=new ArrayList<>();
-        for (int n:minutes) labels.add(n==0?"No limit":n+" min");
-        labels.add(1,"Custom minutes…");
-        int selected=minutes.indexOf(current);
-        ui.tools.choose(title,labels.toArray(new String[0]),selected>0?selected+1:selected,i->{
-            if (!active()) return;
-            if (i==1) customDuration(min,title,current,low,high);
-            else setDuration(min,minutes.get(i==0?0:i-1));
-        });
-    }
-
-    private void customDuration(boolean min,String title,int current,int low,int high) {
-        // Two short D-pad lists avoid a keyboard or scrolling through 240 values.
-        int size=CUSTOM_GROUP_SIZE;
-        String[] ranges=new String[(high-low)/size+1];
-        for (int i=0;i<ranges.length;i++) {
-            int start=low+i*size, end=Math.min(start+size-1,high);
-            ranges[i]=(start==end?String.valueOf(start):start+"–"+end)+" min";
-        }
-        LivingRoom.Choice selectRange=i->{
-            if (!active()) return;
-            int start=low+i*size;
-            String[] labels=new String[Math.min(size,high-start+1)];
-            for (int j=0;j<labels.length;j++) labels[j]=(start+j)+" min";
-            int selected=current>=start && current<start+labels.length?current-start:-1;
-            ui.tools.choose(title,labels,selected,j->setDuration(min,start+j));
-        };
-        if (ranges.length==1) selectRange.pick(0);
-        else ui.tools.choose(title,ranges,current>=low && current<=high?(current-low)/size:-1,selectRange);
-    }
-
-    private void setDuration(boolean min,int value) {
-        if (!active()) return;
-        if (min) f.min=value; else f.max=value;
-        save();
     }
     private void choice(String name,String help,int index,String[] labels,LivingRoom.Choice action) {
         row(name,labels[index]+"  ›",help,()->ui.tools.choose(name,labels,index,i->{
@@ -383,48 +300,56 @@ final class SettingsPanel {
         rows.removeAllViews();
         search.setText(query.isEmpty() ? "Search settings" : "Search: "+query);
         heading("Home feed");
-        row("Upload age",options.ageLabel(f.age)+"  ›",
-            "Current limit is "+options.ageLabel(f.age)+".\n\n"+(f.age==0 ? "Home includes older uploads." : "Home hides uploads at least "+FeedOptions.ageDuration(f.age)+" old.")+"\n\nChannel rules take priority. History and queues stay unchanged.",
-            ()->ui.tools.choose("Upload age",FeedOptions.LABELS,find(FeedOptions.AGES,f.age),i->{
-                if (!active()) return;
-                f.age=FeedOptions.AGES[i];save();
-            }),FeedOptions.LABELS);
-        toggle("Hide undated uploads",f.hideUndated,
-                "With an age limit, only show uploads whose age can be verified. This can hide videos when YouTube omits the date or uses an unfamiliar format. Any age, live and upcoming videos are unaffected.",
-                ()->f.hideUndated=!f.hideUndated);
+        row("Channel rules",options.rules.length()+" rules  ›",
+            "Upload age applies only to channels you choose on Home. Hold OK on a Home video and choose Filter channel uploads. Edit, disable or remove rules here.",
+            ()->options.manage(ui.host,this::active,this::refresh),FeedOptions.LABELS);
         homeToggle("Hide watched videos",f.hideWatched,MediaServiceData.CONTENT_WATCHED_HOME,
             "Use YouTube progress and local playback history to hide watched videos. Your history stays intact.",value->f.hideWatched=value);
-        if (f.hideWatched || !query.isEmpty()) {
+        if (f.hideWatched || MediaServiceData.instance().isContentHidden(MediaServiceData.CONTENT_WATCHED_HOME) || !query.isEmpty()) {
             int[] thresholds={0,5,10,25,50,75,80,90,95,100};
             String[] names={"Any progress","5%","10%","25%","50%","75%","80%","90%","95%","100%"};
             String summary=!f.hideWatched?"Inactive":f.freshOnly?"Any progress":f.threshold+"%";
-            row("Count as watched",summary+"  ›","Any progress hides videos as soon as you start them. Choose 90% to keep unfinished videos."+
-                (!f.hideWatched?" Turn on Hide watched videos to use this threshold.":""),
+            row("Count as watched",summary+"  ›","Any progress hides videos as soon as you start them. At 90%, videos with 10% or less left are hidden. Videos with more than 10% left stay visible."+
+                (!f.hideWatched?" Choosing a threshold turns on Hide watched videos.":""),
                 ()->ui.tools.choose("Count as watched",names,find(thresholds,f.freshOnly?0:f.threshold),i->{
                     if (!active()) return;
+                    f.hideWatched=true;
                     f.freshOnly=i==0;
                     if (i>0) f.threshold=thresholds[i];
                     save();
                 }),names);
         }
-        row("Channel rules",options.rules.length()+" rules  ›","Override the upload age for a channel or hide all its uploads. Hold OK on a Home video to add a rule. Choose an existing rule here to edit or remove it.",()->options.manage(ui.host,this::active,this::refresh));
+        toggle("Watch progress",options.markers,"Show red progress bars on partially watched Home videos. Choose a watched threshold above Any progress to see them.",()->options.markers=!options.markers);
         homeToggle("Hide Shorts",f.shorts,MediaServiceData.CONTENT_SHORTS_HOME,"Remove videos identified as Shorts from Home.",value->f.shorts=value);
-        heading("Playback");
+        toggle("Hide live streams",f.live,"Hide broadcasts currently live on Home.",()->f.live=!f.live);
+        homeToggle("Hide upcoming streams",f.upcoming,MediaServiceData.CONTENT_UPCOMING_HOME,"Hide scheduled broadcasts and premieres until they start.",value->f.upcoming=value);
+        HomeFilters home=options.home;
+        for (HomeFilters.Rule rule:HomeFilters.Rule.values()) {
+            if (rule==HomeFilters.Rule.MIXES) {
+                homeToggle(rule.title,home.hides(rule),MediaServiceData.CONTENT_MIXES,rule.help,value->home.set(rule,value));
+            } else {
+                toggle(rule.title,home.hides(rule),rule.help,()->home.set(rule,!home.hides(rule)));
+            }
+            if (rule==HomeFilters.Rule.PAID) {
+                choice("Films to show","Filter catalogue films and TV on Home. Unknown prices stay visible unless you hide all films. Only playable cards supplied by YouTube can appear.",
+                        home.films,HomeFilters.FILMS,i->home.films=i);
+            }
+        }
+        choice("Minimum views","Hide videos with fewer views than this count. Videos without a readable view count stay visible.",
+                home.views,HomeFilters.VIEWS,i->home.views=i);
+        heading("Search");
+        toggle("Voice search",options.voice,(ui.host.canSpeak()?"Use the remote microphone for video search.":"No speech service detected. YourTube will open keyboard search.")+" Keyboard search stays available. This does not change the system assistant.",()->options.voice=!options.voice);
+        LivingRoom tools=ui.tools;
+        appearance();
+        heading("SponsorBlock");
         for (SettingsItem item:legacy) if (item.imageResId==com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block)
             row("SponsorBlock",SponsorBlockData.instance(ui.host).isSponsorBlockEnabled()?"On  ›":"Off  ›",
                 "Skip sponsored segments, intros and outros. Choose an action for each category, show timeline markers or exclude channels.",item.onClick,nested(item));
         row("SponsorBlock channel profiles","Manage  ›","Set skip behaviour by channel. Add a channel by ID or edit an existing profile. Choose a non-default setting to save it.",
             ()->SponsorPanel.manage(ui.host,this::active),query.isEmpty()?"":SponsorPanel.profileTerms());
-        heading("More Home filters");
-        durationRow(true);
-        durationRow(false);
-        toggle("Hide live streams",f.live,"Hide broadcasts currently live on Home.",()->f.live=!f.live);
-        homeToggle("Hide upcoming streams",f.upcoming,MediaServiceData.CONTENT_UPCOMING_HOME,"Hide scheduled broadcasts and premieres until they start.",value->f.upcoming=value);
-        heading("Search");
-        toggle("Voice search",options.voice,(ui.host.canSpeak()?"Use the remote microphone for video search.":"No speech service detected. YourTube will open keyboard search.")+" Keyboard search stays available. This does not change the system assistant.",()->options.voice=!options.voice);
-        LivingRoom tools=ui.tools;
-        appearance();
         deArrow();
+        for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_dearrow)
+            row("DeArrow advanced","›","Original language and fallback thumbnail choices.",item.onClick,nested(item));
         heading("Queue and casting");
         row("Up next","Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
@@ -450,7 +375,6 @@ final class SettingsPanel {
             if (!active()) return;
             player.setSubtitleScale(scales[i]/100f);refresh();
         }),Arrays.toString(sizes),"accessibility subtitles closed captions");
-        toggle("Watch progress",options.markers,"Show red progress bars on partially watched Home videos. Choose a watched threshold above Any progress to see them.",()->options.markers=!options.markers);
         String[] styles={"White dot","Red ring","Large ring"};
         choice("Playhead marker","Change the seek bar marker. Takes effect when the player opens.",options.knob,styles,i->options.knob=i);
         heading("Data");
@@ -460,10 +384,14 @@ final class SettingsPanel {
         heading("All settings");
         for (SettingsItem item:legacy) {
             if (item.imageResId == com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block) continue;
-            if (item.imageResId==com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_dearrow) {row("DeArrow advanced","›","Original language and fallback thumbnail choices.",item.onClick,nested(item));continue;}
+            if (item.imageResId==drawable.settings_dearrow) continue;
             row(item.title,"›",helpFor(item),item.onClick,nested(item));
         }
-        if (rows.getChildCount()==0) rows.addView(ui.button("No matches · Clear search",this::clearSearch),MATCH_PARENT,ui.px(60));
+        if (rows.getChildCount()==0) {
+            TextView clear=ui.button("No matches · Clear search",this::clearSearch);
+            ui.filledFocus(clear,PANEL);
+            rows.addView(clear,MATCH_PARENT,ui.px(60));
+        }
         if (restore) {
             View v=rows.findViewWithTag(selected);
             if (v!=null) v.requestFocus();
@@ -480,7 +408,6 @@ final class SettingsPanel {
         if (id==drawable.settings_backup) return "Back up your preferences or restore a saved copy.";
         if (id==drawable.settings_search) return "Choose how video search and suggestions work.";
         if (id==drawable.settings_afr) return "Match the TV refresh rate to the video. The picture may briefly go black.";
-        if (id==drawable.settings_dearrow) return "Use community titles and thumbnails to reduce clickbait.";
         if (id==drawable.settings_app) return "Manage startup, history, profiles and app behaviour.";
         if (id==drawable.settings_about) return "View app information and credits.";
         return "Open "+item.title+" to review its options.";

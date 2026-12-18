@@ -15,6 +15,50 @@ public final class SettingsChecks {
         try { SettingsSchema.normalise(input); throw new AssertionError("Accepted invalid settings"); }
         catch (JSONException expected) {}
     }
+    private static boolean shows(HomeFilters home,String label,boolean movie) {
+        return home.accepts(label,"12:00",null,"Creator","4 days ago",null,false,movie,false);
+    }
+    private static void checkHomeFilters() throws JSONException {
+        HomeFilters h=new HomeFilters();
+        String[] labels={"Mix","Members only","Buy or rent","Featured","Podcast","Playlist","Streamed 3 days ago","Collaboration","Auto-dubbed","Made with AI"};
+        int index=0;
+        for (HomeFilters.Rule r:HomeFilters.Rule.values()) {
+            String label=labels[index++];
+            assert shows(h,label,false);
+            h.set(r,true);
+            assert !shows(h,label,false):r;
+            assert shows(h,"1080p",false);
+            HomeFilters restored=new HomeFilters();
+            restored.read(SettingsSchema.normalise(h.write(sample())));
+            assert !shows(restored,label,false);
+            h.set(r,false);
+        }
+        h.set(HomeFilters.Rule.PAID,true);
+        assert shows(h,"Paid promotion",false);
+        assert shows(h,"Members only",false);
+        assert shows(h,"Rent",true);
+        h.films=1;
+        assert !shows(h,"Rent or buy",true);
+        assert shows(h,"Free with ads",true);
+        assert shows(h,"",true);
+        h.films=2;
+        assert shows(h,"Buy",true);
+        assert !shows(h,"Free with ads",true);
+        h.films=3;
+        assert !shows(h,"",true);
+        h.views=3;
+        assert shows(h,"1K views",false);
+        assert !shows(h,"999 views",false);
+        assert shows(h,"Unknown views",false);
+        h.set(HomeFilters.Rule.FEATURED,true);
+        assert !h.accepts(null,null,"Featured by YouTube",null,null,null,false,false,false);
+        h.set(HomeFilters.Rule.MIXES,true);
+        assert !h.accepts(null,null,null,null,null,"RD123",true,false,false);
+        assert h.accepts(null,null,null,null,null,"PL123",true,false,false);
+        reject(sample().put("members","true"));
+        reject(sample().put("films",4));
+        reject(sample().put("views",-1));
+    }
     public static void main(String[] args) throws Exception {
         java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("export-check");
         java.io.File base=dir.resolve("channels.json").toFile();
@@ -31,11 +75,7 @@ public final class SettingsChecks {
             java.nio.file.Files.deleteIfExists(base.toPath());
             java.nio.file.Files.delete(dir);
         }
-        assert SettingsSearch.matches("duration",SettingsSearch.durationTerms(true));
-        assert SettingsSearch.matches("duration",SettingsSearch.durationTerms(false));
-        assert SettingsSearch.matches("Under 7 min",SettingsSearch.durationTerms(false));
-        assert SettingsSearch.matches("over 239 minutes",SettingsSearch.durationTerms(true));
-        assert !SettingsSearch.matches("Under 7 min",SettingsSearch.durationTerms(true));
+        assert SettingsSearch.matches("upload age","Channel rules","Upload age applies only to channels you choose on Home.");
         assert SettingsSearch.matches("cast sidebar","Casting panel","Compact bar, Sidebar, Hidden");
         assert SettingsSearch.matches("130%", "Text size", "85%,100%,115%,130%");
         assert SettingsSearch.matches("D pad","Video player","D-pad controls");
@@ -48,13 +88,13 @@ public final class SettingsChecks {
         assert SettingsSearch.matches("  ","Controls");
         assert !SettingsSearch.matches("???","Controls");
         assert !SettingsSearch.matches("Privacy","Controls timeout");
+        checkHomeFilters();
         JSONObject legacy=sample();
         JSONObject migrated=SettingsSchema.normalise(legacy);
-        assert !migrated.getBoolean("strictMinDuration") && !migrated.getBoolean("strictMaxDuration");
-        JSONObject bounds=SettingsSchema.normalise(sample().put("max",7).put("strictMaxDuration",true));
-        assert SettingsSchema.normalise(bounds).getBoolean("strictMaxDuration");
-        assert SettingsSchema.diff(migrated,bounds).contains("Strict maximum");
-        assert SettingsSchema.normalise(sample().put("min",7).put("max",7)).getInt("max")==7;
+        JSONObject bounds=SettingsSchema.normalise(sample().put("min",2).put("max",7).put("strictMaxDuration",true).put("hideUndated",true));
+        assert bounds.getInt("min")==0 && bounds.getInt("max")==0 && bounds.getInt("hours")==0;
+        assert !bounds.has("strictMaxDuration") && !bounds.has("hideUndated");
+        assert SettingsSchema.diff(migrated,bounds).isEmpty();
         reject(sample().put("min",7).put("max",7).put("strictMinDuration",true));
         reject(sample().put("min",7).put("max",7).put("strictMaxDuration",true));
         reject(sample().put("strictMinDuration","true"));

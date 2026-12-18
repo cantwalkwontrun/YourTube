@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
 import android.graphics.Color;
@@ -180,9 +181,9 @@ final class YourTubeSurface extends LinearLayout {
         if (border != 0) d.setStroke(px(options.highContrast ? 5 : 3), border);
         return d;
     }
-    private void sidebarStyle(TextView item, int normal) {
+    void filledFocus(View item, int normal) {
         StateListDrawable fill = new StateListDrawable();
-        fill.addState(new int[]{android.R.attr.state_focused},box(0xffc21830,11,0));
+        fill.addState(new int[]{android.R.attr.state_focused},box(FOCUS_FILL,11,0));
         fill.addState(new int[]{},box(normal,11,0));
         item.setBackground(fill);
     }
@@ -423,11 +424,8 @@ final class YourTubeSurface extends LinearLayout {
         View target=inList ? panel.rows.findViewWithTag(previous.selected) : null;
         if (target==null || !target.requestFocus()) first.requestFocus();
     }
-    private boolean lengthLimited() {
-        return options.f.min > 0 || options.f.max > 0;
-    }
     private boolean matchesHome(Video v,long now) {
-        return !v.isUnplayable && (!lengthLimited() || !v.isCollectionCard()) && options.accept(v,now);
+        return !v.isUnplayable && options.accept(v,now);
     }
     void update(VideoGroup group) {
         if (!presenter.isHomeSection()) { if (!presenter.isSettingsSection()) leave(); return; }
@@ -475,20 +473,7 @@ final class YourTubeSurface extends LinearLayout {
             }
             if (v.isUnplayable && group.getAction()!=VideoGroup.ACTION_REMOVE &&
                     group.getAction()!=VideoGroup.ACTION_REMOVE_AUTHOR) continue;
-            // A mix and its first upload can share an ID. When filtering by length, let a
-            // timed upload replace a placeholder, but never let a replay overwrite it.
-            Video existing=source.get(v.videoId);
-            if (group.getAction()==VideoGroup.ACTION_APPEND && existing!=null) {
-                if (existing==v || !lengthLimited() || v.isLive || v.isUpcoming ||
-                        !HomeLayoutPolicy.upgradesRuntime(existing.getDurationMs(),existing.isCollectionCard(),
-                                v.getDurationMs(),v.isCollectionCard())) continue;
-                if (!existing.isCollectionCard()) v.percentWatched=Math.max(v.percentWatched,existing.percentWatched);
-            }
-            // Delayed title/thumbnail callbacks also arrive for the discarded placeholder.
-            if (group.getAction()==VideoGroup.ACTION_SYNC && existing!=null && existing!=v && lengthLimited()
-                    && !v.isSynced && !v.isUpcoming && !v.isLive
-                    && HomeLayoutPolicy.upgradesRuntime(v.getDurationMs(),v.isCollectionCard(),
-                            existing.getDurationMs(),existing.isCollectionCard())) continue;
+            if (group.getAction()==VideoGroup.ACTION_APPEND && source.containsKey(v.videoId)) continue;
             if (group.getAction() == VideoGroup.ACTION_REMOVE) {
                 dismissals.video(v.videoId);
                 source.remove(v.videoId);
@@ -542,22 +527,29 @@ final class YourTubeSurface extends LinearLayout {
         logo.addView(icon, px(194), px(50));
         rail.addView(logo, MATCH_PARENT, px(58));
         Account account = MediaServiceManager.instance().getSelectedAccount();
-        TextView profile = button("  Profile    ›", () -> {
+        int glyphSize=px(35),glyphGap=px(13),glyphInset=px(14);
+        TextView profile = button("Profile    ›", () -> {
             if (authorisedSettings()) AccountSettingsPresenter.instance(host).show();
             else navigate(MediaGroup.TYPE_SETTINGS);
         });
-        sidebarStyle(profile,PANEL);
+        filledFocus(profile,PANEL);
         if (account != null && account.getName() != null) profile.setText(account.getName() + "   ›");
         profile.setContentDescription(account==null || TextUtils.isEmpty(account.getName()) ?
                 "Profile" : "Profile. "+account.getName());
-        if (account != null && account.getAvatarImageUrl() != null) {
-            LinearLayout row = line(false);
-            ImageView avatar = image(22);
-            load(avatar, account.getAvatarImageUrl());
-            row.addView(avatar, px(42), px(42));
-            row.addView(profile, new LayoutParams(0, px(48), 1));
-            rail.addView(row, MATCH_PARENT, px(80));
-        } else rail.addView(profile, MATCH_PARENT, px(64));
+        FrameLayout profileRow=new FrameLayout(host);
+        profile.setPaddingRelative(glyphInset+glyphSize+glyphGap,0,glyphInset,0);
+        profileRow.addView(profile,new FrameLayout.LayoutParams(MATCH_PARENT,px(58),Gravity.CENTER_VERTICAL));
+        ImageView avatar=image(18);
+        avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        android.graphics.drawable.Drawable fallback=host.getDrawable(android.R.drawable.ic_menu_myplaces).mutate();
+        fallback.setTint(WHITE);
+        if (account!=null && !TextUtils.isEmpty(account.getAvatarImageUrl())) {
+            Glide.with(host).load(account.getAvatarImageUrl()).centerCrop().placeholder(fallback).error(fallback).into(avatar);
+        } else avatar.setImageDrawable(fallback);
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(glyphSize,glyphSize,Gravity.START|Gravity.CENTER_VERTICAL);
+        pos.setMarginStart(glyphInset);
+        profileRow.addView(avatar,pos);
+        rail.addView(profileRow,MATCH_PARENT,px(80));
         ScrollView scroll = new ScrollView(host);
         LinearLayout menu = line(true);
         scroll.addView(menu);
@@ -568,12 +560,12 @@ final class YourTubeSurface extends LinearLayout {
             TextView nav = button(item.getTitle(), () -> navigate(item.getId()));
             if (item.getResId() > 0) {
                 android.graphics.drawable.Drawable glyph = host.getDrawable(item.getResId()).mutate();
-                glyph.setBounds(0,0,px(35),px(35));
+                glyph.setBounds(0,0,glyphSize,glyphSize);
                 glyph.setTint(WHITE);
-                nav.setCompoundDrawables(glyph,null,null,null);
-                nav.setCompoundDrawablePadding(px(13));
+                nav.setCompoundDrawablesRelative(glyph,null,null,null);
+                nav.setCompoundDrawablePadding(glyphGap);
             }
-            sidebarStyle(nav, active ? 0xff601b27 : Color.TRANSPARENT);
+            filledFocus(nav, active ? 0xff601b27 : Color.TRANSPARENT);
             nav.setSelected(active);
             if (active) currentNav = nav;
             nav.setOnLongClickListener(x -> {
@@ -788,7 +780,7 @@ final class YourTubeSurface extends LinearLayout {
             String author = v.getAuthor();
             sub.setText(age == null ? v.getSecondTitle() : TextUtils.isEmpty(author) ? age : age+"  ·  "+author);
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
-                    HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs(),lengthLimited()));
+                    HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);
             float progress = options.progress(v);
             watched.setVisibility(options.markers && progress>0 ? VISIBLE : GONE);
@@ -982,11 +974,8 @@ final class HomeDismissals {
 
 final class HomeLayoutPolicy {
     private HomeLayoutPolicy() {}
-    static boolean upgradesRuntime(long previous,boolean previousCollection,long candidate,boolean candidateCollection) {
-        return (previousCollection || previous<=0) && candidate>0 && !candidateCollection;
-    }
-    static String runtimeBadge(String badge,long duration,boolean limited) {
-        if (duration>0 && (limited || badge==null || badge.trim().isEmpty())) return time(duration);
+    static String runtimeBadge(String badge,long duration) {
+        if (duration>0 && (badge==null || badge.trim().isEmpty())) return time(duration);
         return badge==null ? "" : badge;
     }
     static int columns(float width,float font) {

@@ -80,6 +80,8 @@ public interface MediaItem {
      */
     double getRatingScore();
     boolean isMovie();
+    /** Native content labels, separate from the duration badge and creator title. */
+    default String getContentLabels() { return null; }
     boolean hasUploads();
     String getClickTrackingParams();
     String getSearchQuery();

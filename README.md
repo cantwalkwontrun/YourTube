@@ -17,7 +17,9 @@ The package is **app.yourtube.tv**. The signing certificate SHA-256 is **205cf03
 
 ## Filters on Home
 
-Choose **Settings → More Home filters**. For videos shorter than ten minutes, set **Maximum length** to 10 minutes and switch **Strict maximum** on. With it off, a video lasting exactly ten minutes also qualifies. A duration limit excludes live broadcasts, premieres and videos with no known runtime. Search, Subscriptions, channel pages, History and the queue stay available independently of Home filters.
+**Settings → Home feed** groups the controls for watched videos, Shorts, streams, mixes, playlists, podcasts, members-only uploads, paid videos, films and featured content. A 90% watched threshold hides a video once 10% or less remains. The filters use the labels YouTube supplies. Missing prices stay visible unless you hide all films.
+
+Hold **OK** on a Home video and choose **Filter channel uploads** to set an upload age for that channel or hide its uploads. Manage these rules in **Settings → Home feed → Channel rules**. Channels without an enabled rule have no age limit. Video length never restricts Home. These rules leave Search, Subscriptions, channel pages, History and the queue unchanged.
 
 See [TV controls](TV-CONTROLS.md) for remote shortcuts, accessibility options, channel rules, SponsorBlock and backup instructions.
 

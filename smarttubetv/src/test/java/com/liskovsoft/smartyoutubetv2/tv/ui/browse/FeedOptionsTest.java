@@ -21,12 +21,7 @@ public class FeedOptionsTest {
     @Before public void configure() {
         app = RuntimeEnvironment.getApplication();
         options = new FeedOptions(app);
-        options.f.age = 0;
         options.f.hideWatched = false;
-        options.f.min = 3;
-        options.f.max = 7;
-        options.setStrictMinDuration(true);
-        options.setStrictMaxDuration(true);
         assertTrue(options.save(app));
     }
 
@@ -38,34 +33,60 @@ public class FeedOptionsTest {
         return v;
     }
 
-    @Test public void homeReadsBoundsFromDiskAndBackup() throws Exception {
-        FeedOptions restored = new FeedOptions(app);
-        assertTrue(restored.summary().contains("Over 3 min"));
-        assertTrue(restored.summary().contains("Under 7 min"));
-        assertFalse(restored.accept(clip("lower",180000),0));
-        assertTrue(restored.accept(clip("above",180001),0));
-        assertTrue(restored.accept(clip("below",419999),0));
-        assertFalse(restored.accept(clip("upper",420000),0));
-        JSONObject legacy = restored.snapshot();
-        legacy.remove("strictMinDuration");
-        legacy.remove("strictMaxDuration");
-        assertTrue(restored.prefs.setProfileData(FeedOptions.KEY,legacy.toString()));
-        restored.read();
-        assertTrue(restored.accept(clip("lower",180000),0));
-        assertTrue(restored.accept(clip("upper",420000),0));
+    @Test public void oldProfileLimitsNeverLeakAcrossChannels() throws Exception {
+        JSONObject previous=options.snapshot().put("hours",168).put("hideUndated",true)
+                .put("min",3).put("max",7).put("strictMaxDuration",true);
+        previous.getJSONObject("channels")
+                .put("limited",new JSONObject().put("name","Example").put("age",24))
+                .put("disabled",new JSONObject().put("name","Example").put("age",24).put("enabled",false))
+                .put("longer",new JSONObject().put("name","Example").put("age",720));
+        assertTrue(options.prefs.setProfileData(FeedOptions.KEY,previous.toString()));
+        options.read();
+        for (long duration : new long[]{-1,60000,240000,7200000}) {
+            Video v=clip("example",duration);
+            v.secondTitle="2 weeks ago";
+            assertTrue(options.accept(v,0));
+            v.channelId="limited";
+            assertFalse(options.accept(v,0));
+            for (String channel : new String[]{"other","disabled","longer"}) {
+                v.channelId=channel;
+                assertTrue(channel,options.accept(v,0));
+            }
+            v.channelId="limited";
+            v.secondTitle=null;
+            assertTrue(options.accept(v,0));
+        }
+        for (JSONObject data : new JSONObject[]{options.snapshot(),SettingsSchema.normalise(previous)}) {
+            for (String key : new String[]{"hours","min","max"}) assertEquals(0,data.getInt(key));
+            assertFalse(data.has("hideUndated"));
+            assertEquals(3,data.getJSONObject("channels").length());
+        }
+    }
+
+    @Test public void membershipIsBasedOnMetadataAndSurvivesReload() throws Exception {
+        options.home.set(HomeFilters.Rule.MEMBERS,true);
+        assertTrue(options.save(app));
+        FeedOptions restored=new FeedOptions(app);
+        Video v=clip("member",300000);
+        v.title="Members only";
+        assertTrue(restored.accept(v,0));
+        v.badge="Members only";
+        assertFalse(restored.accept(v,0));
+        v.badge="Paid promotion";
+        assertTrue(restored.accept(v,0));
     }
 
     @Test public void stalePickerCannotReplaceANewerFilter() {
         FeedOptions first = new FeedOptions(app);
-        options.f.max = 11;
+        options.f.threshold = 11;
         assertTrue(options.save(app));
-        first.f.max = 10;
+        first.f.threshold = 10;
         assertFalse(first.save(app));
-        assertEquals(11,first.f.max);
-        assertEquals(11,new FeedOptions(app).f.max);
+        assertEquals(11,first.f.threshold);
+        assertEquals(11,new FeedOptions(app).f.threshold);
     }
 
-    @Test public void alternatingProfilesNeverShareDurationChoices() throws Exception {
+    @Test public void alternatingProfilesNeverShareWatchThresholds() throws Exception {
         java.lang.reflect.Method select=options.prefs.getClass().getDeclaredMethod("setProfileName",String.class);
         select.setAccessible(true);
         options.prefs.enableMultiProfiles(true);
@@ -74,14 +95,12 @@ public class FeedOptionsTest {
             select.invoke(options.prefs,"test"+user);
             FeedOptions current=new FeedOptions(app);
             if (i<2) {
-                current.f.max=user==0 ? 7 : 23;
-                current.setStrictMaxDuration(user==0);
+                current.f.threshold=user==0 ? 7 : 23;
                 assertTrue(current.save(app));
             }
-            assertEquals(user==0 ? 7 : 23,current.f.max);
-            assertEquals(user==0,current.strictMaxDuration());
+            assertEquals(user==0 ? 7 : 23,current.f.threshold);
             select.invoke(options.prefs,"test"+(1-user));
-            current.f.max=100;
+            current.f.threshold=100;
             assertFalse(current.save(app));
         }
     }
@@ -93,7 +112,7 @@ public class FeedOptionsTest {
         for (JSONObject data : new JSONObject[]{options.snapshot(),SettingsSchema.normalise(old)}) {
             assertFalse(data.getBoolean("search"));
             assertFalse(data.getBoolean("subscriptions"));
-            assertEquals(7,data.getInt("max"));
+            assertEquals(0,data.getInt("max"));
         }
     }
 }

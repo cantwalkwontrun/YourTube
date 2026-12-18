@@ -20,18 +20,6 @@ final class SettingsSearch {
         }
         return SEPARATOR.matcher(DECIMAL.matcher(result).replaceAll(".")).replaceAll(" ").trim();
     }
-    private static final String DURATIONS = durationValues();
-
-    private static String durationValues() {
-        StringBuilder values = new StringBuilder("duration minutes runtime time filter custom");
-        for (int i = 1; i <= 240; i++) values.append(' ').append(i);
-        return values.toString();
-    }
-
-    static String durationTerms(boolean minimum) {
-        return DURATIONS + (minimum ? " minimum longer more than over above" : " maximum shorter less than under below");
-    }
-
     static boolean matches(String query,String... fields) {
         if (query.trim().isEmpty()) return true;
         String keywords=fold(query);

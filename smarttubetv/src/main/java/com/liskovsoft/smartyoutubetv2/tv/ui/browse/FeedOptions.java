@@ -13,13 +13,14 @@ import org.json.*;
 import java.util.*;
 
 public final class FeedOptions {
-    static final int[] AGES = {24,48,72,168,336,720,2160,4320,8760,0};
+    static final int[] AGES = {24,48,72,168,336,720,2160,4320,8760};
     static final String[] LABELS = {"Last 24 hours","Last 2 days","Last 3 days","Last 7 days","Last 2 weeks",
-        "Last month","Last 3 months","Last 6 months","Last year","Any age"};
+        "Last month","Last 3 months","Last 6 months","Last year"};
     static final String KEY = YourTubeAppearance.KEY;
     final AppPrefs prefs;
     final PlayerData player;
     final VideoStateService history;
+    final HomeFilters home=new HomeFilters();
     final FeedFilter f = new FeedFilter();
     private String loadedScope, loadedData;
     JSONObject rules;
@@ -82,30 +83,15 @@ public final class FeedOptions {
         knob=index(obj,"knob",1,2);
         preview=index(obj,"preview",3,3);
         menu=SettingsSchema.menu(obj);
-        f.age = obj.optInt("hours",168);
-        f.hideUndated = obj.optBoolean("hideUndated",false);
+        home.read(obj);
         f.hideWatched = obj.optBoolean("watched",true);
         f.freshOnly = obj.optBoolean("fresh",true);
         f.threshold = obj.optInt("percent",90);
         f.shorts = obj.optBoolean("shorts",true);
         f.live = obj.optBoolean("live",false);
         f.upcoming = obj.optBoolean("upcoming",true);
-        f.min = index(obj,"min",0,240);
-        f.max = index(obj,"max",0,240);
-        if (f.max > 0 && f.max < f.min) f.max = 0;
-        f.strictMinDuration = f.strictMaxDuration = false;
-        setStrictMinDuration(obj.optBoolean("strictMinDuration"));
-        setStrictMaxDuration(obj.optBoolean("strictMaxDuration"));
         rules = obj.optJSONObject("channels");
         if (rules == null) rules = new JSONObject();
-    }
-    boolean strictMinDuration() { return f.strictMinDuration; }
-    boolean strictMaxDuration() { return f.strictMaxDuration; }
-    void setStrictMinDuration(boolean strict) {
-        if (!strict || f.min == 0 || f.min != f.max) f.strictMinDuration = strict;
-    }
-    void setStrictMaxDuration(boolean strict) {
-        if (!strict || f.max == 0 || f.min != f.max) f.strictMaxDuration = strict;
     }
     boolean save(Context context) {
         String data=snapshot().toString();
@@ -125,11 +111,9 @@ public final class FeedOptions {
     }
     JSONObject snapshot() {
         try {
-            return new JSONObject().put("hours",f.age).put("watched",f.hideWatched)
-                .put("hideUndated",f.hideUndated)
+            return home.write(new JSONObject()).put("hours",0).put("watched",f.hideWatched)
                 .put("fresh",f.freshOnly).put("percent",f.threshold).put("shorts",f.shorts)
-                .put("live",f.live).put("upcoming",f.upcoming).put("min",f.min).put("max",f.max)
-                .put("strictMinDuration",strictMinDuration()).put("strictMaxDuration",strictMaxDuration())
+                .put("live",f.live).put("upcoming",f.upcoming).put("min",0).put("max",0)
                 .put("channels",rules).put("search",false).put("subscriptions",false)
                 .put("layout",layout).put("panel",panel).put("tile",tile).put("text",text)
                 .put("timeoutSeconds",Math.max(0,Math.min(15,player.getUiHideTimeoutSec()))).put("margin",margin)
@@ -140,7 +124,7 @@ public final class FeedOptions {
     }
     String ageLabel(int hours) {
         for (int i=0;i<AGES.length;i++) if (hours == AGES[i]) return LABELS[i];
-        return hours == -1 ? "Hidden" : hours > 0 ? ageDuration(hours) : "Home default";
+        return hours == -1 ? "Hidden" : hours > 0 ? ageDuration(hours) : "Any age";
     }
     String channelAgeLabel(JSONObject rule) {
         int hours=rule.optInt("age");
@@ -156,9 +140,6 @@ public final class FeedOptions {
     }
     String summary() {
         return (f.hideWatched ? f.freshOnly ? "Unwatched" : "Under "+f.threshold+"% watched" : "All videos")
-                + "  ·  " + ageLabel(f.age)
-                + (f.min>0 ? (strictMinDuration() ? "  ·  Over " : "  ·  At least ")+f.min+" min" : "")
-                + (f.max>0 ? (strictMaxDuration() ? "  ·  Under " : "  ·  At most ")+f.max+" min" : "")
                 + (rules.length()>0 ? "  ·  Channel rules" : "");
     }
     float progress(Video v) {
@@ -172,32 +153,34 @@ public final class FeedOptions {
                 v.secondTitle == null ? null : v.secondTitle.toString());
     }
     boolean accept(Video v, long now) {
+        if (!home.accepts(v.mediaItem==null ? null : v.mediaItem.getContentLabels(),v.badge,v.getGroupTitle(),
+                v.author,v.secondTitle,v.playlistId,v.itemType==com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST,
+                v.isMovie,v.isLiveEnd)) return false;
         float progress = progress(v);
         // A shared Home rule is a fallback. An explicit profile threshold takes precedence.
         if (f.hiddenBySharedProgress(
                 com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().isContentHidden(
                         com.liskovsoft.youtubeapi.service.internal.MediaServiceData.CONTENT_WATCHED_HOME), progress, v.isLive)) return false;
-        JSONObject rule = rules.optJSONObject(key(v));
-        if (rule != null && !rule.optBoolean("enabled",true)) rule=null;
-        return f.acceptsUpload(uploadText(v),v.mediaItem == null ? -1 : v.mediaItem.getPublishedDate(),now,
-                rule == null ? -2 : rule.optInt("age",-2),rule == null ? null : rule.optString("sourceUnit",null),
-                progress,v.getDurationMs(),v.isShorts,v.isLive,v.isUpcoming);
-    }
-    private String key(Video v) {
-        if (!TextUtils.isEmpty(v.channelId) && rules.has(v.channelId)) return v.channelId;
-        // Edit the same fallback that actually filters this upload, even if an ID became available.
-        String name = v.getAuthor();
-        if (!TextUtils.isEmpty(name) && (TextUtils.isEmpty(v.channelId) || rules.has("name:"+name))) return "name:"+name;
-        return TextUtils.isEmpty(v.channelId) ? "" : v.channelId;
+        JSONObject rule = TextUtils.isEmpty(v.channelId) ? null : rules.optJSONObject(v.channelId);
+        // Keep legacy name-only blocks, but never apply an age limit by display name.
+        if (rule==null && rules.length()>0 && !TextUtils.isEmpty(v.getAuthor())) {
+            JSONObject legacy=rules.optJSONObject("name:"+v.getAuthor());
+            if (legacy!=null && legacy.optInt("age")==-1) rule=legacy;
+        }
+        if (rule==null || !rule.optBoolean("enabled",true)) {
+            return f.accepts(progress,v.isShorts,v.isLive,v.isUpcoming);
+        }
+        return f.acceptsUpload(uploadText(v),v.mediaItem==null ? -1 : v.mediaItem.getPublishedDate(),now,
+                rule.optInt("age",0),rule.optString("sourceUnit",null),progress,v.isShorts,v.isLive,v.isUpcoming);
     }
     interface Access { boolean allowed(); }
     void editChannel(Context ctx, Video v, Access access, Runnable done) {
         String name = v.getAuthor();
-        if (TextUtils.isEmpty(name) && TextUtils.isEmpty(v.channelId)) {
-            Toast.makeText(ctx,"Channel details unavailable for this video",Toast.LENGTH_SHORT).show();
+        if (TextUtils.isEmpty(v.channelId)) {
+            Toast.makeText(ctx,"Channel ID unavailable. Try another video from this channel.",Toast.LENGTH_SHORT).show();
             return;
         }
-        edit(ctx,key(v),TextUtils.isEmpty(name) ? v.channelId : name,access,done);
+        edit(ctx,v.channelId,TextUtils.isEmpty(name) ? v.channelId : name,access,done);
     }
     void manage(Context ctx, Access access, Runnable done) {
         List<String> keys = new ArrayList<>(), labels = new ArrayList<>();
@@ -207,7 +190,8 @@ public final class FeedOptions {
             if (rule == null) continue;
             keys.add(id);
             String name=rule.optString("name").trim();
-            labels.add((name.isEmpty()?id:name)+"  ·  "+(rule.optBoolean("enabled",true)?channelAgeLabel(rule):"Disabled"));
+            boolean needsId=id.startsWith("name:") && rule.optInt("age")>0;
+            labels.add((name.isEmpty()?id:name)+"  ·  "+(needsId?"Needs channel ID":rule.optBoolean("enabled",true)?channelAgeLabel(rule):"Disabled"));
         }
         YourTubeDialog.Builder dialog = new YourTubeDialog.Builder(ctx).setTitle("Channel rules");
         if (keys.isEmpty()) dialog.setMessage("Hold OK on a Home video and choose Filter channel uploads to add a rule.");
@@ -221,8 +205,26 @@ public final class FeedOptions {
     }
     private void edit(Context ctx,String id,String name,Access access,Runnable done) {
         JSONObject existing=rules.optJSONObject(id);
+        boolean scoped=prefs.isMultiProfilesEnabled();
+        String previous=prefs.getProfileData(KEY);
+        Object owner=com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount();
+        Access current=()->access.allowed() && scoped==prefs.isMultiProfilesEnabled() &&
+                TextUtils.equals(previous,prefs.getProfileData(KEY)) &&
+                owner==com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount();
+        if (id.startsWith("name:")) {
+            new YourTubeDialog.Builder(ctx).setTitle(name)
+                .setMessage("This older rule uses a name. Only full blocks still apply. To set an age limit, add a rule from a Home video.")
+                .setItems(new String[]{"Remove rule"},(d,i)->{
+                    if (current.allowed() && rules.optJSONObject(id)==existing) {
+                        rules.remove(id);
+                        save(ctx);
+                        done.run();
+                    }
+                }).setNegativeButton("Cancel",null).show();
+            return;
+        }
         String[] choices = new String[LABELS.length+(existing==null?2:3)];
-        choices[0]="Use Home default (remove rule)";
+        choices[0]=existing==null ? "No upload limit" : "Remove rule";
         choices[1]="Hide all uploads";
         System.arraycopy(LABELS,0,choices,2,LABELS.length);
         if (existing!=null) choices[choices.length-1]=existing.optBoolean("enabled",true)?"Disable rule":"Enable rule";
@@ -232,16 +234,11 @@ public final class FeedOptions {
             selected=age==-1?1:-1;
             for (int i=0;i<AGES.length;i++) if (age==AGES[i]) selected=i+2;
         }
-        boolean scoped=prefs.isMultiProfilesEnabled();
-        String previous=prefs.getProfileData(KEY);
-        Object owner=com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount();
         String status=existing==null ? "" : " · "+channelAgeLabel(existing);
         if (existing!=null && !existing.optBoolean("enabled",true)) status+=" (disabled)";
         YourTubeDialog.Builder editor=new YourTubeDialog.Builder(ctx).setTitle(name+" · Uploads"+status);
-        if (id.startsWith("name:")) editor.setMessage("This rule matches all channels with this name.");
         editor.setSelectedIndex(selected).setItems(choices,(d,i) -> {
-            if (!access.allowed() || scoped!=prefs.isMultiProfilesEnabled() || !TextUtils.equals(previous,prefs.getProfileData(KEY)) ||
-                    owner!=com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount()) {
+            if (!current.allowed()) {
                 Toast.makeText(ctx,"Settings changed. Reopen channel rules.",Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -251,7 +248,11 @@ public final class FeedOptions {
                 else {
                     JSONObject rule=existing==null ? new JSONObject().put("enabled",true) : existing;
                     if (i==1 && rule.optInt("age")>0) rule.put("blockedAge",rule.optInt("age"));
-                    if (i!=1) {rule.remove("blockedAge");rule.remove("sourceUnit");}
+                    if (i!=1) {
+                        rule.remove("blockedAge");
+                        int hours=AGES[i-2];
+                        rule.put("sourceUnit",hours==8760?"years":hours%720==0?"months":hours%168==0?"weeks":"days");
+                    }
                     rules.put(id,rule.put("name",name).put("age",i==1 ? -1 : AGES[i-2]));
                 }
                 save(ctx);

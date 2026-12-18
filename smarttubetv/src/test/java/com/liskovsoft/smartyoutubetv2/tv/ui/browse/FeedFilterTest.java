@@ -11,19 +11,22 @@ public class FeedFilterTest {
         f.freshOnly = false;
         f.threshold = 95;
         assertFalse(f.hiddenBySharedProgress(true,90,false));
-        assertTrue(f.accepts(1,0,90,60000,false,false,false));
-        assertFalse(f.accepts(1,0,95,60000,false,false,false));
+        assertTrue(f.accepts(90,false,false,false));
+        assertFalse(f.accepts(95,false,false,false));
         f.hideWatched = false;
         assertTrue(f.hiddenBySharedProgress(true,90,false));
         assertFalse(f.hiddenBySharedProgress(false,90,false));
     }
-    private boolean normal(int hours, int rule, float progress, long duration) {
-        return f.accepts(hours,rule,progress,duration,false,false,false);
+    private boolean normal(int hours, int rule, float progress) {
+        long now=noon(2026,3,31);
+        return f.acceptsUpload(null,hours<0 ? -1 : now-hours*3600000L,now,rule,null,progress,false,false,false);
     }
     @Test public void uploadAge() {
-        assertTrue(normal(167,-2,0,1000));
-        assertFalse(normal(168,-2,0,1000));
-        assertTrue(normal(-1,-2,-1,-1));
+        assertTrue(normal(167,-2,0));
+        assertTrue(normal(168,-2,0));
+        assertTrue(normal(168,168,0));
+        assertFalse(normal(169,168,0));
+        assertTrue(normal(-1,-2,-1));
         assertEquals(168,FeedFilter.hours("Alex • 50K views • 1 week ago",-1,0));
         assertEquals(2,FeedFilter.hours("Premiered 2 hours ago",-1,0));
         assertEquals(1,FeedFilter.hours("an hour ago",-1,0));
@@ -52,22 +55,22 @@ public class FeedFilterTest {
         return c.getTimeInMillis();
     }
     private boolean keep(String text, long now, int hours, String unit) {
-        return f.acceptsUpload(text,-1,now,hours,unit,0,90000,false,false,false);
+        return f.acceptsUpload(text,-1,now,hours,unit,0,false,false,false);
     }
     @Test public void importedRuleUsesStrictCutoffAndPreciseMilliseconds() {
         long now=noon(2026,3,31);
         assertTrue(keep("7 days ago",now,168,"weeks"));
         assertTrue(keep("1 wk ago",now,168,"weeks"));
-        assertFalse(keep("1 wk ago",now,168,null));
-        assertFalse(keep("1 wk ago",now,-2,"weeks"));
+        assertTrue(keep("1 wk ago",now,168,null));
+        assertTrue(keep("1 wk ago",now,-2,"weeks"));
         assertFalse(keep("8 days ago",now,168,"weeks"));
         assertTrue(keep("2026-03-24T12:00:00Z",now,168,"weeks"));
         assertFalse(keep("2026-03-24T11:59:59.999Z",now,168,"weeks"));
         assertTrue(keep("2026-03-24T12:00:00.1Z",now,168,"weeks"));
-        assertFalse(keep("2026-03-24T12:00:00Z",now,-2,null));
+        assertTrue(keep("2026-03-24T12:00:00Z",now,-2,null));
         assertTrue(keep("2026-03-24T12:00:00.001Z",now,-2,null));
-        assertTrue(f.acceptsUpload(null,now-86400000L,now,24,"days",0,90000,false,false,false));
-        assertFalse(f.acceptsUpload(null,now-86400001L,now,24,"days",0,90000,false,false,false));
+        assertTrue(f.acceptsUpload(null,now-86400000L,now,24,"days",0,false,false,false));
+        assertFalse(f.acceptsUpload(null,now-86400001L,now,24,"days",0,false,false,false));
     }
     @Test public void calendarUnitsHandleShortMonthsAndLeapYears() {
         long march=noon(2026,3,31);
@@ -89,7 +92,7 @@ public class FeedFilterTest {
         for (String text:new String[]{"2025-01-01","2025-01-01T10:00:00Z","1 Jan 2025","Jan 1, 2025",
                 "Premiered on January 1, 2025","Streamed 2 weeks ago","Alex • 45K views • 2 years ago"}) {
             assertFalse(text,keep(text,now,168,"weeks"));
-            assertFalse(text,keep(text,now,-2,null));
+            assertTrue(text,keep(text,now,-2,null));
         }
         for (String text:new String[]{"","News from 10 years ago","35K views","vor 2 Jahren",
                 "2026-02-31","2028-01-01","Feb 31, 2025","1 yr ago tomorrow","2 w ago",
@@ -111,33 +114,28 @@ public class FeedFilterTest {
     @Test public void importedDatesCannotBypassPlaybackFilters() {
         long now=noon(2026,3,31);
         f.upcoming=false;
-        assertTrue(f.acceptsUpload("2 years ago",-1,now,24,"days",0,-1,false,true,false));
-        assertTrue(f.acceptsUpload("2 years ago",-1,now,24,"days",0,-1,false,false,true));
+        assertTrue(f.acceptsUpload("2 years ago",-1,now,24,"days",0,false,true,false));
+        assertTrue(f.acceptsUpload("2 years ago",-1,now,24,"days",0,false,false,true));
         assertFalse(keep("1 day ago",now,-1,"days"));
-        assertFalse(f.acceptsUpload("1 day ago",-1,now,24,"days",20,90000,false,false,false));
-        f.max=1;
-        assertFalse(keep("1 day ago",now,24,"days"));
-        assertFalse(f.acceptsUpload("1 day ago",-1,now,24,"days",0,-1,false,true,false));
+        assertFalse(f.acceptsUpload("1 day ago",-1,now,24,"days",20,false,false,false));
     }
-    @Test public void undatedUploadsCanBeExcludedOnlyWhenAnAgeLimitApplies() {
+    @Test public void uncertainDatesStayVisibleUnlessChannelIsBlocked() {
         long now=noon(2026,3,31);
-        assertTrue(keep("No date",now,-2,null));
-        f.hideUndated=true;
-        assertFalse(keep("No date",now,-2,null));
-        assertFalse(keep("No date",now,720,"months"));
-        for (String date : new String[]{"2026-03-31","31 March 2026","Mar 31, 2026"}) {
+        for (String date : new String[]{"No date","2026-04-01","2026-03-31T13:00:00Z"}) {
+            assertTrue(keep(date,now,24,null));
             assertTrue(keep(date,now,720,"months"));
-            assertTrue(keep(date,now,-2,null));
+            assertFalse(keep(date,now,-1,null));
         }
-        assertFalse(keep("2026-04-01",now,-2,null));
-        assertFalse(keep("2026-03-31T13:00:00Z",now,-2,null));
-        assertTrue(keep("No date",now,0,null));
-        assertTrue(keep("1 hour ago",now,-2,null));
-        f.age=0;
-        assertTrue(keep("No date",now,-2,null));
-        assertFalse(keep("No date",now,24,null));
     }
 
+    @Test public void ninetyPercentIsInclusiveForBothSources() {
+        f.freshOnly=false;
+        f.threshold=90;
+        assertTrue(f.accepts(FeedFilter.progress(89,0,0,0),false,false,false));
+        assertFalse(f.accepts(FeedFilter.progress(90,0,0,0),false,false,false));
+        assertTrue(f.accepts(FeedFilter.progress(0,89999,100000,0),false,false,false));
+        assertFalse(f.accepts(FeedFilter.progress(0,90000,100000,0),false,false,false));
+    }
     @Test public void watchedSources() {
         assertEquals(90f,FeedFilter.progress(10,900,-1,1000),0f);
         assertEquals(96f,FeedFilter.progress(96,100,1000,2000),0f);
@@ -146,89 +144,25 @@ public class FeedFilterTest {
         assertEquals(10f,FeedFilter.progress(Float.NaN,100,1000,-1),0f);
     }
     @Test public void channelOverrides() {
-        assertTrue(normal(720,0,0,0));
-        assertTrue(normal(170,336,0,0));
-        assertFalse(normal(25,24,0,0));
-        assertFalse(normal(-1,-1,0,0));
-        assertFalse(f.accepts(0,-1,0,0,false,true,false));
+        assertTrue(normal(720,0,0));
+        assertTrue(normal(170,336,0));
+        assertFalse(normal(25,24,0));
+        assertFalse(normal(-1,-1,0));
+        assertFalse(f.acceptsUpload(null,-1,0,-1,null,0,false,true,false));
     }
     @Test public void progress() {
-        assertFalse(normal(1,-2,0.1f,0));
+        assertFalse(normal(1,-2,0.1f));
         f.freshOnly=false;
-        assertTrue(normal(1,-2,89.9f,0));
-        assertFalse(normal(1,-2,90,0));
+        assertTrue(normal(1,-2,89.9f));
+        assertFalse(normal(1,-2,90));
         f.hideWatched=false;
-        assertTrue(normal(1,-2,100,0));
+        assertTrue(normal(1,-2,100));
     }
-    @Test public void formatAndDuration() {
-        f.min=5; f.max=10;
-        assertTrue(normal(1,-2,0,300000));
-        assertTrue(normal(1,-2,0,600000));
-        assertFalse(normal(1,-2,0,299999));
-        assertFalse(normal(1,-2,0,600001));
-        assertFalse(normal(1,-2,0,-1));
-        assertFalse(f.accepts(0,-2,0,0,true,false,false));
-        assertFalse(f.accepts(500,-2,0,100,false,true,false));
-        assertFalse(f.accepts(0,-2,0,0,false,false,true));
-    }
-    @Test public void durationLimitsRequireKnownRuntime() {
-        f.upcoming=false;
-        f.shorts=false;
-        for (int mode=0;mode<4;mode++) {
-            f.min=(mode & 1)==0 ? 0 : 5;
-            f.max=(mode & 2)==0 ? 0 : 10;
-            for (long unknown : new long[]{0, -1, Long.MIN_VALUE + 1}) {
-                assertEquals(mode==0,normal(1,0,0,unknown));
-                assertEquals(mode==0,f.accepts(1,-2,0,unknown,true,false,false));
-            }
-            assertEquals(mode==0,f.accepts(500,-2,0,360000,false,true,false));
-            assertEquals(mode==0,f.accepts(1,-2,0,360000,false,false,true));
-            assertTrue(normal(1,-2,0,360000));
-        }
-    }
-    @Test public void lessThanDoesNotRoundDownToMinutes() {
-        f.max=10;
-        f.strictMaxDuration=true;
-        assertTrue(normal(1,-2,0,1));
-        assertTrue(normal(1,-2,0,599000));
-        assertTrue(normal(1,-2,0,599999));
-        assertFalse(normal(1,-2,0,600000));
-        assertFalse(normal(1,-2,0,600001));
-        assertFalse(normal(1,-2,0,601000));
-        assertFalse(normal(1,-2,0,14400000));
-    }
-    @Test public void moreThanDoesNotRoundUpOrTruncate() {
-        f.min=60;
-        f.strictMinDuration=true;
-        assertFalse(normal(1,-2,0,3599000));
-        assertFalse(normal(1,-2,0,3599999));
-        assertFalse(normal(1,-2,0,3600000));
-        assertTrue(normal(1,-2,0,3600001));
-        assertTrue(normal(1,-2,0,3601000));
-        assertTrue(normal(1,-2,0,14400000));
-    }
-    @Test public void rangeEndpointsAreIndependent() {
-        f.min=5;
-        f.max=240;
-        for (int mode=0;mode<4;mode++) {
-            f.strictMinDuration=(mode & 1)!=0;
-            f.strictMaxDuration=(mode & 2)!=0;
-            assertEquals(!f.strictMinDuration,normal(1,-2,0,300000));
-            assertTrue(normal(1,-2,0,300001));
-            assertTrue(normal(1,-2,0,14399999));
-            assertEquals(!f.strictMaxDuration,normal(1,-2,0,14400000));
-            assertFalse(normal(1,-2,0,14400001));
-            assertFalse(normal(1,-1,0,360000));
-            assertFalse(normal(1,-2,1,360000));
-        }
-        f.min=f.max=0;
-        assertTrue(normal(1,-2,0,-1));
-        assertTrue(normal(1,-2,0,14400001));
-    }
-    @Test public void equalInclusiveLimitsMatchOnlyExactLength() {
-        f.min=f.max=15;
-        assertFalse(normal(1,-2,0,899999));
-        assertTrue(normal(1,-2,0,900000));
-        assertFalse(normal(1,-2,0,900001));
+    @Test public void formatFiltersRemainIndependentOfChannelRules() {
+        assertFalse(f.accepts(0,true,false,false));
+        assertFalse(f.accepts(0,false,false,true));
+        assertTrue(f.accepts(0,false,true,false));
+        f.live=true;
+        assertFalse(f.accepts(0,false,true,false));
     }
 }

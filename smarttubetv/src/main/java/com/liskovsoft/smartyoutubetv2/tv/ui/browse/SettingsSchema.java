@@ -47,6 +47,16 @@ final class SettingsSchema {
             if (!value.has(key)) value.put(key,false);
             else require(value.get(key) instanceof Boolean);
         }
+        for (HomeFilters.Rule rule:HomeFilters.Rule.values()) {
+            known.add(rule.key);
+            if (!value.has(rule.key)) value.put(rule.key,false);
+            else require(value.get(rule.key) instanceof Boolean);
+        }
+        for (String key:new String[]{"films","views"}) {
+            known.add(key);
+            if (!value.has(key)) value.put(key,0);
+            integer(value,key,0,("films".equals(key)?HomeFilters.FILMS:HomeFilters.VIEWS).length-1);
+        }
         Collections.addAll(known,BOOL);
         Collections.addAll(known,DISPLAY);
         for(Iterator<String> it=value.keys();it.hasNext();) require(known.contains(it.next()));
@@ -58,6 +68,11 @@ final class SettingsSchema {
         require(max==0 || min<max || (min==max && !value.getBoolean("strictMinDuration")
                 && !value.getBoolean("strictMaxDuration")));
         integer(value,"hours",0,8760);
+        // Keep v1 backups readable without restoring retired Home filters.
+        value.put("hours",0).put("min",0).put("max",0);
+        value.remove("strictMinDuration");
+        value.remove("strictMaxDuration");
+        value.remove("hideUndated");
         integer(value,"knob",0,2);
         integer(value,"preview",0,3);
         integer(value,"percent",1,100);
@@ -104,6 +119,8 @@ final class SettingsSchema {
 
     private static String label(String key) {
         switch(key) {
+            case "films":return "Films to show";
+            case "views":return "Minimum views";
             case "layout":return "Interface size";
             case "panel":return "Casting panel";
             case "tile":return "Queue thumbnails";
@@ -111,18 +128,12 @@ final class SettingsSchema {
             case "margin":return "Screen margins";
             case "knob":return "Playhead marker";
             case "timeoutSeconds":return "Controls timeout (s)";
-            case "hours":return "Upload age (hours)";
-            case "hideUndated":return "Hide undated uploads";
             case "percent":return "Watched threshold (%)";
             case "fresh":return "Count any progress";
             case "watched":return "Hide watched";
             case "shorts":return "Hide Shorts";
             case "live":return "Hide live streams";
             case "upcoming":return "Hide upcoming";
-            case "min":return "Minimum length (min)";
-            case "max":return "Maximum length (min)";
-            case "strictMinDuration":return "Strict minimum";
-            case "strictMaxDuration":return "Strict maximum";
             case "markers":return "Watch progress";
             case "reduceMotion":return "Reduce motion";
             case "highContrast":return "High contrast";
@@ -135,6 +146,8 @@ final class SettingsSchema {
         if (!(raw instanceof Integer)) return String.valueOf(raw);
         int i=(Integer)raw;
         switch (key) {
+            case "films":return HomeFilters.FILMS[i];
+            case "views":return HomeFilters.VIEWS[i];
             case "layout":return new String[]{"Automatic","Compact","Standard","Large"}[i];
             case "panel":return new String[]{"Compact bar","Sidebar","Hidden"}[i];
             case "tile":return new String[]{"Small","Medium","Large"}[i];

@@ -460,7 +460,11 @@ public class VideoGroup {
     }
 
     public void add(int idx, Video video) {
-        if (video == null || video.isEmpty() || isChannelBlocked(video)) {
+        // Home decides film visibility per profile. Browse-only catalogue entries
+        // still have no playable video ID and must stay out of the grid.
+        boolean homeFilm = video != null && video.isMovie && video.videoId != null && !video.videoId.isEmpty()
+                && mMediaGroup != null && mMediaGroup.getType() == MediaGroup.TYPE_HOME;
+        if (video == null || (!homeFilm && video.isEmpty()) || isChannelBlocked(video)) {
             return;
         }
 

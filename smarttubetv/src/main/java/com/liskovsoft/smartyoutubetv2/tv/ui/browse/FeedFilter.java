@@ -9,7 +9,7 @@ import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Upload ages use hours. Length settings use minutes and media durations use milliseconds. */
+/** Channel age limits use hours, with calendar units retained for months and years. */
 final class FeedFilter {
     private static final long HOUR = 3_600_000L;
     private static final long DAY = 24 * HOUR;
@@ -115,7 +115,7 @@ final class FeedFilter {
         return ms < 0 ? -1 : ms/HOUR;
     }
 
-    private static long importedWindow(long now, int rule, String unit) {
+    private static long ageWindow(long now, int rule, String unit) {
         // SuiteFiles stores months as 720 h and years as 8760 h for transport.
         // Restore the original calendar unit, clamping month ends in UTC.
         int months;
@@ -129,15 +129,12 @@ final class FeedFilter {
     }
 
     boolean acceptsUpload(String subtitle, long published, long now, int rule, String sourceUnit,
-                          float watched, long durationMs, boolean shortClip, boolean stream, boolean scheduled) {
-        if (rule > 0 && sourceUnit != null && !sourceUnit.isEmpty() && !stream && !scheduled) {
-            long elapsedMs=elapsed(subtitle,published,now,true);
-            if (elapsedMs < 0 ? hideUndated : elapsedMs > importedWindow(now,rule,sourceUnit)) return false;
-            // Already checked the channel rule. Do not apply Home's cutoff a second time.
-            rule=0;
-        }
-        long ageHours = rule==0 || stream || scheduled ? -1 : hours(subtitle,published,now);
-        return accepts(ageHours,rule,watched,durationMs,shortClip,stream,scheduled);
+                          float watched, boolean shortClip, boolean stream, boolean scheduled) {
+        if (rule == -1 || !accepts(watched,shortClip,stream,scheduled)) return false;
+        if (rule <= 0 || stream || scheduled) return true;
+        long elapsedMs=elapsed(subtitle,published,now,true);
+        // Master Suite leaves uncertain dates and uploads exactly on the cutoff visible.
+        return elapsedMs < 0 || elapsedMs <= ageWindow(now,rule,sourceUnit);
     }
 
     static float progress(float remote, long positionMs, long localDurationMs, long videoDurationMs) {
@@ -146,30 +143,15 @@ final class FeedFilter {
         return Math.min(100,Math.max(Float.isNaN(remote) ? 0 : remote,local));
     }
 
-    int age = 168, threshold = 90, min, max;
-    boolean strictMinDuration, strictMaxDuration, hideUndated;
+    int threshold = 90;
     boolean hideWatched = true, shorts = true, live, upcoming = true, freshOnly = true;
-
-    private boolean acceptsDuration(long durationMs) {
-        if (min == 0 && max == 0) return true;
-        if (durationMs <= 0) return false;
-        long lowerMs = min * 60_000L;
-        long upperMs = max * 60_000L;
-        return (strictMinDuration ? durationMs > lowerMs : durationMs >= lowerMs)
-                && (max == 0 || (strictMaxDuration ? durationMs < upperMs : durationMs <= upperMs));
-    }
 
     boolean hiddenBySharedProgress(boolean shared, float watched, boolean live) {
         return !hideWatched && shared && watched > 80 && !live;
     }
 
-    boolean accepts(long hours, int rule, float watched, long durationMs, boolean shortClip, boolean stream, boolean scheduled) {
-        if (rule == -1 || (shorts && shortClip) || (live && stream) || (upcoming && scheduled)) return false;
-        if (hideWatched && (freshOnly ? watched > 0 : watched >= threshold)) return false;
-        // Streams can report elapsed time and premieres can report a countdown, not a runtime.
-        if (stream || scheduled) return min == 0 && max == 0;
-        int limit = rule >= 0 ? rule : age;
-        if (limit > 0 && (hours >= limit || (hideUndated && hours < 0))) return false;
-        return acceptsDuration(durationMs);
+    boolean accepts(float watched, boolean shortClip, boolean stream, boolean scheduled) {
+        if ((shorts && shortClip) || (live && stream) || (upcoming && scheduled)) return false;
+        return !hideWatched || !(freshOnly ? watched > 0 : watched >= threshold);
     }
 }

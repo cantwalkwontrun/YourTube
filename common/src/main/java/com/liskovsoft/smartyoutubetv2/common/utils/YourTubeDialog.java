@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.utils;
 
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
 import android.app.Dialog;
 import android.os.Build;
 import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
@@ -23,7 +24,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 
 /** One D-pad surface for actions, choices, confirmations and editable fields. */
 public final class YourTubeDialog extends Dialog {
-    private static final int WHITE=0xfffafafa, MUTED=0xffbdc2cf, RED=0xffff394e, DARK=0xff111218;
+    private static final int WHITE=0xfffafafa, MUTED=0xffbdc2cf, RED=0xffff394e;
     private final float scale, font;
     private final boolean highContrast;
     private final LinkedHashMap<Integer,Button> buttons=new LinkedHashMap<>();
@@ -71,8 +72,8 @@ public final class YourTubeDialog extends Dialog {
         b.setEllipsize(TextUtils.TruncateAt.END);
         if (Build.VERSION.SDK_INT>=21) b.setBackgroundTintList(null);
         b.setOnFocusChangeListener((v,on)->{
-            b.setTextColor(on?DARK:WHITE);
-            b.setBackground(shape(on?WHITE:highContrast?0xff090a0d:0xff292c34,10,highContrast?(on?RED:0xff717988):0));
+            b.setTextColor(WHITE);
+            b.setBackground(shape(on?FOCUS_FILL:highContrast?0xff090a0d:0xff292c34,10,!on && highContrast?0xff717988:0));
         });
         b.getOnFocusChangeListener().onFocusChange(b,false);
         b.setOnClickListener(v->{
@@ -86,10 +87,10 @@ public final class YourTubeDialog extends Dialog {
             EditText edit=(EditText)v;
             edit.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(20)*font);
             edit.setTextColor(WHITE);
-            edit.setHintTextColor(MUTED);
+            edit.setHintTextColor(WHITE);
             if (Build.VERSION.SDK_INT>=21) edit.setBackgroundTintList(null);
             StateListDrawable border=new StateListDrawable();
-            border.addState(new int[]{android.R.attr.state_focused},shape(0xff0d0f14,10,WHITE));
+            border.addState(new int[]{android.R.attr.state_focused},shape(FOCUS_FILL,10,0));
             border.addState(new int[0],shape(0xff0d0f14,10,highContrast?0xff717988:0xff41434d));
             edit.setBackground(border);
             edit.setPadding(px(15),px(11),px(15),px(11));

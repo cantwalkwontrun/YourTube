@@ -7,6 +7,7 @@ import org.json.JSONObject;
 
 /** Only the small, immutable set of display preferences is kept for repeated view creation. */
 public final class YourTubeAppearance {
+    public static final int FOCUS_FILL = 0xffc21830;
     public static final String KEY = "yourtube_home_v1";
     public final int layout, text;
     public final boolean reduceMotion, highContrast;

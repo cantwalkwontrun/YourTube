@@ -19,9 +19,7 @@ final class NestedSettings {
                 string.settings_language_country, string.dialog_select_language, string.dialog_select_country,
                 string.default_lang);
         if (section==drawable.settings_app) return labels(context,"parental control children pin password device proxy history start up boot shutdown sleep timer playlist watch later watched shorts blocked channels",
-                string.settings_general, string.side_panel_sections, string.yourtube_hide_mixes_home,
-                string.hide_watched_from_home, string.hide_shorts_from_home, string.hide_upcoming_home,
-                string.hide_unwanted_content, string.context_menu, string.context_menu_sorting,
+                string.settings_general, string.side_panel_sections, string.context_menu, string.context_menu_sorting,
                 string.item_postion, string.boot_to_section, string.app_exit_none,
                 string.app_double_back_exit, string.app_single_back_exit, string.app_exit_shortcut,
                 string.player_quick_skip_chapters, string.player_toggle_speed, string.player_quick_shorts_skip_alt,

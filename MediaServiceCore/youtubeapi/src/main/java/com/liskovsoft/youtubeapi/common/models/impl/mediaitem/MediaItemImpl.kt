@@ -38,6 +38,8 @@ internal class WrapperMediaItem(private val itemWrapper: ItemWrapper): BaseMedia
     override val isLiveItem by lazy { itemWrapper.isLive() }
     override val isUpcomingItem by lazy { itemWrapper.isUpcoming() }
     override val isShortsItem by lazy { itemWrapper.isShorts() }
+    private val nativeLabels by lazy { itemWrapper.contentLabels() }
+    override fun getContentLabels(): String = nativeLabels
     override val isMovieItem by lazy { itemWrapper.isMovie() }
     override val feedbackTokenItem by lazy { itemWrapper.getFeedbackToken() }
     override val feedbackTokenItem2 by lazy { itemWrapper.getFeedbackToken2() }

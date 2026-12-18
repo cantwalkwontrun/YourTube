@@ -4,22 +4,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomeLayoutPolicyTest {
-    @Test public void timedUploadWinsOverUnknownOrCollectionWhenIdsRepeat() {
-        assertTrue(HomeLayoutPolicy.upgradesRuntime(-1,false,307000,false));
-        assertTrue(HomeLayoutPolicy.upgradesRuntime(0,false,307000,false));
-        assertTrue(HomeLayoutPolicy.upgradesRuntime(3600000,true,307000,false));
-        assertFalse(HomeLayoutPolicy.upgradesRuntime(307000,false,3600000,true));
-        assertFalse(HomeLayoutPolicy.upgradesRuntime(307000,false,308000,false));
-        assertFalse(HomeLayoutPolicy.upgradesRuntime(-1,false,307000,true));
-        assertFalse(HomeLayoutPolicy.upgradesRuntime(-1,true,0,false));
-    }
-
-    @Test public void filteredTilesShowTheRuntimeUsedForMatching() {
-        assertEquals("09:59",HomeLayoutPolicy.runtimeBadge("10:00",599000,true));
-        assertEquals("01:01",HomeLayoutPolicy.runtimeBadge(" ",61000,false));
-        assertEquals("1:00:00",HomeLayoutPolicy.runtimeBadge("NEW",3600000,true));
-        assertEquals("NEW",HomeLayoutPolicy.runtimeBadge("NEW",3600000,false));
-        assertEquals("",HomeLayoutPolicy.runtimeBadge(null,-1,false));
+    @Test public void runtimeOnlyFillsMissingBadges() {
+        assertEquals("01:01",HomeLayoutPolicy.runtimeBadge(" ",61000));
+        assertEquals("NEW",HomeLayoutPolicy.runtimeBadge("NEW",3600000));
+        assertEquals("",HomeLayoutPolicy.runtimeBadge(null,-1));
     }
 
     @Test public void aRecycledTileOrReplacedFeedCannotOpenTheWrongCard() {

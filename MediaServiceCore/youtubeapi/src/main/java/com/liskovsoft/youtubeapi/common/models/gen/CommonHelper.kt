@@ -367,6 +367,16 @@ internal fun ItemWrapper.getChannelParams() = getTileItem()?.getChannelParams()
 internal fun ItemWrapper.getPlaylistIndex() = getVideoItem()?.getPlaylistIndex() ?: getMusicItem()?.getPlaylistIndex() ?: getTileItem()?.getPlaylistIndex()
 internal fun ItemWrapper.isLive() = getVideoItem()?.isLive() ?: getMusicItem()?.isLive() ?: getTileItem()?.isLive() ?: getLockupItem()?.isLive() ?: false
 internal fun ItemWrapper.isUpcoming() = getVideoItem()?.isUpcoming() ?: getMusicItem()?.isUpcoming() ?: getTileItem()?.isUpcoming() ?: getLockupItem()?.isUpcoming() ?: false
+internal fun ItemWrapper.contentLabels(): String {
+    val labels = mutableListOf<String>()
+    getVideoItem()?.badges?.forEach { it?.metadataBadgeRenderer?.label?.let(labels::add) }
+    getTileItem()?.metadata?.tileMetadataRenderer?.lines?.forEach { line ->
+        line?.lineRenderer?.items?.forEach { it?.lineItemRenderer?.badge?.metadataBadgeRenderer?.label?.let(labels::add) }
+    }
+    if (getTileItem()?.isMix() == true || gridRadioRenderer != null || compactRadioRenderer != null || pivotRadioRenderer != null) labels.add("Mix")
+    if (getLockupItem()?.isMix() == true) labels.add("Playlist")
+    return labels.joinToString(" • ")
+}
 internal fun ItemWrapper.isMovie() = getVideoItem()?.isMovie() ?: getTileItem()?.isMovie() ?: false
 internal fun ItemWrapper.isShorts() = reelItemRenderer != null || shortsLockupViewModel != null
         || getVideoItem()?.isShorts() ?: getTileItem()?.isShorts() ?: getLockupItem()?.isShorts() ?: false
