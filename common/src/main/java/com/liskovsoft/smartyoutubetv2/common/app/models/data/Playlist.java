@@ -1,0 +1,356 @@
+package com.liskovsoft.smartyoutubetv2.common.app.models.data;
+
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Manages a playlist of videos.
+ */
+public class Playlist {
+    private static final int LOW_RAM_PLAYLIST_MAX_SIZE = 50;
+    private static final int HIGH_RAM_PLAYLIST_MAX_SIZE = 300;
+    private final int mPlaylistMaxSize;
+    private final List<Video> mPlaylist;
+    private final List<Video> mSyncedItems;
+    private int mCurrentIndex;
+    private static Playlist sInstance;
+
+    private Playlist() {
+        mPlaylist = new ArrayList<>();
+        mSyncedItems = new ArrayList<>();
+        mCurrentIndex = -1;
+        mPlaylistMaxSize = Utils.isEnoughRam() ? HIGH_RAM_PLAYLIST_MAX_SIZE : LOW_RAM_PLAYLIST_MAX_SIZE;
+    }
+
+    public static Playlist instance() {
+        if (sInstance == null) {
+            sInstance = new Playlist();
+        }
+
+        return sInstance;
+    }
+
+    private long mRevision;
+    private List<Video> mUpcoming;
+
+    public long revision() {
+        return mRevision;
+    }
+
+    private void changed() {
+        // Never evict current or upcoming items. A long phone queue is authoritative.
+        int excess = Math.min(mCurrentIndex, mPlaylist.size() - mPlaylistMaxSize);
+        if (excess > 0) {
+            mPlaylist.subList(0, excess).clear();
+            mCurrentIndex -= excess;
+        }
+        mRevision++;
+        mUpcoming = null;
+    }
+
+    public void clear() {
+        mPlaylist.clear();
+        mCurrentIndex = -1;
+        changed();
+    }
+
+    public void clearPosition() {
+        mCurrentIndex = -1;
+        changed();
+    }
+
+    /** Replace only the tail, never match the playing item by a repeated video ID in history. */
+    public void replaceUpcoming(Video current, List<Video> upcoming) {
+        if (Video.isEmpty(current) || upcoming == null) return;
+        if (!sameId(current, getCurrent())) setCurrent(current);
+        mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()).clear();
+        mPlaylist.set(mCurrentIndex, current);
+        for (Video item : upcoming) {
+            if (!Video.isEmpty(item)) mPlaylist.add(item);
+        }
+        changed();
+    }
+
+    private static boolean sameId(Video a, Video b) {
+        return !Video.isEmpty(a) && !Video.isEmpty(b) && a.videoId.equals(b.videoId);
+    }
+
+    /** A fresh sender object can point into our queue. Only items actually played
+     * belong in history, even if the sender jumped over several entries. */
+    public void selectRemote(Video video) {
+        if (Video.isEmpty(video)) return;
+        Video current = getCurrent();
+        if (current == video) return;
+        boolean sameList = current != null && java.util.Objects.equals(current.remotePlaylistId, video.remotePlaylistId);
+        int selected = -1;
+        if (sameList) {
+            for (int i = mCurrentIndex; i < mPlaylist.size(); i++) {
+                Video candidate = mPlaylist.get(i);
+                if (sameId(candidate, video) && (video.playlistIndex < 0 ||
+                        candidate.playlistIndex == video.playlistIndex)) {
+                    selected = i;
+                    break;
+                }
+            }
+        }
+        if (selected == mCurrentIndex && selected >= 0) {
+            mPlaylist.set(mCurrentIndex, video);
+        } else {
+            // Keep the suffix after an identified occurrence until reprojection.
+            mPlaylist.subList(mCurrentIndex + 1, selected < 0 ? mPlaylist.size() : selected + 1).clear();
+            mPlaylist.add(++mCurrentIndex, video);
+        }
+        changed();
+        stripPrevItem();
+    }
+
+    /** A video opened outside the queue becomes the newest selection. */
+    public void add(Video video) {
+        if (Video.isEmpty(video)) return;
+        if (sameId(video, getCurrent())) {
+            mPlaylist.set(mCurrentIndex, video);
+        } else {
+            removeUpcoming(video);
+            mPlaylist.add(video);
+        }
+        changed();
+    }
+
+    /** Edit the TV's upcoming items without moving the playing item or its history. */
+    public boolean schedule(Video video, boolean first) {
+        if (Video.isEmpty(video)) return false;
+        Video playing=getCurrent();
+        if (playing!=null && video.videoId.equals(playing.videoId)) return false;
+        int start = mCurrentIndex + 1;
+        int occurrence = upcomingIndex(video);
+        if (occurrence >= 0) {
+            mPlaylist.remove(start + occurrence);
+        } else {
+            for (int i = mPlaylist.size() - 1; i >= start; i--) {
+                if (sameId(video, mPlaylist.get(i))) mPlaylist.remove(i);
+            }
+        }
+        mPlaylist.add(first ? start : mPlaylist.size(), video);
+        changed();
+        return true;
+    }
+
+    /** Repeated video IDs are distinct queue entries. */
+    public int upcomingIndex(Video item) {
+        for (int i=mCurrentIndex+1;i<mPlaylist.size();i++)
+            if (item==mPlaylist.get(i)) return i-mCurrentIndex-1;
+        return -1;
+    }
+
+    public boolean restoreUpcoming(Video playing, Video removed, int index) {
+        if (getCurrent()!=playing || Video.isEmpty(removed) || index<0 || playing==removed ||
+                upcomingIndex(removed)>=0) return false;
+        mPlaylist.add(mCurrentIndex + 1 + Math.min(mPlaylist.size() - mCurrentIndex - 1, index), removed);
+        changed();
+        return true;
+    }
+
+    public boolean editUpcoming(Video video, int delta) {
+        if (delta < -1 || delta > 1) return false;
+        for (int i=mCurrentIndex+1; i<mPlaylist.size(); i++) {
+            if (mPlaylist.get(i)!=video) continue;
+            if (delta==0) { mPlaylist.remove(i); changed(); return true; }
+            if (i+delta<=mCurrentIndex || i+delta>=mPlaylist.size()) return false;
+            Collections.swap(mPlaylist,i,i+delta);
+            changed();
+            return true;
+        }
+        return false;
+    }
+
+    public boolean removeUpcoming(Video video) {
+        // A row selection identifies an occurrence. A browse card only identifies a video.
+        if (editUpcoming(video, 0)) return true;
+        for (int i = mCurrentIndex + 1; i < mPlaylist.size(); i++) {
+            if (sameId(video, mPlaylist.get(i))) {
+                mPlaylist.remove(i);
+                changed();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean contains(Video video) {
+        for (Video item : mPlaylist) {
+            if (sameId(video, item)) return true;
+        }
+        return false;
+    }
+
+    public boolean containsAfterCurrent(Video video) {
+        for (int i = mCurrentIndex + 1; i < mPlaylist.size(); i++) {
+            if (sameId(video, mPlaylist.get(i))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Moves to the next video in the playlist. If already at the end of the playlist, null will
+     * be returned and the position will not change.
+     *
+     * @return The next video in the playlist.
+     */
+    public Video getNext() {
+        if (mCurrentIndex >= 0 && (mCurrentIndex + 1) < mPlaylist.size()) {
+            return mPlaylist.get(mCurrentIndex + 1);
+        }
+
+        return null;
+    }
+
+    /**
+     * Moves to the previous video in the playlist. If the playlist is already at the beginning,
+     * null will be returned and the position will not change.
+     *
+     * @return The previous video in the playlist.
+     */
+    public Video getPrevious() {
+        if ((mCurrentIndex - 1) >= 0) {
+            return mPlaylist.get(mCurrentIndex - 1);
+        }
+
+        return null;
+    }
+
+    public void setCurrent(Video video) {
+        if (Video.isEmpty(video)) {
+            return;
+        }
+
+        // Next/Previous may point at a second occurrence of a video from history.
+        // A direct queue selection carries the actual object. Prefer it to equals().
+        int index = -1;
+        if (video == getCurrent()) return;
+        if (video == getNext()) index = mCurrentIndex + 1;
+        if (index < 0) {
+            for (int i = mPlaylist.size() - 1; i >= 0; i--) {
+                if (video == mPlaylist.get(i)) { index = i; break; }
+            }
+        }
+        if (index < 0) {
+            // A cloned selection should consume the first matching upcoming occurrence.
+            for (int i = mCurrentIndex + 1; i < mPlaylist.size(); i++) {
+                if (sameId(video, mPlaylist.get(i))) { index = i; break; }
+            }
+            for (int i = mCurrentIndex; index < 0 && i >= 0; i--) {
+                if (sameId(video, mPlaylist.get(i))) index = i;
+            }
+            if (index >= 0) mPlaylist.set(index, video);
+        }
+        if (index < 0) {
+            mPlaylist.add(video);
+            index = mPlaylist.size() - 1;
+        }
+        mCurrentIndex = index;
+        changed();
+        stripPrevItem();
+    }
+
+    public void selectPrevious(Video previous) {
+        if (previous != null && previous == getPrevious()) {
+            mCurrentIndex--;
+            changed();
+        }
+    }
+
+    public Video getCurrent() {
+        if (mCurrentIndex < mPlaylist.size() && mCurrentIndex >= 0) {
+            return mPlaylist.get(mCurrentIndex);
+        }
+
+        return null;
+    }
+
+    public List<Video> getAll() {
+        return Collections.unmodifiableList(new ArrayList<>(mPlaylist));
+    }
+
+    public List<Video> getAllReversed() {
+        List<Video> reversed = new ArrayList<>(mPlaylist.size());
+        for (int i = mPlaylist.size() - 1; i >= 0; i--) {
+            reversed.add(mPlaylist.get(i));
+        }
+
+        return reversed;
+    }
+
+    public List<Video> getChangedItems() {
+        return Collections.unmodifiableList(mSyncedItems);
+    }
+
+    public boolean hasNext() {
+        return getNext() != null;
+    }
+
+    public List<Video> getAllAfterCurrent() {
+        if (mCurrentIndex >= 0 && !hasNext()) return null;
+        if (mUpcoming == null) {
+            mUpcoming = Collections.unmodifiableList(new ArrayList<>(
+                    mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size())));
+        }
+        return mUpcoming;
+    }
+
+    public void removeAllAfterCurrent() {
+        if (hasNext()) {
+            mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()).clear();
+            changed();
+        }
+    }
+
+    /**
+     * Do some cleanup to prevent possible OOM exception
+     */
+    private void stripPrevItem() {
+        if (mCurrentIndex == -1) {
+            return;
+        }
+
+        int prevPosition = mCurrentIndex - 1;
+
+        if (prevPosition < mPlaylist.size() && prevPosition >= 0) {
+            Video prevItem = mPlaylist.get(prevPosition);
+            if (prevItem != null) {
+                //prevItem.mediaItem = null; // Don't remove: stores feedback tokens
+                prevItem.nextMediaItem = null;
+                prevItem.shuffleMediaItem = null;
+            }
+        }
+    }
+
+    public void onNewSession() {
+        mSyncedItems.clear();
+    }
+
+    /**
+     * Since all items are clones (saves memory) we need to sync sometimes.
+     */
+    public void sync(Video origin) {
+        if (Video.isEmpty(origin)) {
+            return;
+        }
+
+        // Sync to maintain order. Item may be cloned.
+        for (Video video : mPlaylist) {
+            if (sameId(video, origin)) {
+                video.sync(origin);
+            }
+        }
+
+        mRevision++;
+        // Video.equals compares hashes. A collision must not erase another video's progress.
+        for (int i = mSyncedItems.size() - 1; i >= 0; i--) {
+            if (sameId(mSyncedItems.get(i), origin)) mSyncedItems.remove(i);
+        }
+        mSyncedItems.add(origin);
+    }
+}

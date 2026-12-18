@@ -1,0 +1,201 @@
+package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
+
+import com.liskovsoft.mediaserviceinterfaces.data.Command;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28, manifest = Config.NONE)
+public class RemoteStartupTest {
+    private PlaybackPresenter presenter;
+    private RemoteController remote;
+    private final List<String> calls = new ArrayList<>();
+
+    @Before
+    public void setUp() throws Exception {
+        Playlist.instance().clear();
+        presenter = PlaybackPresenter.instance(RuntimeEnvironment.getApplication());
+        presenter.setView(null);
+        remote = presenter.getController(RemoteController.class);
+        Field connected = RemoteController.class.getDeclaredField("mConnected");
+        connected.setAccessible(true);
+        connected.setBoolean(remote, true);
+        Video video = Video.from("A");
+        video.isRemote = true;
+        video.remotePlaylistId = "list";
+        presenter.onNewVideo(video);
+    }
+
+    @After
+    public void tearDown() {
+        presenter.setView(null);
+        presenter.stopRemoteVideo();
+        Playlist.instance().clear();
+    }
+
+    private void command(int type) throws Exception {
+        command(type, new String[]{"A", "C"}, 0);
+    }
+
+    private void command(int type, String[] ids, int index) throws Exception {
+        Command command = (Command) Proxy.newProxyInstance(Command.class.getClassLoader(),
+                new Class<?>[]{Command.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getType": return type;
+                        case "getVideoId": return "A";
+                        case "getVideoIds": return ids;
+                        case "getPlaylistId": return "list";
+                        case "getPlaylistIndex": return index;
+                        default: return null;
+                    }
+                });
+        Method dispatch = RemoteController.class.getDeclaredMethod("processCommand", Command.class);
+        dispatch.setAccessible(true);
+        dispatch.invoke(remote, command);
+    }
+
+    private PlaybackView view() {
+        return (PlaybackView) Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+                new Class<?>[]{PlaybackView.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "setPlayWhenReady":
+                        case "blockEngine":
+                            calls.add(method.getName() + "=" + args[0]);
+                            break;
+                        case "finish":
+                        case "finishReally":
+                            calls.add(method.getName());
+                            break;
+                    }
+                    if (method.getReturnType() == boolean.class) return false;
+                    if (method.getReturnType() == long.class) return 0L;
+                    return null;
+                });
+    }
+
+    @Test
+    public void senderEndOverridesEarlierOccurrenceWithoutRemovingRecommendations() throws Exception {
+        command(Command.TYPE_UPDATE_PLAYLIST, new String[]{"A", "B", "A"}, 2);
+        Video current = presenter.getVideo();
+        assertEquals(2, current.playlistIndex);
+        PlaybackView player = view();
+        presenter.setView(player);
+        SuggestionsController suggestions = presenter.getController(SuggestionsController.class);
+        Method apply = SuggestionsController.class.getDeclaredMethod("applySenderQueue", Video.class, List.class);
+        apply.setAccessible(true);
+        Video stale = Video.from("B");
+        stale.playlistId = "list";
+        current.nextMediaItem = SimpleMediaItem.from(stale);
+        assertTrue(current.hasNextPlaylist());
+        assertTrue((boolean) apply.invoke(suggestions, current, null));
+        assertFalse(Playlist.instance().hasNext());
+        assertNull(suggestions.getNext());
+        assertFalse(current.hasNextPlaylist());
+        current.nextMediaItem = SimpleMediaItem.from(Video.from("recommendation"));
+        assertTrue((boolean) apply.invoke(suggestions, current, null));
+        assertEquals("recommendation", suggestions.getNext().videoId);
+    }
+
+    @Test
+    public void rebindPreservesQueueUntilSenderDisconnects() throws Exception {
+        command(Command.TYPE_UPDATE_PLAYLIST);
+        Method rebind = RemoteController.class.getDeclaredMethod("invalidateTransport");
+        rebind.setAccessible(true);
+        rebind.invoke(remote);
+        assertArrayEquals(new String[]{"A","C"}, remote.getCastQueueIds("A"));
+        command(Command.TYPE_DISCONNECTED);
+        assertNull(remote.getCastQueueIds("A"));
+    }
+
+    @Test
+    public void acceptsUpdateBeforeAttach() throws Exception {
+        command(Command.TYPE_UPDATE_PLAYLIST);
+        assertArrayEquals(new String[]{"A", "C"}, remote.getCastQueueIds("A"));
+    }
+
+    @Test
+    public void stopClearsBothPendingAndFallbackBeforeAttach() throws Exception {
+        command(Command.TYPE_STOP);
+        assertNull(presenter.getVideo());
+        Field pending = VideoLoaderController.class.getDeclaredField("mPendingVideo");
+        pending.setAccessible(true);
+        assertNull(pending.get(presenter.getController(VideoLoaderController.class)));
+        presenter.setView(view());
+        presenter.onEngineInitialized();
+        assertEquals(Arrays.asList("finishReally"), calls);
+    }
+
+    @Test
+    public void stoppedRetainedViewDoesNotStartReplacementEngine() throws Exception {
+        presenter.setView(view());
+        command(Command.TYPE_STOP);
+        calls.clear();
+        presenter.setView(view());
+        presenter.onEngineInitialized();
+        assertEquals(Arrays.asList("finishReally"), calls);
+    }
+
+    @Test
+    public void physicalStopDoesNotFollowBackgroundBackAction() {
+        presenter.setView(view());
+        assertTrue(presenter.getController(PlayerUIController.class).onKeyDown(android.view.KeyEvent.KEYCODE_MEDIA_STOP));
+        assertEquals(Arrays.asList("setPlayWhenReady=false", "blockEngine=false", "finishReally"), calls);
+    }
+
+    @Test
+    public void stopBypassesBackgroundPlayback() throws Exception {
+        presenter.setView(view());
+        command(Command.TYPE_STOP);
+        assertEquals(Arrays.asList("setPlayWhenReady=false", "blockEngine=false", "finishReally"), calls);
+    }
+
+    @Test
+    public void disconnectLeavesPlaybackAlone() throws Exception {
+        Video current = presenter.getVideo();
+        presenter.setView(view());
+        command(Command.TYPE_DISCONNECTED);
+        assertSame(current, presenter.getVideo());
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void stopDoesNotCancelReplacementVideo() throws Exception {
+        command(Command.TYPE_STOP);
+        Video replacement = Video.from("replacement");
+        presenter.onNewVideo(replacement);
+        assertSame(replacement, presenter.getVideo());
+        Field stopped = PlaybackPresenter.class.getDeclaredField("mStoppedBeforeAttach");
+        stopped.setAccessible(true);
+        assertFalse(stopped.getBoolean(presenter));
+    }
+
+    @Test
+    public void localSelectionIsNotStoppedByPairedPhone() throws Exception {
+        Video local = Video.from("local");
+        presenter.onNewVideo(local);
+        presenter.setView(view());
+        command(Command.TYPE_STOP);
+        assertSame(local, presenter.getVideo());
+        assertTrue(calls.isEmpty());
+    }
+}

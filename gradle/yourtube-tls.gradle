@@ -1,0 +1,36 @@
+// SharedModules is pinned upstream. Compile its HTTP client without the Android
+// 7.0 and earlier certificate bypass. Keep the submodule checkout untouched.
+project(':sharedutils') {
+    def upstream = file('src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java')
+    def outDir = file("$buildDir/generated/yourtubeTls")
+    def patched = new File(outDir, 'com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java')
+    def prepareTls = tasks.register('prepareYourTubeTls') {
+        inputs.file(upstream)
+        outputs.file(patched)
+        doLast {
+            def source = upstream.getText('UTF-8').replace('\r\n', '\n')
+            def begin = source.indexOf('    /**\n     * Fix github updates on Android 4-7')
+            def end = source.indexOf('    /**\n     * Fix for {@link okhttp3.internal.http2.StreamResetException}', begin)
+            def call = '        configureToIgnoreCertificate(okBuilder);\n'
+            if (begin < 0 || end <= begin || source.count(call) != 1) {
+                throw new GradleException('SharedModules HTTP client changed. Review certificate validation before building.')
+            }
+            def safe = (source.substring(0, begin) + source.substring(end)).replace(call, '')
+            if (safe.contains('trustAllCerts') || safe.contains('configureToIgnoreCertificate')) {
+                throw new GradleException('Unexpected certificate override in shared HTTP client.')
+            }
+            patched.parentFile.mkdirs()
+            patched.setText(safe, 'UTF-8')
+        }
+    }
+    plugins.withId('com.android.library') {
+        android.sourceSets.main.java.srcDir outDir
+        tasks.named('preBuild').configure { dependsOn prepareTls }
+    }
+    tasks.withType(JavaCompile).configureEach {
+        if (name.matches('compile(Debug|Release)JavaWithJavac')) {
+            dependsOn prepareTls
+            exclude { entry -> entry.file == upstream }
+        }
+    }
+}

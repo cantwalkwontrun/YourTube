@@ -1,0 +1,5 @@
+<resources>
+    <string name="search_label">YourTube</string>
+    <string name="settings_description">YourTube Videos</string>
+    <string translatable="false" name="search_authority">app.yourtube.tv</string>
+</resources>

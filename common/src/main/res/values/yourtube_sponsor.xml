@@ -1,0 +1,4 @@
+<resources>
+    <string name="yourtube_hook">Hook or greeting</string>
+    <string name="yourtube_mute">Mute audio for this segment</string>
+</resources>

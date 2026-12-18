@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools"
+          package="com.liskovsoft.youtubeapi">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- WebViewUtils -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- NOTE: use older api -->
+    <uses-sdk tools:overrideLibrary="
+        org.chromium.net.cronet_api,
+        org.chromium.net.cronet_common,
+        org.chromium.net.cronet_embedded,
+        org.chromium.net.cronet_shared,
+        org.chromium.net.httpengine_native_provider,
+        com.squareup.quickjs,
+        androidx.webkit"/>
+</manifest>

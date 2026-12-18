@@ -1,0 +1,43 @@
+package com.liskovsoft.smartyoutubetv2.common.app.presenters;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class HomePageRequestsTest {
+    @Test public void staleCompletionCannotReleaseNewerReservation() {
+        HomePageRequests pages=new HomePageRequests();
+        Object row=new Object();
+        for (int i=0;i<1000;i++) {
+            long old=pages.generation();
+            pages.clear();
+            assertFalse(pages.current(old));
+            assertTrue(pages.current(pages.generation()));
+            assertTrue(pages.reserve(row,"token"));
+            if (pages.current(old)) pages.retry(row,"token");
+            assertFalse(pages.reserve(row,"token"));
+        }
+    }
+
+    @Test public void continuingAMutableRowUsesEachTokenOnlyOnce() {
+        HomePageRequests pages=new HomePageRequests();
+        Object row=new Object();
+        assertFalse(pages.reserve(row,null));
+        assertFalse(pages.reserve(row,""));
+        assertTrue(pages.reserve(row,"first"));
+        assertFalse(pages.reserve(row,"first"));
+        assertTrue(pages.reserve(row,"second"));
+        assertFalse(pages.reserve(row,"first"));
+    }
+
+    @Test public void failuresAndRefreshAllowRetryWithoutTouchingOtherRows() {
+        HomePageRequests pages=new HomePageRequests();
+        Object a=new String("duplicate title"), b=new String("duplicate title");
+        assertTrue(pages.reserve(a,"same"));
+        assertTrue(pages.reserve(b,"same"));
+        pages.retry(a,"same");
+        assertTrue(pages.reserve(a,"same"));
+        assertFalse(pages.reserve(b,"same"));
+        pages.clear();
+        assertTrue(pages.reserve(b,"same"));
+    }
+}

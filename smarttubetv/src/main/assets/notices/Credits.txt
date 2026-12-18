@@ -1,0 +1,13 @@
+YourTube for Android TV
+An independent fork of SmartTube 32.99 by yuliskov and contributors.
+https://github.com/yuliskov/SmartTube
+SmartTube, MediaServiceCore and SharedModules retain their MIT copyright and licence.
+YourTube changes include the TV interface, queue handling and casting controls.
+The upstream team does not publish or support this build.
+
+DoubleTapPlayerView by Viktor Krez is distributed under MIT.
+ExoPlayer, Leanback, AndroidX Fragment, ChatKit, SlidableActivity, FilePicker,
+Conscrypt, ZXing Core and Commons IO use the Apache License 2.0.
+J2V8 6.2.1 is distributed under EPL 1.0. Source is available from
+https://github.com/yuliskov/SharedModules/tree/3ba376dd50714984705314680d9a28a24c06a96d/j2v8
+and https://github.com/eclipsesource/J2V8 .

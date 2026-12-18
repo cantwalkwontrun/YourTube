@@ -1,0 +1,11 @@
+// Robolectric 4.6's bytecode instrumenter cannot read Java 17 platform classes.
+// Only the test workers use Java 8. Gradle and Android compilation use JDK 17.
+allprojects {
+    tasks.withType(Test).configureEach {
+        executable = System.getProperty('yourtube.test.java')
+        systemProperty 'robolectric.offline', 'true'
+        systemProperty 'robolectric.dependency.dir', System.getProperty('yourtube.test.android')
+        maxParallelForks = 1
+        maxHeapSize = '1024m'
+    }
+}

@@ -1,0 +1,53 @@
+package com.liskovsoft.smartyoutubetv2.common.prefs;
+
+import android.content.Context;
+import android.util.DisplayMetrics;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Only the small, immutable set of display preferences is kept for repeated view creation. */
+public final class YourTubeAppearance {
+    public static final String KEY = "yourtube_home_v1";
+    public final int layout, text;
+    public final boolean reduceMotion, highContrast;
+
+    YourTubeAppearance(String json) {
+        JSONObject data = null;
+        try {
+            if (json != null) data = new JSONObject(json);
+        } catch (JSONException ignored) {
+            // Malformed imports use the same defaults as a clean install.
+        }
+        if (data == null) data = new JSONObject();
+        layout = bounded(data.optInt("layout", 0), 0);
+        text = bounded(data.optInt("text", 1), 1);
+        reduceMotion = data.optBoolean("reduceMotion", false);
+        highContrast = data.optBoolean("highContrast", false);
+    }
+
+    private static int bounded(int n, int fallback) {
+        return n < 0 || n > 3 ? fallback : n;
+    }
+
+    public static YourTubeAppearance get(Context context) {
+        return AppPrefs.instance(context).appearance();
+    }
+
+    public static float font(int text) {
+        switch (text) {
+            case 0: return .85f;
+            case 2: return 1.15f;
+            case 3: return 1.3f;
+            default: return 1f;
+        }
+    }
+
+    public static float factor(Context host, int layout) {
+        DisplayMetrics m = host.getResources().getDisplayMetrics();
+        float base = Math.min(m.widthPixels / 1280f, m.heightPixels / 720f);
+        if (layout == 1) return base * .9f;
+        if (layout == 3) return base * 1.08f;
+        boolean small = m.widthPixels <= 1280 || host.getResources().getConfiguration().screenWidthDp < 960;
+        return layout == 0 && small ? base * .94f : base;
+    }
+}

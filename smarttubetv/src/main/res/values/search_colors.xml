@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Both search editors use PanelStyle's dark field, including during speech. -->
+    <color name="lb_search_bar_text">#FAFAFF</color>
+    <color name="lb_search_bar_hint">#C7CAD6</color>
+    <color name="lb_search_bar_text_speech_mode">#FAFAFF</color>
+    <color name="lb_search_bar_hint_speech_mode">#C7CAD6</color>
+</resources>

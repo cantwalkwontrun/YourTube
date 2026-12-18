@@ -1,0 +1,241 @@
+package com.liskovsoft.smartyoutubetv2.common.utils;
+
+import android.app.Dialog;
+import android.os.Build;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.*;
+import java.util.LinkedHashMap;
+import static android.view.ViewGroup.LayoutParams.*;
+
+/** One D-pad surface for actions, choices, confirmations and editable fields. */
+public final class YourTubeDialog extends Dialog {
+    private static final int WHITE=0xfffafafa, MUTED=0xffbdc2cf, RED=0xffff394e, DARK=0xff111218;
+    private final float scale, font;
+    private final boolean highContrast;
+    private final LinkedHashMap<Integer,Button> buttons=new LinkedHashMap<>();
+    private final LinearLayout sheet;
+    private final Context ctx;
+    private int px(int value) {return Math.round(value*scale);}
+    private GradientDrawable shape(int colour,int radius,int stroke) {
+        GradientDrawable shape=new GradientDrawable();
+        shape.setColor(colour);
+        shape.setCornerRadius(px(radius));
+        if(stroke!=0) shape.setStroke(px(2),stroke);
+        return shape;
+    }
+    private TextView text(CharSequence value,int size,int colour,boolean bold) {
+        TextView t=new TextView(ctx);
+        t.setText(value);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size)*font);
+        t.setTextColor(colour);
+        t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
+        return t;
+    }
+    private Button action(CharSequence label,int id,DialogInterface.OnClickListener listener,boolean choice) {
+        Button b=new androidx.appcompat.widget.AppCompatButton(ctx) {
+            // IME Done and D-pad clicks can arrive together, even with custom validation listeners.
+            @Override public boolean performClick() {
+                return YourTubeDialog.this.isShowing() && super.performClick();
+            }
+        };
+        b.setAllCaps(false);
+        b.setText(label);
+        b.setMinWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(px(54));
+        b.setMinimumWidth(0);
+        if (Build.VERSION.SDK_INT>=21) b.setStateListAnimator(null);
+        YourTubeMotion.responsive(b,false);
+        b.setFocusable(true);
+        b.setGravity(Gravity.CENTER_VERTICAL | (choice?Gravity.START:Gravity.CENTER_HORIZONTAL));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(18)*font);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        int horizontal=px(choice?14:16);
+        b.setPadding(horizontal,px(7),horizontal,px(7));
+        b.setSingleLine(false);
+        b.setMaxLines(2);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        if (Build.VERSION.SDK_INT>=21) b.setBackgroundTintList(null);
+        b.setOnFocusChangeListener((v,on)->{
+            b.setTextColor(on?DARK:WHITE);
+            b.setBackground(shape(on?WHITE:highContrast?0xff090a0d:0xff292c34,10,highContrast?(on?RED:0xff717988):0));
+        });
+        b.getOnFocusChangeListener().onFocusChange(b,false);
+        b.setOnClickListener(v->{
+            dismiss();
+            if(listener!=null) listener.onClick(this,id);
+        });
+        return b;
+    }
+    private void styleFields(View v) {
+        if(v instanceof EditText) {
+            EditText edit=(EditText)v;
+            edit.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(20)*font);
+            edit.setTextColor(WHITE);
+            edit.setHintTextColor(MUTED);
+            if (Build.VERSION.SDK_INT>=21) edit.setBackgroundTintList(null);
+            StateListDrawable border=new StateListDrawable();
+            border.addState(new int[]{android.R.attr.state_focused},shape(0xff0d0f14,10,WHITE));
+            border.addState(new int[0],shape(0xff0d0f14,10,highContrast?0xff717988:0xff41434d));
+            edit.setBackground(border);
+            edit.setPadding(px(15),px(11),px(15),px(11));
+        } else if(v instanceof ViewGroup) {
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++) styleFields(g.getChildAt(i));
+        }
+    }
+    private YourTubeDialog(Builder config) {
+        super(config.context,Build.VERSION.SDK_INT>=21 ? android.R.style.Theme_Material_Dialog_NoActionBar
+                : android.R.style.Theme_Holo_Dialog_NoActionBar);
+        ctx=config.context;
+        YourTubeAppearance appearance=YourTubeAppearance.get(ctx);
+        scale=YourTubeAppearance.factor(ctx,appearance.layout);
+        font=YourTubeAppearance.font(appearance.text);
+        highContrast=appearance.highContrast;
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        Window w=getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(highContrast?.88f:.70f);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        sheet=new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackground(shape(highContrast?Color.BLACK:0xff181a21,20,highContrast?WHITE:0xff383b46));
+        sheet.setPadding(px(26),px(21),px(26),px(23));
+        TextView logo=text("YourTube",18,WHITE,true);
+        logo.setCompoundDrawablesWithIntrinsicBounds(null,null,null,null);
+        GradientDrawable mark=shape(RED,4,0);
+        mark.setBounds(0,0,px(7),px(19));
+        logo.setCompoundDrawables(mark,null,null,null);
+        logo.setCompoundDrawablePadding(px(9));
+        sheet.addView(logo);
+        TextView heading=text(config.title==null?"Confirm action":config.title,26,WHITE,true);
+        heading.setPadding(0,px(9),0,px(17));
+        heading.setMaxLines(2);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        if (android.os.Build.VERSION.SDK_INT>=28) {
+            heading.setAccessibilityHeading(true);
+            sheet.setAccessibilityPaneTitle(heading.getText());
+        }
+        sheet.addView(heading);
+        ScrollView scroll=new ScrollView(ctx);
+        LinearLayout inner=new LinearLayout(ctx);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        scroll.setClipToPadding(false);
+        scroll.setPadding(px(5),px(2),px(5),px(2));
+        scroll.addView(inner,new ScrollView.LayoutParams(MATCH_PARENT,WRAP_CONTENT));
+        sheet.addView(scroll,new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,1));
+        if(config.message!=null) {
+            TextView message=text(config.message,19,highContrast?WHITE:MUTED,false);
+            message.setLineSpacing(px(4),1);
+            message.setPadding(0,0,0,px(12));
+            inner.addView(message);
+        }
+        if(config.content!=null) {
+            styleFields(config.content);
+            inner.addView(config.content,MATCH_PARENT,WRAP_CONTENT);
+        }
+        int choicesStart=inner.getChildCount();
+        if(config.items!=null) for(int i=0;i<config.items.length;i++) {
+            boolean selected=i==config.selected;
+            Button choice=action(selected?"✓   "+config.items[i]:config.items[i],i,config.choice,true);
+            choice.setSelected(selected);
+            if (selected) choice.setContentDescription(config.items[i]);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
+            lp.bottomMargin=px(6);
+            inner.addView(choice,lp);
+        }
+        LinearLayout footer=new LinearLayout(ctx);
+        footer.setGravity(Gravity.END);
+        for(int key:new int[]{BUTTON_NEUTRAL,BUTTON_NEGATIVE,BUTTON_POSITIVE}) {
+            if(!config.labels.containsKey(key)) continue;
+            Button button=action(config.labels.get(key),key,config.actions.get(key),false);
+            button.setId(key==BUTTON_POSITIVE?android.R.id.button1:key==BUTTON_NEGATIVE?android.R.id.button2:android.R.id.button3);
+            buttons.put(key,button);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);
+            button.setMaxWidth(px(584)/Math.max(1,config.labels.size()));
+            lp.leftMargin=px(9);
+            lp.topMargin=px(20);
+            footer.addView(button,lp);
+        }
+        if(!buttons.isEmpty()) sheet.addView(footer,MATCH_PARENT,WRAP_CONTENT);
+        FrameLayout bounds=new FrameLayout(ctx) {
+            @Override protected void onMeasure(int width,int height) {
+                int limit=Math.min(MeasureSpec.getSize(height),px(592));
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST));
+            }
+        };
+        bounds.addView(sheet,MATCH_PARENT,WRAP_CONTENT);
+        setContentView(bounds);
+        // Installing the decor applies the theme's default window animation.
+        if(appearance.reduceMotion) w.setWindowAnimations(0);
+        w.setLayout(px(664),WRAP_CONTENT);
+        if(config.items!=null && config.items.length>0) {
+            int requested=config.focused>=0?config.focused:config.selected;
+            int selected=requested>=0 && requested<config.items.length?requested:0;
+            setOnShowListener(d->inner.getChildAt(choicesStart+selected).requestFocus());
+        } else if(config.content==null && buttons.containsKey(BUTTON_NEGATIVE)) {
+            setOnShowListener(d->buttons.get(BUTTON_NEGATIVE).requestFocus());
+        }
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        YourTubeMotion.enter(sheet,px(12));
+    }
+    public Button getButton(int id){return buttons.get(id);}
+
+    public static final class Builder {
+        final Context context;
+        final LinkedHashMap<Integer,CharSequence> labels=new LinkedHashMap<>();
+        final LinkedHashMap<Integer,DialogInterface.OnClickListener> actions=new LinkedHashMap<>();
+        CharSequence title,message;
+        View content;
+        CharSequence[] items;
+        int selected=-1,focused=-1;
+        Runnable back;
+        public Builder setInitialFocus(int index){focused=index;return this;}
+        public Builder setBackAction(Runnable action){back=action;return this;}
+        public Builder setSelectedIndex(int index){selected=index;return this;}
+        DialogInterface.OnClickListener choice;
+        public Builder(Context context){this.context=context;}
+        public Builder setTitle(CharSequence s){title=s;return this;}
+        public Builder setTitle(int id){return setTitle(context.getText(id));}
+        public Builder setMessage(CharSequence s){message=s;return this;}
+        public Builder setView(View v){content=v;return this;}
+        public Builder setItems(CharSequence[] list,DialogInterface.OnClickListener action){items=list;choice=action;return this;}
+        private Builder button(int id,CharSequence label,DialogInterface.OnClickListener action){
+            labels.put(id,label);actions.put(id,action);return this;
+        }
+        public Builder setPositiveButton(CharSequence s,DialogInterface.OnClickListener a){return button(BUTTON_POSITIVE,s,a);}
+        public Builder setNegativeButton(CharSequence s,DialogInterface.OnClickListener a){return button(BUTTON_NEGATIVE,s,a);}
+        public Builder setNeutralButton(CharSequence s,DialogInterface.OnClickListener a){return button(BUTTON_NEUTRAL,s,a);}
+        public Builder setPositiveButton(int s,DialogInterface.OnClickListener a){return setPositiveButton(context.getText(s),a);}
+        public Builder setNegativeButton(int s,DialogInterface.OnClickListener a){return setNegativeButton(context.getText(s),a);}
+        public Builder setNeutralButton(int s,DialogInterface.OnClickListener a){return setNeutralButton(context.getText(s),a);}
+        public YourTubeDialog create(){
+            YourTubeDialog dialog=new YourTubeDialog(this);
+            if(back!=null) dialog.setOnCancelListener(d->{
+                if(context instanceof android.app.Activity) {
+                    android.app.Activity host=(android.app.Activity)context;
+                    if(host.isFinishing() || host.isDestroyed()) return;
+                }
+                back.run();
+            });
+            return dialog;
+        }
+        public YourTubeDialog show(){YourTubeDialog dialog=create();dialog.show();return dialog;}
+    }
+}

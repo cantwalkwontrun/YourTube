@@ -1,0 +1,163 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
+
+import android.content.Context;
+import android.util.AtomicFile;
+import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Private, per-account manual contribution storage. Never copy credentials into profile exports. */
+final class SponsorContributions {
+    private static final AtomicBoolean pending = new AtomicBoolean();
+    private final AtomicFile draft, identity;
+    private final String video, profile, agent;
+
+    SponsorContributions(Context context,String video) {
+        if (video==null || !video.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
+        this.video=video;
+        profile=owner();
+        File dir=new File(context.getNoBackupFilesDir(),"segments/"+profile);
+        identity=new AtomicFile(new File(dir,"contributor"));
+        draft=new AtomicFile(new File(dir,video+".json"));
+        String version="1";
+        try { version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+        agent="YourTube/"+version;
+    }
+
+    private static String owner() {
+        Account a=MediaServiceManager.instance().getSelectedAccount();
+        return a==null || a.isEmpty()?"guest":AppPrefs.accountKey(a);
+    }
+
+    boolean sameProfile() { return profile.equals(owner()); }
+
+    private static void write(AtomicFile file,String value) throws IOException {
+        File dir=file.getBaseFile().getParentFile();
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException();
+        FileOutputStream out=file.startWrite();
+        try {
+            out.write(value.getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(out);
+        } catch (IOException e) {
+            file.failWrite(out);
+            throw e;
+        }
+    }
+
+    private static String read(AtomicFile file) throws IOException {
+        return new String(file.readFully(),StandardCharsets.UTF_8);
+    }
+
+    private String user() throws IOException {
+        try {
+            String id=read(identity);
+            if (!id.matches("[a-f0-9]{64}")) throw new IOException();
+            return id;
+        } catch (FileNotFoundException missing) {
+            if (identity.getBaseFile().exists()) throw missing;
+            byte[] bytes=new byte[32];
+            new SecureRandom().nextBytes(bytes);
+            StringBuilder id=new StringBuilder();
+            for (byte b:bytes) id.append(Character.forDigit((b>>4)&15,16)).append(Character.forDigit(b&15,16));
+            write(identity,id.toString());
+            if (!id.toString().equals(read(identity))) throw new IOException();
+            return id.toString();
+        }
+    }
+
+    SponsorDraft load() throws Exception {
+        try { return SponsorDraft.read(new JSONObject(read(draft))); }
+        catch (FileNotFoundException missing) {
+            if (draft.getBaseFile().exists()) throw missing;
+            return new SponsorDraft();
+        }
+    }
+
+    boolean save(SponsorDraft value) {
+        if (pending.get() || !sameProfile()) return false;
+        try {
+            String json=value.local().toString();
+            write(draft,json);
+            return json.equals(read(draft));
+        } catch (Exception failure) {return false;}
+    }
+
+    boolean discard() { return sameProfile() && !pending.get() && deleteDraft(); }
+
+    private boolean deleteDraft() {
+        try {
+            draft.delete();
+            // AtomicFile.delete returns void, even if a draft can still be recovered.
+            try (FileInputStream ignored=draft.openRead()) { return false; }
+        } catch (FileNotFoundException missing) {
+            return !draft.getBaseFile().exists();
+        } catch (IOException | SecurityException failed) { return false; }
+    }
+
+    static boolean busy() { return pending.get(); }
+
+    interface Callback { void result(boolean success,String message); }
+
+    void publish(SponsorDraft value,long duration,Callback callback) {
+        send(value,duration,null,0,null,callback);
+    }
+
+    void vote(String uuid,int type,String category,Callback callback) {
+        send(null,0,uuid,type,category,callback);
+    }
+
+    // Invoked only by an explicit confirmation. Never retry, follow redirects or log requests.
+    private void send(SponsorDraft value,long duration,String uuid,int type,String category,Callback callback) {
+        if (!sameProfile() || !pending.compareAndSet(false,true)) {
+            callback.result(false,"Profile changed or another contribution is in progress.");
+            return;
+        }
+        new Thread(()->{
+            HttpsURLConnection connection=null;
+            int status=-1;
+            boolean removed=true;
+            try {
+                String id=user();
+                String endpoint=value!=null?"skipSegments":"voteOnSponsorTime"+
+                        SponsorDraft.voteQuery(uuid,video,id,type,category);
+                byte[] data=value!=null?value.submission(video,id,duration,agent).toString()
+                        .getBytes(StandardCharsets.UTF_8):new byte[0];
+                connection=(HttpsURLConnection)new URL("https://sponsor.ajay.app/api/"+endpoint).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setUseCaches(false);
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(12000);
+                connection.setRequestProperty("User-Agent",agent);
+                connection.setRequestProperty("Content-Type","application/json");
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(data.length);
+                try(OutputStream stream=connection.getOutputStream()) {stream.write(data);}
+                status=connection.getResponseCode();
+                if (status>=200 && status<300 && value!=null) removed=deleteDraft();
+            } catch (Exception ignored) {
+                // Exception messages can contain the private vote URL.
+            } finally {
+                if (connection!=null) connection.disconnect();
+                pending.set(false);
+            }
+            boolean success=status>=200 && status<300;
+            String message=success?(value==null?"Vote sent":removed?"Submission accepted":
+                    "Submission accepted. Local draft remains. Do not resubmit."):
+                    status==409?"Already submitted. Check existing segments.":
+                    status==429?"Rate limit reached. Try again later.":
+                    status==403?"SponsorBlock declined this action. Check permissions and guidelines.":
+                    status==400?"SponsorBlock rejected these details. Check the category and times.":
+                    "Result unknown. Check SponsorBlock before trying again.";
+            callback.result(success,message);
+        },"SponsorBlock manual contribution").start();
+    }
+}

@@ -1,0 +1,232 @@
+package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
+
+import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.PlayerEventListener;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.autoframerate.AutoFrameRateHelper;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.Arrays;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@LooperMode(LooperMode.Mode.PAUSED)
+@Config(sdk = 28, manifest = Config.NONE)
+public class PlaybackIntentTest {
+    private final Context context = RuntimeEnvironment.getApplication();
+    private final Video video = Video.from("fixture");
+    private final PlayerData prefs = PlayerData.instance(context);
+    private float speed = 1f;
+    private boolean ready = true;
+    private long revision;
+    private long position = 30_000;
+    private int advances;
+    private boolean waiting = true;
+    private Video opened;
+    private final PlaybackView view = (PlaybackView) Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+            new Class<?>[]{PlaybackView.class}, (proxy, method, args) -> {
+                switch (method.getName()) {
+                    case "isEmbed": case "isEmbedMuted": return false;
+                    case "getPlayWhenReady": return ready;
+                    case "setPlayWhenReady": ready = (Boolean) args[0]; revision++; return null;
+                    case "transportRevision": return revision;
+                    case "isEngineInitialized": case "containsMedia": return true;
+                    case "getVideo": return video;
+                    case "getDurationMs": return 600_000L;
+                    case "getPositionMs": return video.isLive ? 600_000L : position;
+                    case "showOverlay": case "setPositionMs": return null;
+                    case "getSpeed": return speed;
+                    case "setSpeed":
+                        speed = (float) args[0];
+                        this.state.onSpeedChanged(speed);
+                        return null;
+                    default: throw new AssertionError(method.getName());
+                }
+            });
+    private final VideoStateController state = new VideoStateController() {
+        @Override public Context getContext() { return context; }
+        @Override public Video getVideo() { return video; }
+        @Override public PlaybackView getPlayer() { return view; }
+    };
+
+    private static Field field(Class<?> type, String name) throws Exception {
+        Field result = type.getDeclaredField(name);
+        result.setAccessible(true);
+        return result;
+    }
+
+    @Test public void explicitPauseDuringDisplaySwitchSurvivesResumeTimer() throws Exception {
+        prefs.setAfrEnabled(true);
+        prefs.setAfrPauseMs(2000);
+        AutoFrameRateHelper helper = AutoFrameRateHelper.instance(context);
+        Object sync = field(helper.getClass(), "mSyncHelper").get(helper);
+        field(sync.getClass(), "mModeLength").setInt(sync, 2);
+        assertTrue(helper.isSupported());
+        AutoFrameRateController afr = new AutoFrameRateController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        };
+        field(AutoFrameRateController.class, "mStateController").set(afr, state);
+        state.setPlayEnabled(true);
+        afr.onVideoLoaded(video);
+        Method pause = AutoFrameRateController.class.getDeclaredMethod("maybePausePlayback");
+        pause.setAccessible(true);
+        pause.invoke(afr);
+        assertFalse(ready);
+        view.setPlayWhenReady(false);
+        state.onPause();
+        ((Runnable) field(AutoFrameRateController.class, "mPlaybackResumeHandler").get(afr)).run();
+        assertFalse(ready);
+    }
+
+    @Test public void sameItemReloadKeepsPause() throws Exception {
+        GeneralData.instance(context).setHistoryState(GeneralData.HISTORY_DISABLED);
+        view.setPlayWhenReady(false);
+        state.onPause();
+        VideoLoaderController loader = new VideoLoaderController() {
+            @Override public Video getVideo() { return video; }
+            @Override protected PlayerEventListener getMainController() { return state; }
+        };
+        ((Runnable) field(VideoLoaderController.class, "mReloadVideo").get(loader)).run();
+        assertFalse(state.isPlayEnabled());
+    }
+
+    @Test public void incognitoLeavesNoProgressOrCompletion() {
+        VideoStateService history = VideoStateService.instance(context);
+        history.removeByVideoId(video.videoId);
+        assertNull(history.getByVideoId(video.videoId));
+        video.incognito = true;
+        state.onNewVideo(video);
+        state.onEngineReleased();
+        assertNull(history.getByVideoId(video.videoId));
+        position = 600_000;
+        state.onPlayEnd();
+        assertNull(history.getByVideoId(video.videoId));
+    }
+
+    @Test public void bufferingKeepsCurrentSpeedAheadOfSavedPosition() {
+        video.channelId = "A";
+        prefs.setSpeedPerVideoEnabled(true);
+        VideoStateService.instance(context).save(new VideoStateService.State(video, position, 600_000, 1f));
+        view.setSpeed(1.75f);
+        state.onBuffering();
+        assertEquals(1.75f, speed, 0f);
+    }
+
+    @Test public void liveEdgePreservesGlobalDefault() { checkLiveSpeed(false); }
+    @Test public void liveEdgePreservesChannelDefault() { checkLiveSpeed(true); }
+
+    private void checkLiveSpeed(boolean channel) {
+        video.channelId = "A";
+        if (channel) prefs.setSpeedPerChannelEnabled(true);
+        else prefs.setAllSpeedEnabled(true);
+        view.setSpeed(1.75f);
+        video.isLive = true;
+        state.onBuffering();
+        assertEquals(1f, speed, 0f);
+        assertEquals(1.75f, channel ? prefs.getSpeed("A") : prefs.getSpeed(), 0f);
+    }
+
+    private Runnable pendingNext(VideoLoaderController loader, boolean manual) throws Exception {
+        video.isRemote = true;
+        video.remotePlaylistId = "queue";
+        prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+        SuggestionsController suggestions = new SuggestionsController() {
+            @Override boolean awaitingPhoneQueue() { return waiting; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        };
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, suggestions);
+        if (manual) loader.loadNext();
+        else if (position == 600_000) loader.onPlayEnd();
+        else new ErrorFixerController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+            @Override protected PlayerEventListener getMainController() { return loader; }
+        }.onEngineError(0, 0, new RuntimeException("fixture"));
+        Runnable retry = (Runnable) field(VideoLoaderController.class, "mMetadataSync").get(loader);
+        assertNotNull(retry);
+        assertEquals(0, advances);
+        waiting = false;
+        return retry;
+    }
+
+    @Test public void manualNextWaitsForPlayNextInsertionAndConsumesItOnce() throws Exception {
+        Playlist queue = Playlist.instance();
+        Video old = Video.from("old");
+        Video inserted = Video.from("inserted");
+        queue.setCurrent(video);
+        queue.replaceUpcoming(video, Arrays.asList(old));
+        try {
+            VideoLoaderController loader = new FixtureLoader() {
+                @Override protected PlayerEventListener getMainController() {
+                    return new VideoStateController() {
+                        @Override public void onNewVideo(Video item) { opened = item; advances++; }
+                    };
+                }
+            };
+            Runnable retry = pendingNext(loader, true);
+            queue.replaceUpcoming(video, Arrays.asList(inserted, old));
+            retry.run();
+            retry.run();
+            assertSame(inserted, opened);
+            assertEquals(1, advances);
+        } finally {
+            queue.clear();
+            queue.onNewSession();
+        }
+    }
+
+    @Test public void explicitPauseCancelsUnplayableVideoTimer() throws Exception {
+        VideoLoaderController loader = new FixtureLoader() {
+            @Override public void loadNext() { advances++; }
+        };
+        Method delayed = VideoLoaderController.class.getDeclaredMethod("loadNextVideo", int.class);
+        delayed.setAccessible(true);
+        delayed.invoke(loader, 5_000);
+        Runnable callback = (Runnable) field(VideoLoaderController.class, "mLoadNext").get(loader);
+        view.setPlayWhenReady(false);
+        callback.run();
+        assertEquals(0, advances);
+        loader.onEngineReleased();
+    }
+
+    private class FixtureLoader extends VideoLoaderController {
+        @Override public Context getContext() { return context; }
+        @Override public PlaybackView getPlayer() { return view; }
+        @Override public Video getVideo() { return video; }
+    }
+
+    @Test public void streamErrorWithinEndThresholdAdvances() throws Exception { checkEnd(598_000, false, 1); }
+    @Test public void pauseDuringQueueWaitCancelsAdvance() throws Exception { checkEnd(600_000, true, 0); }
+    @Test public void actualEndAdvancesOnce() throws Exception { checkEnd(600_000, false, 1); }
+    @Test public void seekDuringQueueWaitCancelsAdvance() throws Exception { checkEnd(600_000, false, 0); }
+
+    private void checkEnd(long original, boolean pause, int expected) throws Exception {
+        position = original;
+        Runnable retry = pendingNext(new FixtureLoader() {
+            @Override public void loadNext() { advances++; }
+        }, false);
+        if (pause) view.setPlayWhenReady(false);
+        else if (expected == 0) position -= 1_000;
+        retry.run();
+        assertEquals(expected, advances);
+    }
+}
