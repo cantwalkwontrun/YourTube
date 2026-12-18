@@ -91,7 +91,16 @@ public class GeneralData implements ProfileChangeListener {
         mSave.flush();
     }
 
+    static void initialiseTimeFormat(Context context) {
+        // Use the existing global clock preference so legacy settings and dates agree.
+        GlobalPreferences prefs = GlobalPreferences.instance(context);
+        if (prefs.getBoolean("is_24_hour_locale_enabled", true) && !prefs.is24HourLocaleEnabled()) {
+            prefs.set24HourLocaleEnabled(true);
+        }
+    }
+
     private GeneralData(Context context) {
+        initialiseTimeFormat(context);
         mPrefs = AppPrefs.instance(context);
         mPrefs.addListener(this);
         restoreState();

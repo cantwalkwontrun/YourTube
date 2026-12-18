@@ -86,7 +86,7 @@ final class CinemaControls extends FrameLayout {
         top.addView(logo,px(163),px(42));
         top.addView(new android.view.View(host),weight());
         icon=new CastIcon(host);
-        top.addView(icon,px(78),px(58));
+        top.addView(icon,px(72),px(52));
         top.setPadding(px(32),px(12),px(32),px(26));
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,prefs.highContrast?new int[]{Color.BLACK,0xee000000}:new int[]{0xee000000,0xbb000000,0}));
         addView(top,new LayoutParams(MATCH_PARENT,px(106),Gravity.TOP));

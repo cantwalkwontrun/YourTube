@@ -322,6 +322,12 @@ final class SettingsPanel {
 
     private void appearance() {
         heading("Screen and player");
+        GeneralData general=GeneralData.instance(ui.host);
+        choice("Clock format","Choose 24-hour time (18:30) or 12-hour time (6:30 PM) for all YourTube profiles. The TV system clock stays unchanged.",
+                general.is24HourLocaleEnabled()?0:1, new String[]{"24-hour","12-hour"},i->{
+                    general.set24HourLocaleEnabled(i==0);
+                    ui.updateClockFormat();
+                });
         choice("Interface size","Automatic uses the available display area. Use Compact for a smaller TV. Reopen Home or the player to apply.",options.layout,
             new String[]{"Automatic","Compact","Standard","Large"},i->options.layout=i);
         choice("Screen margins","Inset Home and player controls if the edges are cut off.",options.margin,

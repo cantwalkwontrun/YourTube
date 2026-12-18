@@ -104,6 +104,15 @@ final class YourTubeSurface extends LinearLayout {
     private LinearLayout body, queue;
     private TextView currentNav, caption, empty, play, position;
     private CastIcon castLabel;
+    private TextClock clock;
+
+    void updateClockFormat() {
+        if (clock == null) return;
+        String format = GeneralData.instance(host).is24HourLocaleEnabled() ? "HH:mm" : "h:mm a";
+        clock.setFormat12Hour(format);
+        clock.setFormat24Hour(format);
+    }
+
     private GridView grid;
     private View first;
     private int lastSelection;
@@ -171,6 +180,13 @@ final class YourTubeSurface extends LinearLayout {
         if (border != 0) d.setStroke(px(options.highContrast ? 5 : 3), border);
         return d;
     }
+    private void sidebarStyle(TextView item, int normal) {
+        StateListDrawable fill = new StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_focused},box(0xffc21830,11,0));
+        fill.addState(new int[]{},box(normal,11,0));
+        item.setBackground(fill);
+    }
+
     void focusStyle(View v, int normal) {
         if (v.getStateListAnimator()==null) YourTubeMotion.responsive(v,false);
         StateListDrawable d = new StateListDrawable();
@@ -530,6 +546,7 @@ final class YourTubeSurface extends LinearLayout {
             if (authorisedSettings()) AccountSettingsPresenter.instance(host).show();
             else navigate(MediaGroup.TYPE_SETTINGS);
         });
+        sidebarStyle(profile,PANEL);
         if (account != null && account.getName() != null) profile.setText(account.getName() + "   ›");
         profile.setContentDescription(account==null || TextUtils.isEmpty(account.getName()) ?
                 "Profile" : "Profile. "+account.getName());
@@ -551,12 +568,12 @@ final class YourTubeSurface extends LinearLayout {
             TextView nav = button(item.getTitle(), () -> navigate(item.getId()));
             if (item.getResId() > 0) {
                 android.graphics.drawable.Drawable glyph = host.getDrawable(item.getResId()).mutate();
-                glyph.setBounds(0,0,px(26),px(26));
-                glyph.setTint(active && !options.highContrast ? RED : WHITE);
+                glyph.setBounds(0,0,px(35),px(35));
+                glyph.setTint(WHITE);
                 nav.setCompoundDrawables(glyph,null,null,null);
                 nav.setCompoundDrawablePadding(px(13));
             }
-            focusStyle(nav, active ? 0xff501c23 : Color.TRANSPARENT);
+            sidebarStyle(nav, active ? 0xff601b27 : Color.TRANSPARENT);
             nav.setSelected(active);
             if (active) currentNav = nav;
             nav.setOnLongClickListener(x -> {
@@ -582,24 +599,23 @@ final class YourTubeSurface extends LinearLayout {
             search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);
             // Share only spare space so Voice, Cast and the clock retain their widths.
             search.setCompoundDrawablePadding(px(8));
-            LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(50),.5f);
+            LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(47),.5f);
             searchSize.rightMargin = px(8);
             top.addView(search,searchSize);
             if (options.voice && host.canSpeak()) {
                 TextView mic=button("Voice",host::voiceSearch);
                 mic.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_btn_speak_now,0,0,0);
-                top.addView(mic,WRAP_CONTENT,px(50));
+                top.addView(mic,WRAP_CONTENT,px(47));
             }
             castLabel = new CastIcon(host);
             focusStyle(castLabel,Color.TRANSPARENT);
-            top.addView(castLabel,px(78),px(58));
+            top.addView(castLabel,px(72),px(52));
         }
         GeneralData general=GeneralData.instance(host);
+        clock = null;
         if (general.isGlobalClockEnabled()) {
-            TextClock clock = new TextClock(host);
-            String format = general.is24HourLocaleEnabled() ? "HH:mm" : "h:mm a";
-            clock.setFormat12Hour(format);
-            clock.setFormat24Hour(format);
+            clock = new TextClock(host);
+            updateClockFormat();
             clock.setTextColor(WHITE);
             clock.setPadding(px(22),0,0,0);
             clock.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(25)*options.font());
