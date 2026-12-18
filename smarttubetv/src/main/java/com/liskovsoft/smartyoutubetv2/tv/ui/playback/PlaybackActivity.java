@@ -265,8 +265,11 @@ public class PlaybackActivity extends LeanbackActivity {
         mPlaybackFragment.onFinish();
     }
 
+    SegmentStudio studio;
+
     @Override
     protected void onPause() {
+        if (studio!=null) studio.interrupted();
         if (cinema!=null) cinema.close();
         boolean hasDialogBug = AppDialogPresenter.instance(this).isDialogShown() && Build.VERSION.SDK_INT <= 23;
         boolean isScreenOff = getPlayerData().getBackgroundMode() != PlayerData.BACKGROUND_MODE_DEFAULT && Utils.isHardScreenOff(this);

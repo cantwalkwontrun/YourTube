@@ -212,7 +212,11 @@ public class SponsorBlockController extends BasePlayerController {
 
     /** Submission checks include disabled categories, hidden segments and all supported actions. */
     public Single<List<SponsorSegment>> submissionSegments(String id, String category) {
-        return Single.defer(() -> mMediaItemService.getSponsorSegmentsObserve(id, Collections.singleton(category))
+        return submissionSegments(id, Collections.singleton(category));
+    }
+
+    public Single<List<SponsorSegment>> submissionSegments(String id, java.util.Set<String> categories) {
+        return Single.defer(() -> mMediaItemService.getSponsorSegmentsObserve(id, categories)
                 .firstOrError()).timeout(10, java.util.concurrent.TimeUnit.SECONDS);
     }
     public boolean isHidden(SponsorSegment item) { return item.getUuid()!=null && hidden.contains(item.getUuid()); }
@@ -292,7 +296,19 @@ public class SponsorBlockController extends BasePlayerController {
         return boundary;
     }
 
+    private boolean editing;
+    public void editing(boolean value) {
+        editing=value;
+        if (value) {
+            handler.removeCallbacks(check);
+            restoreVolume();
+            closePrompt();
+            previewUntil=-1;
+        } else schedule(0);
+    }
+
     private void watch() {
+        if (editing) return;
         if (!current() || profile==null || !profile.enabled()) {reset();return;}
         long length=getPlayer().getDurationMs();
         if (length<=0) {restoreVolume();schedule(250);return;}

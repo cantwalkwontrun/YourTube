@@ -19,13 +19,15 @@ final class SponsorContributions {
     private final AtomicFile draft, identity;
     private final String video, profile, agent;
 
+    SponsorContributions(Context context) { this(context,null); }
+
     SponsorContributions(Context context,String video) {
-        if (video==null || !video.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
+        if (video!=null && !video.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
         this.video=video;
         profile=owner();
         File dir=new File(context.getNoBackupFilesDir(),"segments/"+profile);
         identity=new AtomicFile(new File(dir,"contributor"));
-        draft=new AtomicFile(new File(dir,video+".json"));
+        draft=video==null?null:new AtomicFile(new File(dir,video+".json"));
         String version="1";
         try { version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
@@ -59,7 +61,7 @@ final class SponsorContributions {
     private String user() throws IOException {
         try {
             String id=read(identity);
-            if (!id.matches("[a-f0-9]{64}")) throw new IOException();
+            if (!id.matches("[a-zA-Z0-9_-]{30,128}")) throw new IOException();
             return id;
         } catch (FileNotFoundException missing) {
             if (identity.getBaseFile().exists()) throw missing;
@@ -73,15 +75,44 @@ final class SponsorContributions {
         }
     }
 
-    SponsorDraft load() throws Exception {
-        try { return SponsorDraft.read(new JSONObject(read(draft))); }
+    boolean linked() { return identity.getBaseFile().exists(); }
+
+    boolean link(String id) {
+        if (!sameProfile() || busy() || !id.matches("[a-zA-Z0-9_-]{30,128}")) return false;
+        try {
+            write(identity,id);
+            return id.equals(read(identity));
+        } catch (IOException failure) {return false;}
+    }
+
+    boolean createIdentity() {
+        try { return sameProfile() && !busy() && !linked() && user()!=null; }
+        catch (IOException failure) {return false;}
+    }
+
+    String publicId() throws Exception {
+        if (!linked() || !sameProfile()) throw new IOException();
+        String hash=read(identity);
+        java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+        for (int i=0;i<5000;i++) {
+            byte[] bytes=digest.digest(hash.getBytes(StandardCharsets.UTF_8));
+            StringBuilder out=new StringBuilder(64);
+            for (byte b:bytes) out.append(Character.forDigit((b>>4)&15,16)).append(Character.forDigit(b&15,16));
+            hash=out.toString();
+        }
+        return hash;
+    }
+
+    StudioDrafts load() throws Exception {
+        try { return StudioDrafts.read(new JSONObject(read(draft))); }
         catch (FileNotFoundException missing) {
             if (draft.getBaseFile().exists()) throw missing;
-            return new SponsorDraft();
+            return new StudioDrafts();
         }
     }
 
-    boolean save(SponsorDraft value) {
+    boolean save(StudioDrafts value) {
+        if (value.items.isEmpty()) return discard();
         if (pending.get() || !sameProfile()) return false;
         try {
             String json=value.local().toString();
@@ -106,8 +137,11 @@ final class SponsorContributions {
 
     interface Callback { void result(boolean success,String message); }
 
-    void publish(SponsorDraft value,long duration,Callback callback) {
-        send(value,duration,null,0,null,callback);
+    void publish(StudioDrafts value,long duration,Callback callback) {
+        try {
+            if (!value.ready(duration)) throw new IllegalStateException();
+            send(StudioDrafts.read(value.local()),duration,null,0,null,callback);
+        } catch (Exception invalid) { callback.result(false,"Review and preview every segment first."); }
     }
 
     void vote(String uuid,int type,String category,Callback callback) {
@@ -115,8 +149,8 @@ final class SponsorContributions {
     }
 
     // Invoked only by an explicit confirmation. Never retry, follow redirects or log requests.
-    private void send(SponsorDraft value,long duration,String uuid,int type,String category,Callback callback) {
-        if (!sameProfile() || !pending.compareAndSet(false,true)) {
+    private void send(StudioDrafts value,long duration,String uuid,int type,String category,Callback callback) {
+        if (video==null || !sameProfile() || !pending.compareAndSet(false,true)) {
             callback.result(false,"Profile changed or another contribution is in progress.");
             return;
         }

@@ -20,6 +20,24 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.versions.ExoUtils;
 
 public class DebugInfoMediaCodecVideoRenderer extends MediaCodecVideoRenderer {
     private static final String TAG = DebugInfoMediaCodecVideoRenderer.class.getSimpleName();
+    // Both callbacks run on the playback thread and belong to a single player.
+    public interface Samples extends com.google.android.exoplayer2.video.VideoFrameMetadataListener {
+        void queued(long presentationUs);
+    }
+    private Samples samples;
+
+    @Override public void handleMessage(int type, @Nullable Object value) throws ExoPlaybackException {
+        super.handleMessage(type, value);
+        if (type == C.MSG_SET_VIDEO_FRAME_METADATA_LISTENER)
+            samples = value instanceof Samples ? (Samples) value : null;
+    }
+
+    @Override protected void onQueueInputBuffer(com.google.android.exoplayer2.decoder.DecoderInputBuffer input) {
+        super.onQueueInputBuffer(input);
+        if (samples != null && getOutputStreamOffsetUs() != C.TIME_UNSET && !input.isEndOfStream())
+            samples.queued(input.timeUs - getOutputStreamOffsetUs());
+    }
+
     private int mFrameIndex;
     private boolean mIsSetOutputSurfaceWorkaroundEnabled;
 

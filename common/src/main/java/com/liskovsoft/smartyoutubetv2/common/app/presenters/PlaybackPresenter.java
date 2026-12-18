@@ -252,6 +252,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onNewVideo(Video video) {
+        if (editorInterrupt!=null) editorInterrupt.run();
         mStoppedBeforeAttach = false;
         // VideoLoader consumes fromQueue during dispatch. Preserve cast ownership
         // for queue transitions without claiming unrelated local selections.
@@ -341,6 +342,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onEngineReleased() {
+        if (editorInterrupt!=null) editorInterrupt.run();
         getTickleManager().removeListener(this);
 
         process(PlayerEventListener::onEngineReleased);
@@ -351,13 +353,20 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
         process(listener -> listener.onEngineError(type, rendererIndex, error));
     }
 
+    private Runnable editorInterrupt;
+    public void setEditorInterrupt(Runnable callback) { editorInterrupt=callback; }
+    public void interruptSegmentEditor() { if (editorInterrupt!=null) editorInterrupt.run(); }
+    public boolean editingSegment() { return editorInterrupt!=null; }
+
     @Override
     public void onPlay() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onPlay);
     }
 
     @Override
     public void onPause() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onPause);
     }
 
@@ -373,26 +382,31 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onSeekEnd() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onSeekEnd);
     }
 
     @Override
     public void onSeekPositionChanged(long positionMs) {
+        if (editingSegment()) return;
         process(listener -> listener.onSeekPositionChanged(positionMs));
     }
 
     @Override
     public void onSpeedChanged(float speed) {
+        if (editingSegment()) return;
         process(listener -> listener.onSpeedChanged(speed));
     }
 
     @Override
     public void onPlayEnd() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onPlayEnd);
     }
 
     @Override
     public void onBuffering() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onBuffering);
     }
 
@@ -408,6 +422,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onTickle() {
+        if (editingSegment()) return;
         process(PlayerEventListener::onTickle);
     }
 

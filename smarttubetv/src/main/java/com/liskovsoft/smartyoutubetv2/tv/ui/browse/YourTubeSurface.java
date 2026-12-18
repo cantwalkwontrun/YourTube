@@ -1094,8 +1094,8 @@ final class YourTubeSurface extends LinearLayout {
         timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
         timeline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         position=label("",16,MUTED,false);
-        play=transportButton(android.R.drawable.ic_media_play,"Play",this::togglePlayback);
-        next=transportButton(android.R.drawable.ic_media_next,"Next video",this::nextVideo);
+        play=transportButton(R.drawable.yt_play,"Play",this::togglePlayback);
+        next=transportButton(R.drawable.yt_next,"Next video",this::nextVideo);
         queueButton=button("",tools::queue);
         if (panelMode==0) {
             queue.addView(nowImage,px(104),px(58));
@@ -1237,7 +1237,7 @@ final class YourTubeSurface extends LinearLayout {
             timeline.setProgress(HomeLayoutPolicy.progress(ms,duration));
             if (!Boolean.valueOf(wanted).equals(play.getTag())) {
                 play.setTag(wanted);
-                play.setImageResource(wanted?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play);
+                play.setImageResource(wanted?R.drawable.yt_pause:R.drawable.yt_play);
             }
             describeIfChanged(play,wanted ? player.getPlayer().isPlaying()?"Pause":"Pause while buffering" : "Play");
             textIfChanged(position,HomeLayoutPolicy.position(ms,duration,video.isLive));

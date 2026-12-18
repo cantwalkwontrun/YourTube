@@ -107,13 +107,14 @@ public final class SponsorPanel {
         Menu menu=new Menu();
         Video video=player.getVideo();
         boolean edit=editable();
-        if (controller.canUndo()) menu.add("Undo last skip",()->{if(same()) controller.undo();});
-        menu.add("Segments and chapters   ·   "+controller.getSegments().size(),this::segments);
         if (edit && !video.isLive && !video.isUpcoming) {
-            menu.add("Mark or submit timestamps",()->{
+            menu.add("Submit new segments",()->{
                 if (same() && editable()) SponsorEditor.show((PlaybackActivity)host,player,controller);
             });
         }
+        if (controller.canUndo()) menu.add("Undo last skip",()->{if(same()) controller.undo();});
+        menu.add("Segments and chapters   ·   "+controller.getSegments().size(),this::segments);
+        if (edit) menu.add("Contributor account",()->SponsorAccount.open(host,this::profileActive));
         String id=controller.channel();
         SponsorProfiles rules=new SponsorProfiles(host,id,video.getAuthor());
         if (edit && rules.canEdit()) menu.add("This channel   ·   "+(rules.custom()?"Custom":"Defaults"),()->{profileParent=this::main;profile(id,video.getAuthor());});

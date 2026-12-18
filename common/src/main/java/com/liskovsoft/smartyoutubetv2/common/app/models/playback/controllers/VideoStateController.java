@@ -504,6 +504,8 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void saveState(boolean localOnly) {
+        if (getMainController() instanceof com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter &&
+                ((com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)getMainController()).editingSegment()) return;
         // Skip mini player, but don't save for the previews (mute enabled)
         if (mIncognito || isMutedEmbed()) {
             return;

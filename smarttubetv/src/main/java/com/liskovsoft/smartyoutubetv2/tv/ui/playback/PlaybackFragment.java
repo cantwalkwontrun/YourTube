@@ -118,6 +118,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         else mPlaybackPresenter.onButtonClicked(id,getButtonState(id));
     }
     private SimpleExoPlayer mPlayer;
+    SimpleExoPlayer editorPlayer() { return mPlayer; }
+
     private PlaybackPresenter mPlaybackPresenter;
     private AudioFocusScreensaverListener mFocusScreensaver;
     private ArrayObjectAdapter mRowsAdapter;

@@ -80,6 +80,10 @@ final class SponsorDraft {
         return (major*(m.group(2)==null ? 60 : 3600) + middle*60 + seconds)*1000 + ms;
     }
 
+    String previewKey(long duration) {
+        return category+"|"+action+"|"+from()+"|"+to()+"|"+duration+"|"+description;
+    }
+
     boolean full() { return action.equals("full"); }
     boolean point() { return action.equals("poi"); }
     long from() { return full() ? 0 : start; }
@@ -135,7 +139,7 @@ final class SponsorDraft {
     }
 
     JSONObject submission(String video, String user, long duration, String agent) throws JSONException {
-        if (!video.matches("[A-Za-z0-9_-]{11}") || !user.matches("[a-f0-9]{64}") || error(duration)!=null)
+        if (!video.matches("[A-Za-z0-9_-]{11}") || !user.matches("[a-zA-Z0-9_-]{30,128}") || error(duration)!=null)
             throw new JSONException("Invalid submission");
         JSONObject record = new JSONObject().put("category",category).put("actionType",action)
                 .put("segment",new JSONArray().put(from()/1000d).put(to()/1000d))
@@ -147,7 +151,7 @@ final class SponsorDraft {
     // The vote endpoint accepts query parameters only. Strictly limit all fields.
     static String voteQuery(String id, String video, String user, int vote, String category) {
         if (id==null || !id.matches("[A-Za-z0-9_-]{4,128}") || !video.matches("[A-Za-z0-9_-]{11}")
-                || !user.matches("[a-f0-9]{64}")) throw new IllegalArgumentException();
+                || !user.matches("[a-zA-Z0-9_-]{30,128}")) throw new IllegalArgumentException();
         if (category!=null ? actions(category).length==0 : vote!=0 && vote!=1 && vote!=20)
             throw new IllegalArgumentException();
         return "?UUID="+id+"&videoID="+video+"&userID="+user+(category==null?"&type="+vote:"&category="+category);

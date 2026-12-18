@@ -414,6 +414,8 @@ final class SettingsPanel {
         for (SettingsItem item:legacy) if (item.imageResId==com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block)
             row("SponsorBlock",SponsorBlockData.instance(ui.host).isSponsorBlockEnabled()?"On  ›":"Off  ›",
                 "Skip sponsored segments, intros and outros. Choose an action for each category, show timeline markers or exclude channels.",()->pages.open(item),nested(item));
+        row("SponsorBlock contributor account","Manage  ›","Link an existing private ID, create a new one or view your contribution statistics.",
+            ()->com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorAccount.open(ui.host,this::active));
         row("SponsorBlock channel profiles","Manage  ›","Set skip behaviour by channel. Add a channel by ID or edit an existing profile. Choose a non-default setting to save it.",
             ()->SponsorPanel.manage(ui.host,this::active),query.isEmpty()?"":SponsorPanel.profileTerms());
         deArrow();

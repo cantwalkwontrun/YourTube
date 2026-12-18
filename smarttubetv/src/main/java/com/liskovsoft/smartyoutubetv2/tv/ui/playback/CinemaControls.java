@@ -269,12 +269,14 @@ final class CinemaControls extends FrameLayout {
         v.setTextColor(focus?Color.BLACK:WHITE);
         if (drawable!=0) {
             android.graphics.drawable.Drawable glyph=host.getDrawable(drawable).mutate();
-            boolean sponsor=drawable==R.drawable.ic_sponsorblock;
-            if (!sponsor) glyph.setTint(focus?Color.BLACK:WHITE);
-            int size=px(sponsor?38:33);
+            glyph.setTint(focus?Color.BLACK:WHITE);
+            int size=px(label.isEmpty()?31:27);
             glyph.setBounds(0,0,size,size);
             v.setCompoundDrawables(glyph,null,null,null);
-            v.setPadding((px(width)-size)/2,0,0,0);
+            v.setCompoundDrawablePadding(label.isEmpty()?0:px(9));
+            int inset=label.isEmpty()?(px(width)-size)/2:Math.max(px(4),
+                    (px(width)-size-px(9)-Math.round(v.getPaint().measureText(label)))/2);
+            v.setPadding(inset,0,0,0);
         }
         v.setBackground(box(focus?WHITE:prefs.highContrast?Color.BLACK:0x880f1014,
                 prefs.highContrast && !focus?0xff989898:0,28));
@@ -322,15 +324,15 @@ final class CinemaControls extends FrameLayout {
         boolean pause=player.getPlayWhenReady();
         boolean cc=player.getButtonState(R.id.lb_control_closed_captioning)==1;
         String speed=speed(displaySpeed());
-        chip(buttons,"",main && action==0,56,android.R.drawable.ic_media_previous,0,"Previous video");
-        chip(buttons,"",main && action==1,56,pause?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,1,pause?"Pause":"Play");
-        chip(buttons,"",main && action==2,56,android.R.drawable.ic_media_next,2,"Next video");
-        chip(buttons,speed,main && action==3,120,0,3,"Playback speed "+speed.replace("×"," times"));
-        chip(buttons,cc?"CC ✓":"CC",main && action==4,82,0,4,cc?"Subtitles on":"Subtitles off");
-        chip(buttons,"",main && action==5,56,R.drawable.ic_sponsorblock,5,"SponsorBlock, segments and submissions");
-        chip(buttons,"",main && action==6,56,android.R.drawable.ic_menu_manage,6,"Advanced controls");
+        chip(buttons,"",main && action==0,56,R.drawable.yt_previous,0,"Previous video");
+        chip(buttons,"",main && action==1,56,pause?R.drawable.yt_pause:R.drawable.yt_play,1,pause?"Pause":"Play");
+        chip(buttons,"",main && action==2,56,R.drawable.yt_next,2,"Next video");
+        chip(buttons,speed,main && action==3,120,R.drawable.yt_speed,3,"Playback speed "+speed.replace("×"," times"));
+        chip(buttons,"",main && action==4,56,cc?R.drawable.yt_cc_on:R.drawable.yt_cc,4,cc?"Subtitles on":"Subtitles off");
+        chip(buttons,"",main && action==5,56,R.drawable.yt_sponsor,5,"SponsorBlock, segments and submissions");
+        chip(buttons,"",main && action==6,56,R.drawable.yt_settings,6,"Advanced controls");
         if (create) buttons.addView(new Space(host),weight());
-        chip(buttons,(connected(host)?"Phone queue  ":"Queue  ")+count,main && action==7,192,0,7,(connected(host)?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));
+        chip(buttons,(connected(host)?"Phone queue  ":"Queue  ")+count,main && action==7,227,R.drawable.yt_queue,7,(connected(host)?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));
         if (mode==Mode.SPEED) {
             int start=CinemaPolicy.speedStart(rate);
             for (int i=1;i<=12;i++) {

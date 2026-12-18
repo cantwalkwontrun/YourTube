@@ -644,6 +644,11 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void processCommand(Command command) {
+        int type=command.getType();
+        if ((type==Command.TYPE_OPEN_VIDEO || type==Command.TYPE_NEXT || type==Command.TYPE_PREVIOUS ||
+                type==Command.TYPE_STOP || type==Command.TYPE_SEEK || type==Command.TYPE_PLAY || type==Command.TYPE_PAUSE)
+                && getMainController() instanceof com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)
+            ((com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)getMainController()).interruptSegmentEditor();
         if (mDisconnecting) return;
         if (command.getType() == Command.TYPE_CONNECTED) senderRejoinedAt = SystemClock.elapsedRealtime();
         if (command.getType() == Command.TYPE_SEEK || command.getType() == Command.TYPE_PLAY ||
