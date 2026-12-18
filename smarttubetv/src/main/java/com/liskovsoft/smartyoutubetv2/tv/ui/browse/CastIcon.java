@@ -10,12 +10,31 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 /** Single receiver indicator for Home and the transport overlay. */
 public final class CastIcon extends View {
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+    // All parts share a 20 x 16 viewport, including the open corner.
+    private final Path frame = new Path();
+    private final Path panel = new Path();
     private boolean connected;
 
     public CastIcon(Context context) {
         super(context);
         ink.setColor(Color.WHITE);
-        ink.setStrokeWidth(1.7f);
+        ink.setStrokeWidth(1.5f);
+        frame.moveTo(.75f,6);
+        frame.lineTo(.75f,1.5f);
+        frame.quadTo(.75f,.75f,1.5f,.75f);
+        frame.lineTo(18.5f,.75f);
+        frame.quadTo(19.25f,.75f,19.25f,1.5f);
+        frame.lineTo(19.25f,14.5f);
+        frame.quadTo(19.25f,15.25f,18.5f,15.25f);
+        frame.lineTo(10,15.25f);
+
+        // Leave a 1.5 unit transparent gutter around the outer signal wave.
+        float angle=(float)Math.toDegrees(Math.asin(.3));
+        panel.moveTo(3,3);
+        panel.lineTo(17,3);
+        panel.lineTo(17,13);
+        panel.arcTo(new RectF(-10,6,10,26),-angle,2*angle-90);
+        panel.close();
         setFocusable(true);
         setOnClickListener(v -> showOptions());
         update(false);
@@ -44,21 +63,17 @@ public final class CastIcon extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        float s=Math.min(getWidth()/24f,getHeight()/24f);
-        c.translate((getWidth()-24*s)/2,(getHeight()-24*s)/2);
-        c.scale(s,s);
+        float scale=Math.min(getWidth()/24f,getHeight()/24f);
         c.save();
-        c.clipRect(12,0,24,24);
-        ink.setStyle(connected?Paint.Style.FILL:Paint.Style.STROKE);
-        c.drawRoundRect(2,4,22,20,1,1,ink);
-        c.restore();
-        c.save();
-        c.clipRect(0,0,12,9);
-        c.drawRoundRect(2,4,22,20,1,1,ink);
-        c.restore();
-        ink.setStyle(Paint.Style.FILL);
-        c.drawArc(-1,18,5,24,270,90,true,ink);
+        c.translate(getWidth()/2f-10*scale,getHeight()/2f-8*scale);
+        c.scale(scale,scale);
         ink.setStyle(Paint.Style.STROKE);
-        for (int r=6;r<=9;r+=3) c.drawArc(2-r,21-r,2+r,21+r,270,90,false,ink);
+        c.drawPath(frame,ink);
+        c.drawArc(-4.75f,11.25f,4.75f,20.75f,270,90,false,ink);
+        c.drawArc(-7.75f,8.25f,7.75f,23.75f,270,90,false,ink);
+        ink.setStyle(Paint.Style.FILL);
+        c.drawArc(-2.5f,13.5f,2.5f,18.5f,270,90,true,ink);
+        if (connected) c.drawPath(panel,ink);
+        c.restore();
     }
 }

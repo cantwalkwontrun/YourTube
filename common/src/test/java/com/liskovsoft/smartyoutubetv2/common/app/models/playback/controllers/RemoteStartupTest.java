@@ -128,6 +128,16 @@ public class RemoteStartupTest {
     }
 
     @Test
+    public void stoppingPlaybackKeepsAnIdleSenderUntilDisconnect() throws Exception {
+        command(Command.TYPE_CONNECTED);
+        command(Command.TYPE_STOP);
+        assertFalse(remote.ownsCastQueue());
+        assertTrue(remote.isCastConnected());
+        command(Command.TYPE_DISCONNECTED);
+        assertFalse(remote.isCastConnected());
+    }
+
+    @Test
     public void acceptsUpdateBeforeAttach() throws Exception {
         command(Command.TYPE_UPDATE_PLAYLIST);
         assertArrayEquals(new String[]{"A", "C"}, remote.getCastQueueIds("A"));

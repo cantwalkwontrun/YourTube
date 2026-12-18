@@ -74,6 +74,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return mSenderQueue.revision();
     }
     private Disposable mPostVolumeAction;
+    // A phone can remain connected after stopVideo releases the queue.
+    private boolean mSenderPresent;
     private boolean mConnected;
     private String titleId, title;
     @Override
@@ -152,7 +154,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     public boolean isCastConnected() {
-        return mConnected && !mBinding && mRetryAt == 0;
+        return (mSenderPresent || mConnected) && !mBinding && mRetryAt == 0;
     }
 
     public void pauseAndDisconnect() {
@@ -625,6 +627,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void stopListening() {
+        mSenderPresent = false;
         Utils.removeCallbacks(mRetryForeground);
         mConnected = false;
         clearResume();
@@ -664,6 +667,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 break;
             case Command.TYPE_STOP:
             case Command.TYPE_DISCONNECTED:
+                if (command.getType() == Command.TYPE_DISCONNECTED) mSenderPresent = false;
                 Utils.removeCallbacks(mRetryForeground);
                 mLoading.clear();
                 mNextStart = mNextState = null;
@@ -672,6 +676,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 mConnected = false;
                 break;
             default:
+                if (command.getType() == Command.TYPE_CONNECTED || command.getType() == Command.TYPE_OPEN_VIDEO)
+                    mSenderPresent = true;
                 mConnected = true;
         }
 

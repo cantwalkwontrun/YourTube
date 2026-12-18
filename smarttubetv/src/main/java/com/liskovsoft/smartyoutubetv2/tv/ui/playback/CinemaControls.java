@@ -476,7 +476,8 @@ final class CinemaControls extends FrameLayout {
             signature=null;
         }
         boolean cast=connected(host);
-        icon.update(cast);
+        RemoteController receiver=PlaybackPresenter.instance(host).getController(RemoteController.class);
+        icon.update(receiver!=null && receiver.isCastConnected());
         icon.setBackground(mode==Mode.CAST?box(0xff383b44,WHITE,12):null);
         if (cast || GeneralData.instance(host).isChildModeEnabled()) moving=null;
         long total=player.getDurationMs(), pos=mode==Mode.SEEK?seekTo:player.getPositionMs();
