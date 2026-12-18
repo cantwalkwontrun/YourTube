@@ -5,6 +5,8 @@ import java.util.*;
 
 /** JSON compatibility, validation and preview operate on detached data only. */
 final class SettingsSchema {
+    static final String[] PLAYBACK={"Keep playing · Compact bar","Pause on Home","Pause on clock or screensaver"};
+    static final String[] GRIDS={"Automatic","Up to 2 across","Up to 3 across","Up to 4 across","Up to 5 across"};
     static final String MENU="Next,Last,Later,Channel,Queue,Sponsor,Original,Options";
     private static final String[] BOOL={"watched","fresh","shorts","live","upcoming","search","subscriptions","voice","markers"};
     private static final String[] DISPLAY={"layout","panel","tile","text","margin"};
@@ -42,7 +44,7 @@ final class SettingsSchema {
         Set<String> known=new HashSet<>(Arrays.asList("menu","menuVersion","hours","knob","preview","min","max",
                 "percent","timeout","timeoutSeconds","mini","channels"));
         // Older profiles used inclusive bounds and default accessibility preferences.
-        for (String key:new String[]{"reduceMotion","highContrast","strictMinDuration","strictMaxDuration","hideUndated"}) {
+        for (String key:new String[]{"pinSidebar","reduceMotion","highContrast","strictMinDuration","strictMaxDuration","hideUndated"}) {
             known.add(key);
             if (!value.has(key)) value.put(key,false);
             else require(value.get(key) instanceof Boolean);
@@ -57,6 +59,15 @@ final class SettingsSchema {
             if (!value.has(key)) value.put(key,0);
             integer(value,key,0,("films".equals(key)?HomeFilters.FILMS:HomeFilters.VIEWS).length-1);
         }
+        known.add("showDate");
+        if (!value.has("showDate")) value.put("showDate",true);
+        require(value.get("showDate") instanceof Boolean);
+        known.add("homePlayback");
+        if (!value.has("homePlayback")) value.put("homePlayback",0);
+        integer(value,"homePlayback",0,PLAYBACK.length-1);
+        known.add("gridSize");
+        if (!value.has("gridSize")) value.put("gridSize",0);
+        integer(value,"gridSize",0,GRIDS.length-1);
         Collections.addAll(known,BOOL);
         Collections.addAll(known,DISPLAY);
         for(Iterator<String> it=value.keys();it.hasNext();) require(known.contains(it.next()));
@@ -118,6 +129,7 @@ final class SettingsSchema {
     }
 
     private static String label(String key) {
+        for (HomeFilters.Rule rule:HomeFilters.Rule.values()) if (rule.key.equals(key)) return rule.title;
         switch(key) {
             case "films":return "Films to show";
             case "views":return "Minimum views";
@@ -128,13 +140,17 @@ final class SettingsSchema {
             case "margin":return "Screen margins";
             case "knob":return "Playhead marker";
             case "timeoutSeconds":return "Controls timeout (s)";
-            case "percent":return "Watched threshold (%)";
+            case "percent":return "Count as watched (%)";
             case "fresh":return "Count any progress";
-            case "watched":return "Hide watched";
+            case "watched":return "Hide watched videos";
             case "shorts":return "Hide Shorts";
             case "live":return "Hide live streams";
-            case "upcoming":return "Hide upcoming";
+            case "upcoming":return "Hide upcoming streams";
             case "markers":return "Watch progress";
+            case "showDate":return "Show date under clock";
+            case "homePlayback":return "Playback on Home";
+            case "gridSize":return "Grid size";
+            case "pinSidebar":return "Auto-hide sidebar";
             case "reduceMotion":return "Reduce motion";
             case "highContrast":return "High contrast";
             case "menu":return "Hold OK menu";
@@ -142,10 +158,13 @@ final class SettingsSchema {
         }
     }
     private static String display(String key,Object raw) {
+        if ("pinSidebar".equals(key) && raw instanceof Boolean) return (Boolean)raw?"Off":"On";
         if (raw instanceof Boolean) return (Boolean)raw?"On":"Off";
         if (!(raw instanceof Integer)) return String.valueOf(raw);
         int i=(Integer)raw;
         switch (key) {
+            case "homePlayback":return PLAYBACK[i];
+            case "gridSize":return GRIDS[i];
             case "films":return HomeFilters.FILMS[i];
             case "views":return HomeFilters.VIEWS[i];
             case "layout":return new String[]{"Automatic","Compact","Standard","Large"}[i];
@@ -158,27 +177,34 @@ final class SettingsSchema {
             default:return String.valueOf(i);
         }
     }
-    private static String describe(JSONObject rule) {
+    private static String describe(String id,JSONObject rule) {
         if (rule==null) return "No rule";
         int age=rule.optInt("age");
+        if (id.startsWith("name:") && age>0)
+            return JSONObject.quote(rule.optString("name"))+" · inactive · "+age+" h · Needs channel ID. Hold OK on a Home video to add the rule again."+
+                    (rule.optBoolean("enabled",true)?"":" (disabled)");
         return JSONObject.quote(rule.optString("name"))+" · "+(rule.optBoolean("enabled",true)?"enabled · ":"disabled · ")+
                 (age==-1?"blocked ("+rule.optInt("blockedAge",24)+" h)":age==0?"any age":age+" h")+(rule.has("sourceUnit")?" · "+rule.optString("sourceUnit"):"");
     }
+    interface Translation { String text(String key,String fallback); }
     static String diff(JSONObject before,JSONObject after) throws JSONException {
+        return diff(before,after,(key,value)->value);
+    }
+    static String diff(JSONObject before,JSONObject after,Translation translation) throws JSONException {
         StringBuilder result=new StringBuilder();
         for (Iterator<String> keys=after.keys();keys.hasNext();) {
             String key=keys.next();
             if (key.equals("channels") || key.equals("menuVersion")) continue;
             Object from=before.opt(key),to=after.get(key);
-            if (!to.equals(from)) result.append(label(key)).append("   ").append(display(key,from))
-                .append(" → ").append(display(key,to)).append('\n');
+            if (!to.equals(from)) result.append(translation.text(key,label(key))).append("   ").append(translation.text(key,display(key,from)))
+                .append(" → ").append(translation.text(key,display(key,to))).append('\n');
         }
         Set<String> all=new TreeSet<>();
         JSONObject a=before.getJSONObject("channels"), b=after.getJSONObject("channels");
         for (Iterator<String> i=a.keys();i.hasNext();) all.add(i.next());
         for (Iterator<String> i=b.keys();i.hasNext();) all.add(i.next());
         for (String id:all) {
-            String from=describe(a.optJSONObject(id)),to=describe(b.optJSONObject(id));
+            String from=describe(id,a.optJSONObject(id)),to=describe(id,b.optJSONObject(id));
             if (!from.equals(to)) result.append(from).append(" → ").append(to).append('\n');
         }
         return result.toString();

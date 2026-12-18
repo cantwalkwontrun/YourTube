@@ -161,6 +161,12 @@ public class ViewManager {
         }
     }
 
+    public boolean returnsTo(Activity activity, Class<? extends Activity> target) {
+        if (isPlayerOnlyModeEnabled() || getTopActivity()!=activity.getClass()) return false;
+        int n=mActivityStack.size();
+        return (n>1?mActivityStack.get(n-2):getDefaultParent(activity))==target;
+    }
+
     public boolean hasParentView(Activity activity) {
         return mActivityStack.size() > 1 || getDefaultParent(activity) != null;
     }

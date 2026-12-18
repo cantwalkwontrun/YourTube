@@ -1,0 +1,127 @@
+<resources>
+    <string name="yt_home_feed">Startseite</string>
+    <string name="yt_channel_rules">Kanalregeln</string>
+    <string name="yt_grid">Rastergröße der Startseite</string>
+    <string name="yt_jump">Zum Abschnitt</string>
+    <string name="yt_search">Einstellungen suchen</string>
+    <string name="yt_help">Rechts für vollständige Hilfe</string>
+    <string name="yt_display">Bildschirm und Player</string>
+    <string name="yt_library">Darstellung der Mediathek</string>
+    <string name="yt_sidebar">Seitenleiste automatisch ausblenden</string>
+    <string name="yt_watch">Angesehene Videos ausblenden</string>
+    <string name="yt_count">Als angesehen zählen</string>
+    <string name="yt_progress">Wiedergabefortschritt</string>
+    <string name="yt_shorts">Shorts ausblenden</string>
+    <string name="yt_live">Livestreams ausblenden</string>
+    <string name="yt_upcoming">Geplante Streams ausblenden</string>
+    <string name="yt_films">Filmauswahl</string>
+    <string name="yt_views">Mindestanzahl an Aufrufen</string>
+    <string name="yt_any">Ab Wiedergabestart</string>
+    <string name="yt_inactive">Inaktiv</string>
+    <string name="yt_layout">Größe der Benutzeroberfläche</string>
+    <string name="yt_margin">Bildschirmränder</string>
+    <string name="yt_casting">Übertragungsbereich</string>
+    <string name="yt_preview">Vorschau der Warteschlange</string>
+    <string name="yt_tiles">Vorschaubilder der Warteschlange</string>
+    <string name="yt_clock">Uhrzeitformat</string>
+    <string name="yt_accounts">Konten und App</string>
+    <string name="yt_access">Bedienungshilfen</string>
+    <string name="yt_grid_help">Wähle die maximale Anzahl pro Zeile auf der Startseite. Automatisch zeigt bis zu drei. Große Schrift oder Seitenleisten können die Anzahl verringern.</string>
+    <string name="yt_channel_help">Das Upload-Alter gilt nur für gewählte Kanäle auf der Startseite. Wähle hier einen Kanal oder halte OK auf einem Video gedrückt.</string>
+    <string name="yt_watch_help">Blendet angesehene Videos anhand des Wiedergabefortschritts aus. Dein Verlauf bleibt erhalten.</string>
+    <string name="yt_count_help">Bei 90 % werden Videos mit höchstens 10 % Restlaufzeit ausgeblendet. Ab Wiedergabestart genügt jeder Fortschritt.</string>
+    <string name="yt_count_on">Damit wird auch das Ausblenden angesehener Videos aktiviert.</string>
+    <string name="yt_progress_help">Zeigt rote Balken bei teilweise angesehenen Videos. Wähle eine höhere Schwelle als Ab Wiedergabestart.</string>
+    <string name="yt_shorts_help">Blendet Shorts auf der Startseite aus.</string>
+    <string name="yt_live_help">Blendet laufende Livestreams auf der Startseite aus.</string>
+    <string name="yt_upcoming_help">Blendet geplante Streams und Premieren bis zum Beginn aus.</string>
+    <string name="yt_films_help">Filtert Filme und Serien auf der Startseite. Unbekannte Preise bleiben sichtbar, außer alle Filme sind ausgeblendet.</string>
+    <string name="yt_views_help">Blendet Videos unter diesem Wert aus. Unbekannte Aufrufzahlen bleiben sichtbar.</string>
+    <string name="yt_clock_help">Wählt das 12- oder 24-Stunden-Format für alle Profile. Die Systemuhr bleibt unverändert.</string>
+    <string name="yt_layout_help">Automatisch passt sich dem Bildschirm an. Kompakt eignet sich für kleine Fernseher. Öffne die Startseite oder den Player erneut.</string>
+    <string name="yt_margin_help">Rückt Bedienelemente nach innen, wenn die Bildschirmränder abgeschnitten werden.</string>
+    <string name="yt_casting_help">Wähle eine kompakte Leiste, eine Seitenleiste mit Vorschau oder blende den Bereich aus.</string>
+    <string name="yt_tiles_help">Ändert die Größe der Vorschaubilder in der Warteschlange.</string>
+    <string name="yt_preview_help">Bestimmt, wie viele kommende Videos in der Seitenleiste angezeigt werden.</string>
+    <string name="yt_jump_help">Öffnet einen Abschnitt ohne langes Scrollen.</string>
+    <string name="yt_search_help">Suche zum Beispiel nach Rastergröße oder Kanalregeln. Zurück löscht die Suche.</string>
+    <string name="yt_library_help">Ändert Raster, Farben und Vorschauen in der Mediathek. Die Startseite hat eine eigene Rastergröße.</string>
+    <string name="yt_slide">Drücke in der ersten Spalte %1$s, um die Seitenleiste einzublenden. Ausschalten, um sie dauerhaft anzuzeigen.</string>
+    <string name="yt_left">Links</string>
+    <string name="yt_right">Rechts</string>
+    <string-array name="yt_grids">
+        <item>Automatisch</item>
+        <item>Bis zu 2 pro Zeile</item>
+        <item>Bis zu 3 pro Zeile</item>
+        <item>Bis zu 4 pro Zeile</item>
+        <item>Bis zu 5 pro Zeile</item>
+    </string-array>
+    <string-array name="yt_film_options">
+        <item>Alle Filme</item>
+        <item>Nur kostenlose Filme</item>
+        <item>Nur kostenpflichtige Filme</item>
+        <item>Alle Filme ausblenden</item>
+    </string-array>
+    <string-array name="yt_sizes">
+        <item>Automatisch</item>
+        <item>Kompakt</item>
+        <item>Standard</item>
+        <item>Groß</item>
+    </string-array>
+    <string-array name="yt_margins">
+        <item>Keine</item>
+        <item>Klein</item>
+        <item>Mittel</item>
+        <item>Breit</item>
+        <item>Extra breit</item>
+    </string-array>
+    <string-array name="yt_panels">
+        <item>Kompakte Leiste</item>
+        <item>Seitenleiste</item>
+        <item>Ausgeblendet</item>
+    </string-array>
+    <string-array name="yt_thumbs">
+        <item>Klein</item>
+        <item>Mittel</item>
+        <item>Groß</item>
+    </string-array>
+    <string-array name="yt_previews">
+        <item>Keine</item>
+        <item>1 Video</item>
+        <item>2 Videos</item>
+        <item>3 Videos</item>
+    </string-array>
+    <string-array name="yt_clocks">
+        <item>24 Stunden</item>
+        <item>12 Stunden</item>
+    </string-array>
+    <string-array name="yt_rules">
+        <item>Mixe ausblenden</item>
+        <item>Mitgliedervideos ausblenden</item>
+        <item>Kostenpflichtige Videos ausblenden</item>
+        <item>Hervorgehobene Inhalte ausblenden</item>
+        <item>Podcasts ausblenden</item>
+        <item>Playlists ausblenden</item>
+        <item>Vergangene Livestreams ausblenden</item>
+        <item>Kooperationen ausblenden</item>
+        <item>Automatische Synchronisation ausblenden</item>
+        <item>KI-Inhalte ausblenden</item>
+    </string-array>
+    <string-array name="yt_rule_help">
+        <item>Blendet YouTube-Mixe und Radio-Playlists aus.</item>
+        <item>Blendet nur Videos für Kanalmitglieder aus. Andere Uploads bleiben sichtbar.</item>
+        <item>Blendet Miet- und Kaufvideos aus. Bezahlte Werbung bleibt unberührt.</item>
+        <item>Blendet von YouTube hervorgehobene Inhalte und Werbereihen aus.</item>
+        <item>Blendet gekennzeichnete Podcasts und Podcastreihen aus.</item>
+        <item>Blendet Playlists aus. Mixe haben einen eigenen Schalter.</item>
+        <item>Blendet abgeschlossene Übertragungen aus. Livestreams haben einen eigenen Schalter.</item>
+        <item>Blendet als Kooperation gekennzeichnete Videos aus.</item>
+        <item>Blendet automatisch synchronisierte Videos aus.</item>
+        <item>Blendet Videos mit einem Hinweis auf synthetische Inhalte aus.</item>
+    </string-array>
+    <string name="yt_scope">Höhere Werte zeigen größere Vorschaubilder und weniger Videos pro Zeile in der Mediathek. Die Startseite hat unter Bildschirm und Player eine eigene Rastergröße.</string>
+    <string name="yt_all">Alle Videos</string>
+    <string name="yt_filter_count">Startseitenfilter · %1$d aktiv</string>
+    <string name="yt_unwatched">Ungesehen</string>
+    <string name="yt_watched_limit">Weniger als %1$d%% angesehen</string>
+</resources>

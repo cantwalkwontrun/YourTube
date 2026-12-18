@@ -153,6 +153,11 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return mConnected;
     }
 
+    public boolean isDisconnectingDevice() { return mDisconnecting; }
+    public boolean isReconnectingDevice() {
+        return !mDisconnecting && (mConnected || mSenderPresent || mRetryAt!=0) && (mBinding || mRetryAt!=0);
+    }
+
     public boolean isCastConnected() {
         return (mSenderPresent || mConnected) && !mBinding && mRetryAt == 0;
     }

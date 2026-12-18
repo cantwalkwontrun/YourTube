@@ -579,7 +579,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         DateTimeView clock = getView().findViewById(R.id.global_time);
-        clock.showDate(false);
+        clock.showDate(true);
+        clock.onTickle();
         clock.setVisibility(getPlayerData().isGlobalClockEnabled() ? View.VISIBLE : View.GONE);
     }
 

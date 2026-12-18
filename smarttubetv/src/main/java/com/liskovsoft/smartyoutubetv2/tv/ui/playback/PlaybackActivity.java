@@ -2,6 +2,13 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 import android.annotation.TargetApi;
 import android.app.PictureInPictureParams;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.InputDevice;
@@ -36,10 +43,26 @@ public class PlaybackActivity extends LeanbackActivity {
     private boolean gamepadTriggerPressed = false;
     private PlaybackFragment mPlaybackFragment;
     private CinemaControls cinema;
+    private final BroadcastReceiver dreamReceiver=new BroadcastReceiver() {
+        @Override public void onReceive(Context context,Intent intent) {
+            if (Intent.ACTION_DREAMING_STARTED.equals(intent.getAction()) &&
+                    YourTubeAppearance.get(context).homePlayback==YourTubeAppearance.PAUSE_ON_SAVER &&
+                    mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized() &&
+                    mPlaybackFragment.getPlayWhenReady()) mPlaybackFragment.setPlayWhenReady(false);
+        }
+    };
+
+    @Override protected void onDestroy() {
+        unregisterReceiver(dreamReceiver);
+        super.onDestroy();
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        IntentFilter filter=new IntentFilter(Intent.ACTION_DREAMING_STARTED);
+        if (Build.VERSION.SDK_INT>=33) registerReceiver(dreamReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(dreamReceiver,filter);
         setContentView(R.layout.fragment_playback);
         Fragment fragment =
                 getSupportFragmentManager().findFragmentByTag(getString(R.string.playback_tag));
@@ -190,9 +213,21 @@ public class PlaybackActivity extends LeanbackActivity {
     public void finish() {
         Log.d(TAG, "Finishing activity...");
 
-        //if (isBackgroundBackEnabled()) {
-        //    mPlaybackFragment.blockEngine(true);
-        //}
+        // Retain only a real return to the Home grid. Stop, PiP, player-only
+        // intents and other parent screens keep their own lifecycle.
+        if (isBackPressed() && !isEngineBlocked() && !isInPipMode() &&
+                getViewManager().returnsTo(this,BrowseActivity.class) &&
+                !BrowsePresenter.instance(this).isSettingsSection() &&
+                mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized() &&
+                mPlaybackFragment.getVideo()!=null && !mPlaybackFragment.getVideo().isUnplayable &&
+                !mPlaybackFragment.getVideo().isUpcoming && !mPlaybackFragment.isEmbedMuted()) {
+            if (cinema!=null) cinema.close();
+            if (YourTubeAppearance.get(this).homePlayback==YourTubeAppearance.PAUSE_ON_HOME)
+                mPlaybackFragment.setPlayWhenReady(false);
+            mPlaybackFragment.blockEngine(true);
+            getViewManager().startParentView(this);
+            return;
+        }
 
         // NOTE: When exiting PIP mode onPause is called immediately after onResume
 

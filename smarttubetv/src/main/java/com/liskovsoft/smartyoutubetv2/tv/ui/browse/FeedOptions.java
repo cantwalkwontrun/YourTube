@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.content.Context;
+import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import android.text.TextUtils;
 import android.widget.Toast;
@@ -24,7 +25,9 @@ public final class FeedOptions {
     final FeedFilter f = new FeedFilter();
     private String loadedScope, loadedData;
     JSONObject rules;
-    boolean markers, mini, voice;
+    boolean pinSidebar;
+    int gridSize,homePlayback;
+    boolean markers, mini, voice,showDate;
     public static boolean voiceAllowed(Context context) {
         if (context == null) return false;
         String raw=AppPrefs.instance(context).getProfileData(KEY);
@@ -76,6 +79,7 @@ public final class FeedOptions {
         }
         timeout=Math.max(0,Math.min(15,player.getUiHideTimeoutSec()));
         margin=index(obj,"margin",0,4);
+        showDate=obj.optBoolean("showDate",true);
         voice=obj.optBoolean("voice",true);
         markers=obj.optBoolean("markers",true);
         if (!obj.optBoolean("mini",true)) panel=2;
@@ -84,6 +88,9 @@ public final class FeedOptions {
         preview=index(obj,"preview",3,3);
         menu=SettingsSchema.menu(obj);
         home.read(obj);
+        pinSidebar=obj.optBoolean("pinSidebar",false);
+        homePlayback=index(obj,"homePlayback",0,2);
+        gridSize=index(obj,"gridSize",0,SettingsSchema.GRIDS.length-1);
         f.hideWatched = obj.optBoolean("watched",true);
         f.freshOnly = obj.optBoolean("fresh",true);
         f.threshold = obj.optInt("percent",90);
@@ -111,14 +118,14 @@ public final class FeedOptions {
     }
     JSONObject snapshot() {
         try {
-            return home.write(new JSONObject()).put("hours",0).put("watched",f.hideWatched)
+            return home.write(new JSONObject()).put("homePlayback",homePlayback).put("gridSize",gridSize).put("pinSidebar",pinSidebar).put("hours",0).put("watched",f.hideWatched)
                 .put("fresh",f.freshOnly).put("percent",f.threshold).put("shorts",f.shorts)
                 .put("live",f.live).put("upcoming",f.upcoming).put("min",0).put("max",0)
                 .put("channels",rules).put("search",false).put("subscriptions",false)
                 .put("layout",layout).put("panel",panel).put("tile",tile).put("text",text)
                 .put("timeoutSeconds",Math.max(0,Math.min(15,player.getUiHideTimeoutSec()))).put("margin",margin)
                 .put("reduceMotion",reduceMotion).put("highContrast",highContrast)
-                .put("voice",voice).put("knob",knob).put("markers",markers).put("preview",preview)
+                .put("showDate",showDate).put("voice",voice).put("knob",knob).put("markers",markers).put("preview",preview)
                 .put("menu",menu).put("menuVersion",2);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
@@ -138,9 +145,25 @@ public final class FeedOptions {
         if (hours==1) return "1 hour";
         return hours>24 && hours%24==0 ? (hours/24)+" days" : hours+" hours";
     }
-    String summary() {
-        return (f.hideWatched ? f.freshOnly ? "Unwatched" : "Under "+f.threshold+"% watched" : "All videos")
-                + (rules.length()>0 ? "  ·  Channel rules" : "");
+    int activeFilters() {
+        MediaServiceData shared=MediaServiceData.instance();
+        return activeFilters(shared.isContentHidden(MediaServiceData.CONTENT_WATCHED_HOME),
+                shared.isContentHidden(MediaServiceData.CONTENT_SHORTS_HOME),
+                shared.isContentHidden(MediaServiceData.CONTENT_UPCOMING_HOME),
+                shared.isContentHidden(MediaServiceData.CONTENT_MIXES));
+    }
+    int activeFilters(boolean watched,boolean shorts,boolean upcoming,boolean mixes) {
+        int count=(watched || f.hideWatched?1:0)+(shorts || f.shorts?1:0)+(f.live?1:0)+(upcoming || f.upcoming?1:0)+
+                (home.films>0?1:0)+(home.views>0?1:0);
+        for (HomeFilters.Rule r:HomeFilters.Rule.values()) if (home.hides(r) || mixes && r==HomeFilters.Rule.MIXES) count++;
+        for (Iterator<String> it=rules.keys();it.hasNext();) {
+            String id=it.next();
+            JSONObject rule=rules.optJSONObject(id);
+            if (rule==null || !rule.optBoolean("enabled",true)) continue;
+            int age=rule.optInt("age");
+            if (age==-1 || age>0 && !id.startsWith("name:")) count++;
+        }
+        return count;
     }
     float progress(Video v) {
         VideoStateService.State local = history.getByVideoId(v.videoId);
@@ -182,7 +205,7 @@ public final class FeedOptions {
         }
         edit(ctx,v.channelId,TextUtils.isEmpty(name) ? v.channelId : name,access,done);
     }
-    void manage(Context ctx, Access access, Runnable done) {
+    void manage(Context ctx, Access access, Runnable done,Map<String,String> channels) {
         List<String> keys = new ArrayList<>(), labels = new ArrayList<>();
         for (Iterator<String> it=rules.keys();it.hasNext();) {
             String id = it.next();
@@ -194,7 +217,21 @@ public final class FeedOptions {
             labels.add((name.isEmpty()?id:name)+"  ·  "+(needsId?"Needs channel ID":rule.optBoolean("enabled",true)?channelAgeLabel(rule):"Disabled"));
         }
         YourTubeDialog.Builder dialog = new YourTubeDialog.Builder(ctx).setTitle("Channel rules");
-        if (keys.isEmpty()) dialog.setMessage("Hold OK on a Home video and choose Filter channel uploads to add a rule.");
+        if (!channels.isEmpty()) {
+            List<String> ids=new ArrayList<>(channels.keySet());
+            Collections.sort(ids,(a,b)->channels.get(a).compareToIgnoreCase(channels.get(b)));
+            List<String> names=new ArrayList<>();
+            for (String id:ids) names.add(channels.get(id));
+            dialog.setPositiveButton("Choose a channel",(d,i)->{
+                if (!access.allowed()) return;
+                new YourTubeDialog.Builder(ctx).setTitle("Choose a channel")
+                    .setItems(names.toArray(new String[0]),(picker,index)->{
+                        if (access.allowed() && names.get(index).equals(channels.get(ids.get(index))))
+                            edit(ctx,ids.get(index),names.get(index),access,done);
+                    }).setNegativeButton("Cancel",null).show();
+            });
+        }
+        if (keys.isEmpty()) dialog.setMessage(channels.isEmpty()?"Open Home to load channels first.":"Choose a channel from Home to add an upload filter.");
         else dialog.setItems(labels.toArray(new String[0]),(d,i) -> {
             String id=keys.get(i);
             if (!access.allowed() || rules.optJSONObject(id)==null) return;

@@ -302,7 +302,7 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
                 },
                 mPlayerData.isEndingTimeEnabled()));
 
-        settingsPresenter.appendRadioCategory(getContext().getString(R.string.player_show_ending_time), options);
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.expanded_time_display), options);
     }
 
     private void appendPixelRatioCategory(AppDialogPresenter settingsPresenter) {

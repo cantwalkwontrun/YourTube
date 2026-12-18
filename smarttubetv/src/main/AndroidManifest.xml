@@ -71,6 +71,11 @@
         tools:ignore="GoogleAppIndexingWarning,LockedOrientationActivity,UnusedAttribute,DiscouragedApi">
 
         <!-- Lazy WorkManager init. See MainApplication#getWorkManagerConfiguration -->
+        <provider android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.RepoUpdates$ApkProvider"
+            android:authorities="${applicationId}.yourtube_updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/yourtube_update_paths"/>
+        </provider>
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

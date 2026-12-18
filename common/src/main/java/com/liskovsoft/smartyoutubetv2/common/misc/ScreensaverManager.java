@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.SignInPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.sharedutils.misc.WeakHashSet;
@@ -221,6 +222,15 @@ public class ScreensaverManager {
     }
 
     private void dimScreen() {
+        Activity host=mActivity.get();
+        if (host!=null && !mIsSuspended && !mIsBlocked && mMode==MODE_SCREENSAVER &&
+                getGeneralData().getScreensaverTimeoutMs()!=GeneralData.SCREENSAVER_TIMEOUT_NEVER &&
+                !getGeneralData().isScreensaverDisabled() && !isSigning() && !getAppDialogPresenter().isDialogShown() &&
+                YourTubeAppearance.get(host).homePlayback==YourTubeAppearance.PAUSE_ON_SAVER) {
+            PlaybackView player=PlaybackPresenter.instance(host).getView();
+            if (player!=null && player.isEngineInitialized() && player.isEngineBlocked() && player.getPlayWhenReady())
+                player.setPlayWhenReady(false);
+        }
         showHide(true);
     }
 

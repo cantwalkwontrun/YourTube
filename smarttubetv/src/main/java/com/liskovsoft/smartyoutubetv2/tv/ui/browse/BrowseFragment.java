@@ -104,7 +104,8 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View root = super.onCreateView(inflater, container, savedInstanceState);
 
-        mProgressBarManager.setRootView((ViewGroup) root);
+        mProgressBarManager.setRootView(requireActivity().findViewById(android.R.id.content));
+        ProgressBarManager.setup(getProgressBarManager(), (ViewGroup)root);
 
         return root;
     }
@@ -113,7 +114,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     public void onActivityCreated(Bundle savedInstanceState) {
         super.onActivityCreated(savedInstanceState);
 
-        surface = new YourTubeSurface((BrowseActivity) requireActivity(), mBrowsePresenter, this::sidebar);
+        surface = new YourTubeSurface((BrowseActivity) requireActivity(), mBrowsePresenter, this::sidebar, this::setHeadersPinned);
         setupEventListeners();
 
         prepareEntranceTransition();
@@ -166,9 +167,16 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     private void setupFragmentFactory() {
         mSectionFragmentFactory = new BrowseSectionFragmentFactory(
                 (row) -> {
+                    if (row.getHeaderItem()==null || row.getHeaderItem().getId()!=getSelectedHeaderId()) return;
+                    boolean preview=!mFocusOnContent && getHeadersSupportFragment()!=null &&
+                            getHeadersSupportFragment().getView()!=null && getHeadersSupportFragment().getView().hasFocus();
                     focusOnContentIfNeeded();
-                    if (surface != null) surface.leave();
+                    if (surface != null) {
+                        surface.leave();
+                        surface.previewFromLibrary(preview);
+                    }
                     mBrowsePresenter.onSectionFocused(getSelectedHeaderId());
+                    if (surface!=null) surface.ensureSection();
                 }
         );
 
@@ -250,7 +258,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     }
 
     private int getSelectedHeaderId() {
-        if (getSelectedPosition() >= mSectionRowAdapter.size()) {
+        if (getSelectedPosition()<0 || getSelectedPosition() >= mSectionRowAdapter.size()) {
             return -1;
         }
 
@@ -269,6 +277,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     private void showErrorIfEmpty(ErrorFragmentData data) {
         if (isEmpty()) {
+            if (surface!=null) surface.homeLoadFinished(data);
             replaceMainFragment(new ErrorDialogFragment(data));
         }
     }
@@ -356,6 +365,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
                 // headers transition event not fired on the same index
                 focusOnContentIfNeeded();
                 mBrowsePresenter.onSectionFocused(getSelectedHeaderId());
+                    if (surface!=null) surface.ensureSection();
             }
 
             // Need select again if current header is removed previously (can't check for it right now)
@@ -464,6 +474,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public void onDestroyView() {
+        mProgressBarManager.hide();
         if (surface != null) surface.dispose();
         surface = null;
         mSectionFragmentFactory.cleanup();

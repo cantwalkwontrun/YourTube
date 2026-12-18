@@ -1,0 +1,301 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
+import android.app.Application;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
+import java.util.Collections;
+import java.lang.reflect.Field;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28, application=Application.class,qualifiers="w1280dp-h720dp-land-mdpi")
+public class SettingsSurfaceTest {
+    private static void layout(View view) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(1280,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY));
+        view.layout(0,0,1280,720);
+    }
+
+    private YourTubeSurface surface;
+    private SettingsPanel panel;
+
+    @org.junit.Before public void setup() throws Exception {
+        org.robolectric.android.controller.ActivityController<BrowseActivity> controller=Robolectric.buildActivity(BrowseActivity.class);
+        BrowseActivity host=controller.get();
+        host.getWindow().setContentView(new FrameLayout(host));
+        controller.visible();
+        // The file-backed profile can outlive Robolectric's Activity sandbox.
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(host)
+                .setProfileData(FeedOptions.KEY,"{}"));
+        BrowseSection section=new BrowseSection(MediaGroup.TYPE_SETTINGS,"Settings",BrowseSection.TYPE_SETTINGS_GRID,-1);
+        BrowsePresenter presenter=BrowsePresenter.instance(host);
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        current.set(presenter,section);
+        surface=new YourTubeSurface(host,presenter,()->Collections.singletonList(section),pinned->{});
+        surface.update(SettingsGroup.from(AppDataSourceManager.instance().getSettingItems(host),section));
+        layout(surface);
+        Field field=YourTubeSurface.class.getDeclaredField("panel");
+        field.setAccessible(true);
+        panel=(SettingsPanel)field.get(surface);
+        assertTrue(panel.active());
+    }
+    @org.junit.After public void dispose() {
+        if (surface!=null) surface.dispose();
+    }
+    @Test public void sidebarReturnsOnLeftAndReleasesSpaceWhenHidden() {
+        View rail=surface.getChildAt(0),main=surface.getChildAt(1);
+        assertTrue(main.hasFocus());
+        assertEquals(0,rail.getRight());
+        assertEquals(1280,main.getWidth());
+        assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+        layout(surface);
+        assertTrue(rail.hasFocus());
+        assertEquals(0,rail.getLeft());
+        assertEquals(1280,main.getWidth());
+        assertEquals(rail.getWidth(),main.getLeft());
+        surface.options.pinSidebar=true;
+        main.requestFocus();
+        layout(surface);
+        assertTrue(main.hasFocus());
+        assertEquals(1280-rail.getWidth(),main.getWidth());
+        assertEquals(0,rail.getLeft());
+        surface.options.pinSidebar=false;
+        surface.applySidebar();
+        layout(surface);
+        assertEquals(0,rail.getRight());
+    }
+    @Test @Config(qualifiers="de-rDE") public void translatedGridSearchHasItsOwnScope() {
+        panel.query="Rastergröße";
+        panel.refresh();
+        layout(surface);
+        assertNotNull(panel.rows.findViewWithTag("Bildschirm und Player/Rastergröße der Startseite"));
+        assertNotNull(panel.rows.findViewWithTag("Konten und App/Darstellung der Mediathek"));
+    }
+
+    @Test public void repeatedRailSlidesKeepWidthAndRestoreSelection() {
+        View main=surface.getChildAt(1);
+        View target=panel.rows.findViewWithTag("Screen and player/Grid size");
+        assertTrue(target.requestFocus());
+        for (int i=0;i<10;i++) {
+            assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+            layout(surface);
+            assertEquals(1280,main.getWidth());
+            surface.navigate(MediaGroup.TYPE_SETTINGS);
+            layout(surface);
+            assertTrue(target.hasFocus());
+            assertEquals(0,main.getLeft());
+        }
+    }
+
+    @Test public void everyLibraryPageUsesTheSurfaceAndBypassesHomeRules() throws Exception {
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        surface.options.f.hideWatched=true;
+        surface.options.f.shorts=true;
+        for(int id:new int[]{MediaGroup.TYPE_HISTORY,MediaGroup.TYPE_SUBSCRIPTIONS,
+                MediaGroup.TYPE_USER_PLAYLISTS,MediaGroup.TYPE_PLAYBACK_QUEUE}) {
+            BrowseSection library=new BrowseSection(id,"Library",BrowseSection.TYPE_GRID,-1);
+            current.set(surface.presenter,library);
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video item=
+                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("example");
+            item.percentWatched=100;item.isShorts=true;
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup group=
+                    com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(java.util.Arrays.asList(item,item),library);
+            group.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+            surface.update(group);
+            layout(surface);
+            assertEquals(View.VISIBLE,surface.getVisibility());
+            assertEquals(0f,surface.original.getAlpha(),0f);
+            assertEquals(2,surface.cards.size());
+            assertSame(item,surface.cards.get(0));
+            surface.pause();surface.resume();layout(surface);
+            assertEquals(2,surface.cards.size());
+        }
+    }
+    @Test public void dateCanBeHiddenWithoutHidingTheClock() throws Exception {
+        Field date=YourTubeSurface.class.getDeclaredField("date");
+        date.setAccessible(true);
+        View row=panel.rows.findViewWithTag("Screen and player/Show date under clock");
+        assertEquals(View.VISIBLE,((View)date.get(surface)).getVisibility());
+        assertTrue(row.performClick());
+        assertEquals(View.GONE,((View)date.get(surface)).getVisibility());
+        assertFalse(new FeedOptions(surface.host).showDate);
+    }
+
+    @Test public void backRestoresSearchPreferenceFocus() {
+        View search=panel.rows.findViewWithTag("Search/Search preferences");
+        assertNotNull(search);
+        assertTrue(search.requestFocus());
+        assertTrue(search.performClick());
+        assertTrue(panel.pages.opened());
+        assertTrue(panel.rows.getChildCount()>1);
+        panel.pages.goBack();
+        assertFalse(panel.pages.opened());
+        assertEquals("Search/Search preferences",panel.rows.findFocus().getTag());
+        assertNotNull(panel.rows.findViewWithTag("Screen and player/Grid size"));
+    }
+
+    @Test public void leavingAndReturningToRailRestoresTheSameSetting() {
+        View grid=panel.rows.findViewWithTag("Screen and player/Grid size");
+        assertTrue(grid.requestFocus());
+        assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+        layout(surface);
+        assertTrue(surface.getChildAt(0).hasFocus());
+        surface.navigate(MediaGroup.TYPE_SETTINGS);
+        layout(surface);
+        assertTrue(grid.hasFocus());
+    }
+    @Test public void matchingChildGetsFocusButIsNotActivated() {
+        String term="Disable OK button long press";
+        panel.query=term;
+        panel.refresh();
+        layout(surface);
+        View general=panel.rows.findViewWithTag("Accounts and app/General");
+        assertNotNull(general);
+        general.requestFocus();
+        assertTrue(general.performClick());
+        layout(surface);
+        View category=panel.rows.findFocus();
+        assertNotNull(category);
+        assertEquals("General/More options",category.getTag());
+        assertTrue(category.performClick());
+        layout(surface);
+        assertEquals("More options/"+term,panel.rows.findFocus().getTag());
+        panel.pages.goBack();
+        assertEquals("General/More options",panel.rows.findFocus().getTag());
+        panel.pages.goBack();
+        assertEquals(term,panel.query);
+        assertEquals("Accounts and app/General",panel.rows.findFocus().getTag());
+    }
+    @Test public void sidebarChoiceSurvivesReloadAndKeepsFocus() {
+        for (boolean pinned:new boolean[]{true,false}) {
+            View toggle=panel.rows.findViewWithTag("Screen and player/Auto-hide sidebar");
+            assertTrue(toggle.requestFocus());
+            assertTrue(toggle.performClick());
+            layout(surface);
+            assertEquals(pinned,new FeedOptions(surface.host).pinSidebar);
+            assertEquals(pinned,surface.getChildAt(0).getRight()>0);
+            assertEquals(toggle.getTag(),panel.rows.findFocus().getTag());
+        }
+    }
+
+    @Test public void largeTextAndPinnedSidebarKeepLabelsAndHelpReachable() throws Exception {
+        surface.options.layout=3;
+        surface.options.text=3;
+        surface.options.margin=4;
+        surface.options.gridSize=4;
+        surface.options.pinSidebar=true;
+        surface.options.reduceMotion=true;
+        assertTrue(surface.options.save(surface.host));
+        assertEquals(4,new FeedOptions(surface.host).gridSize);
+        panel.refresh();
+        layout(surface);
+        Field field=YourTubeSurface.class.getDeclaredField("panel");
+        field.setAccessible(true);
+        SettingsPanel rebuilt=(SettingsPanel)field.get(surface);
+        View grid=rebuilt.rows.findViewWithTag("Screen and player/Grid size");
+        assertTrue(grid.requestFocus());
+        layout(surface);
+        assertTrue(grid.getWidth()>280);
+        assertTrue(grid.getHeight()>=60);
+        assertTrue(grid.getContentDescription().toString().contains("5 across"));
+        assertTrue(surface.getChildAt(0).getRight()>0);
+        assertEquals(0,surface.getChildAt(0).getTranslationX(),0.01f);
+    }
+
+    @Test public void queryCannotSteerAConfirmation() {
+        panel.query="fi";
+        panel.pages.open(new SettingsItem("Profiles",()->{
+            AppDialogPresenter p=AppDialogPresenter.instance(surface.host);
+            p.appendSingleButton(UiOptionItem.from("Sofia",o->{
+                p.appendStringsCategory("Sign out",java.util.Arrays.asList(
+                        UiOptionItem.from("Cancel",v->{}),UiOptionItem.from("Confirm",v->fail())));
+                p.showDialog("Sign out");
+            }));
+            p.showDialog("Profiles");
+        }));
+        assertTrue(panel.rows.findViewWithTag("Profiles/Sofia").performClick());
+        layout(surface);
+        assertEquals("Sign out/Cancel",panel.rows.findFocus().getTag());
+        assertEquals(View.GONE,panel.search.getVisibility());
+        panel.query="fi";
+        panel.refresh();
+        assertEquals("",panel.query);
+        assertNotNull(panel.rows.findViewWithTag("Sign out/Cancel"));
+    }
+
+    @Test public void inheritedPickersApplyOnceAndRestoreTheirParent() {
+        panel.query="Choice";
+        boolean[] enabled={false};
+        int[] picks={0};
+        SettingsItem item=
+                new SettingsItem("Sample",()->{
+            AppDialogPresenter p=
+                    AppDialogPresenter.instance(surface.host);
+            p.appendSingleSwitch(UiOptionItem.from(
+                    "Enabled",o->enabled[0]=o.isSelected(),false));
+            p.appendRadioCategory("Choice",java.util.Arrays.asList(
+                    UiOptionItem.from("First",o->picks[0]++,false),
+                    UiOptionItem.from("Second",o->picks[0]++,true)));
+            p.showDialog("Sample");
+        });
+        panel.pages.open(item);
+        assertTrue(panel.rows.findViewWithTag("Sample/Enabled").performClick());
+        assertTrue(enabled[0]);
+        assertTrue(panel.rows.findViewWithTag("Sample/Choice").performClick());
+        layout(surface);
+        assertEquals("Choice/Second",panel.rows.findFocus().getTag());
+        checkRadio("First",false);
+        checkRadio("Second",true);
+        assertTrue(panel.rows.findViewWithTag("Choice/First").performClick());
+        assertEquals(1,picks[0]);
+        assertEquals("Sample/Choice",panel.rows.findFocus().getTag());
+        assertTrue(panel.rows.findViewWithTag("Sample/Choice").performClick());
+        assertEquals("Choice/First",panel.rows.findFocus().getTag());
+        checkRadio("First",true);
+        checkRadio("Second",false);
+        panel.pages.goBack();
+        assertEquals(1,picks[0]);
+    }
+
+    private void checkRadio(String name,boolean checked) {
+        View row=panel.rows.findViewWithTag("Choice/"+name);
+        android.view.accessibility.AccessibilityNodeInfo node=row.createAccessibilityNodeInfo();
+        assertEquals(android.widget.RadioButton.class.getName(),node.getClassName());
+        assertTrue(node.isCheckable());
+        assertEquals(checked,node.isChecked());
+        node.recycle();
+    }
+
+    @Test public void everySynchronousGroupOpensInsideThePanel() {
+        int groups=0;
+        for (SettingsItem item:
+                AppDataSourceManager.instance().getSettingItems(surface.host)) {
+            if (item.imageResId==com.liskovsoft.smartyoutubetv2.common.R.drawable.settings_account) continue;
+            panel.pages.open(item);
+            layout(surface);
+            assertTrue(item.title,panel.pages.opened());
+            assertTrue(item.title,panel.rows.getChildCount()>1);
+            assertTrue(item.title,panel.rows.hasFocus());
+            panel.pages.finish();
+            assertFalse(item.title,panel.pages.opened());
+            groups++;
+        }
+        assertEquals(12,groups);
+    }
+}

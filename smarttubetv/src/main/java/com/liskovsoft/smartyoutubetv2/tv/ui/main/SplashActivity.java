@@ -19,6 +19,8 @@ public class SplashActivity extends MotherActivity implements SplashView {
 
         mPresenter = SplashPresenter.instance(this);
         mPresenter.setView(this);
+        if (savedInstanceState==null && Intent.ACTION_MAIN.equals(mNewIntent.getAction()))
+            setContentView(com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo.launch(this));
         mPresenter.onViewInitialized();
 
         //finish();

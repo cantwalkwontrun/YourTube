@@ -90,8 +90,8 @@
     <string name="side_panel_sections">Kategorien einrichten</string>
     <string name="boot_to_section">Starte in Kategorie</string>
     <string name="large_ui">Große Oberfläche</string>
-    <string name="video_grid_scale">Video-Raster skalieren</string>
-    <string name="scale_ui">Oberfläche skalieren</string>
+    <string name="video_grid_scale">Rastergröße der Mediathek</string>
+    <string name="scale_ui">Oberfläche der Mediathek skalieren</string>
     <string name="color_scheme">Farbschema</string>
     <string name="color_scheme_default">Standard</string>
     <string name="color_scheme_red_grey">Rot-Grau</string>
@@ -115,7 +115,7 @@
     <string name="option_background_playback_behind">Im Hintergrund abspielen</string>
     <string name="next_video_info_is_not_loaded_yet">Informationen zum nächsten Video wurden noch nicht geladen</string>
     <string name="card_multiline_title">Mehrzeilige Titel</string>
-    <string name="cards_style">Karten-Stil</string>
+    <string name="cards_style">Videotitel und Vorschaubilder</string>
     <string name="repeat_mode_all">Videos fortlaufend abspielen</string>
     <string name="repeat_mode_one">Aktuelles Video wiederholen</string>
     <string name="repeat_mode_pause">Wiedergabe nach jedem Video pausieren (außer Warteschlange)</string>

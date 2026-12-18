@@ -2,6 +2,14 @@
 
 Install the signed build that matches the Android OS ABI. Use armv7 for armeabi-v7a and arm64 for arm64-v8a. Keep the same signing identity for upgrades. The app ID is app.yourtube.tv.
 
+## Sidebar and layout
+
+- The sidebar slides away when focus moves into Home or Settings. At the first column press **Left** to return to the sidebar. Press **Right** or **OK** on the current section to return. Directions are mirrored for right-to-left layouts.
+- Turn off **Auto-hide sidebar** under **Screen and player** to keep navigation visible. **Reduce motion** skips the slide. The navigation sidebar and the optional queue preview sidebar are independent.
+- **Grid size** sets the maximum number of videos per row on Home. **Automatic** shows up to three. If fewer videos fit at the chosen text size, the grid uses fewer columns. **Library grid size** changes thumbnail size on other browsing pages. Larger percentages show fewer videos across.
+- Search a category by its contents. Opening a matching group focuses the matching option when available. **OK** chooses an option. **Back** clears a search, backs out of a group or returns to the sidebar.
+- Account selection, phone pairing, playback, library layout, languages, subtitles, SponsorBlock, DeArrow and full backups use the Settings list. Device permissions, sign-in and file pickers may open separate screens.
+
 ## Access and readability
 
 - Search Settings for **accessibility** to see text size, reduced motion, high contrast, controls timeout and caption size. These choices follow the active profile when separate profiles are enabled.
@@ -13,12 +21,14 @@ Install the signed build that matches the Android OS ABI. Use armv7 for armeabi-
 
 - Hold OK on a Home video to choose Play next, Add to end, Watch Later, channel filters or queue management. Settings → Hold OK menu changes the shortcut order and visibility.
 - Up next edits the local TV queue. The current item and playback history stay in place. While casting, the phone controls queue edits. The TV shows the next few items and full upcoming list.
-- Return to Home during background playback to see the mini player. Settings → Casting panel selects Compact bar, Sidebar or Hidden. Choose the title in Compact bar or the picture in Sidebar to return. Queue preview controls the sidebar.
+- **Settings → Screen and player → Playback on Home** controls what happens when you press Back from a video to browse. The default keeps playing with a compact bar. Choose **Pause on Home** to pause immediately, or **Pause on clock or screensaver** to pause when the screensaver starts. Select the title to return to the video. The Android Home button has separate background playback settings.
+- **Casting panel** selects Compact bar, Sidebar or Hidden for phone playback. Select the title or sidebar picture to return to the player. Queue preview controls how many items appear.
+- **Show date under clock** displays the day and date below the time. It is on by default. Reduce motion also disables the startup glimmer and loading pulse.
 - Settings → Casting diagnostics shows receiver state and message counts. Refresh requests the current playlist. Reconnect restarts the listener without deleting the TV link.
 - On Home, select the cast icon next to Search. In the player, open the controls and press Up twice, or move right past Queue. Select **Disconnect device** to pause playback before ending the cast. Your phone stays paired. Cancel leaves playback alone. If the TV cannot confirm the request, check playback on the phone.
 - Settings → Voice search allows speech when Android exposes recognition. Assistant keys reserved by the OS may open its own search. Keyboard input remains available.
 - Home filters only change Home. Search, channel pages, Subscriptions, History, Watch Later and playback queues keep their videos.
-- Hold OK on a Home video and choose **Filter channel uploads** to set an age limit for that channel. Edit or remove it in **Settings → Home feed → Channel rules**. Other channels have no age limit. Older name-only age rules need to be added again using a video with a channel ID.
+- Hold OK on a Home video and choose **Filter channel uploads** to set an age limit for that channel. If Settings is locked, enter your password to edit just that channel. Edit or remove it in **Settings → Home feed → Channel rules**. Other channels have no age limit. Older name-only age rules need to be added again using a video with a channel ID.
 - Under **Count as watched**, 90% hides videos with 10% or less remaining. Home has no minimum or maximum video length.
 
 ## SponsorBlock

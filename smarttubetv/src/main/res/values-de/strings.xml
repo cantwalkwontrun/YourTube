@@ -1,0 +1,9 @@
+<resources>
+    <string name="header_icon">Symbol der Kopfzeile</string>
+    <string name="playback_tag">PLAYBACK_TAG</string>
+    <string name="title_oops">Hoppla</string>
+    <string name="title_no_videos">Keine Videos</string>
+    <string name="message_try_again">Erneut versuchen?</string>
+    <string name="message_check_again">Erneut prüfen?</string>
+    <string name="error_message_network_needed">Dafür ist eine Netzwerkverbindung erforderlich.</string>
+</resources>

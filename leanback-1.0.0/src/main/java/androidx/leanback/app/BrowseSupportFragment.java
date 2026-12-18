@@ -1455,7 +1455,20 @@ public class BrowseSupportFragment extends BaseSupportFragment {
         containerList.setLayoutParams(lp);
     }
 
+    private boolean mHeadersPinned;
+
+    /** Keep the frame visible independently of which pane owns D-pad focus. */
+    public void setHeadersPinned(boolean pinned) {
+        if (mHeadersPinned == pinned) return;
+        mHeadersPinned = pinned;
+        if (mCanShowHeaders && mHeadersSupportFragment != null && mHeadersSupportFragment.getView() != null
+                && mScaleFrameLayout != null && mMainFragmentAdapter != null) {
+            showHeaders(mShowingHeaders);
+        }
+    }
+
     void showHeaders(boolean show) {
+        show |= mHeadersPinned && mCanShowHeaders;
         if (DEBUG) Log.v(TAG, "showHeaders " + show);
         mHeadersSupportFragment.setHeadersEnabled(show);
         setHeadersOnScreen(show);
@@ -1555,7 +1568,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
     private void replaceMainFragment(int position) {
         if (createMainFragment(mAdapter, position)) {
             swapToMainFragment();
-            expandMainFragment(!(mCanShowHeaders && mShowingHeaders));
+            expandMainFragment(!(mCanShowHeaders && (mShowingHeaders || mHeadersPinned)));
         }
     }
 
@@ -1845,7 +1858,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
     }
 
     void setEntranceTransitionEndState() {
-        setHeadersOnScreen(mShowingHeaders);
+        setHeadersOnScreen(mShowingHeaders || (mHeadersPinned && mCanShowHeaders));
         setSearchOrbViewOnScreen(true);
         mMainFragmentAdapter.setEntranceTransitionState(true);
     }

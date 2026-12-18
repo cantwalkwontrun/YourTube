@@ -67,7 +67,7 @@ public class GDriveBackupManager {
             return;
         }
         if (mSignInService.isSigned()) startBackupConfirm();
-        else logIn(this::startBackupConfirm);
+        else logIn(AppDialogPresenter.instance(mContext).onCurrentPage(this::startBackupConfirm, this::showRetryAfterLogin));
     }
 
     boolean backupBlocking() {
@@ -89,7 +89,7 @@ public class GDriveBackupManager {
         if (mSignInService.isSigned()) {
             startRestoreConfirm();
         } else {
-            logIn(this::startRestoreConfirm);
+            logIn(AppDialogPresenter.instance(mContext).onCurrentPage(this::startRestoreConfirm, this::showRetryAfterLogin));
         }
     }
 
@@ -108,7 +108,8 @@ public class GDriveBackupManager {
                 .subscribe(() -> MessageHelpers.showMessage(mContext, R.string.msg_done),
                         error -> {
                             MessageHelpers.showLongMessage(mContext, "Google Drive backup could not be verified.");
-                            if (Helpers.startsWith(error.getMessage(), "AuthError")) logIn(this::startBackupConfirm);
+                            if (Helpers.startsWith(error.getMessage(), "AuthError"))
+                                MessageHelpers.showLongMessage(mContext, "Drive sign-in expired. Reopen Settings and choose backup again.");
                         });
     }
 
@@ -173,6 +174,10 @@ public class GDriveBackupManager {
         }
     }
 
+    private void showRetryAfterLogin() {
+        MessageHelpers.showLongMessage(mContext, "Signed in to Google Drive. Reopen Settings and select backup or restore again.");
+    }
+
     private void logIn(Runnable onDone) {
         GoogleSignInPresenter.instance(mContext).start(onDone);
     }
@@ -186,18 +191,17 @@ public class GDriveBackupManager {
     }
 
     private void showRestoreChooserDialog() {
+        AppDialogPresenter dialog=AppDialogPresenter.instance(mContext);
+        AppDialogPresenter.PageResult<List<String>> result=dialog.onPageResult(this::showLocalRestoreDialog);
+        AppDialogPresenter.PageResult<Throwable> failure=dialog.onPageResult(error -> {
+            MessageHelpers.showLongMessage(mContext,error.getMessage());
+            if (Helpers.startsWith(error.getMessage(),"AuthError"))
+                logIn(dialog.onCurrentPage(this::startRestoreConfirm, this::showRetryAfterLogin));
+        });
         mRestoreAction = DriveService.getFolderList(Uri.parse(mRootBackupDir))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread()) // run subscribe on separate thread
-                .subscribe(
-                        this::showLocalRestoreDialog,
-                        error -> {
-                            MessageHelpers.showLongMessage(mContext, error.getMessage());
-                            if (Helpers.startsWith(error.getMessage(), "AuthError")) {
-                                logIn(this::startRestoreConfirm); // auth data outdated (AuthError: invalid_grant)
-                            }
-                        }
-                );
+                .subscribe(result::accept,failure::accept);
     }
 
     private void showLocalRestoreDialog(List<String> backups) {

@@ -10,6 +10,16 @@ public class UiOptionItem implements OptionItem {
     private CharSequence mTitle;
     private CharSequence mDescription;
     private boolean mIsSelected;
+    private CheckedState mSavedState;
+    private boolean mSelecting;
+    public interface CheckedState { boolean checked(); }
+
+    /** A change requiring confirmation must keep showing its committed value after Back. */
+    public static OptionItem confirmedSwitch(CharSequence title, CharSequence description, OptionCallback callback, CheckedState state) {
+        UiOptionItem option = (UiOptionItem) from(title,description,callback,state.checked());
+        option.mSavedState=state;
+        return option;
+    }
     private FormatItem mFormat;
     private OptionCallback mCallback;
     private Object mData;
@@ -132,7 +142,7 @@ public class UiOptionItem implements OptionItem {
 
     @Override
     public boolean isSelected() {
-        return mIsSelected;
+        return mSavedState!=null && !mSelecting ? mSavedState.checked() : mIsSelected;
     }
 
     @Override
@@ -140,7 +150,12 @@ public class UiOptionItem implements OptionItem {
         mIsSelected = isSelected;
 
         if (mCallback != null) {
-            mCallback.onSelect(this);
+            mSelecting=true;
+            try {
+                mCallback.onSelect(this);
+            } finally {
+                mSelecting=false;
+            }
         }
     }
 

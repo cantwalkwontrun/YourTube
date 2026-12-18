@@ -20,9 +20,33 @@ public class FeedOptionsTest {
 
     @Before public void configure() {
         app = RuntimeEnvironment.getApplication();
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app).setProfileData(FeedOptions.KEY,"{}"));
         options = new FeedOptions(app);
         options.f.hideWatched = false;
         assertTrue(options.save(app));
+    }
+
+    @Test public void filterCountExcludesInactiveAndNameOnlyAgeRules() throws Exception {
+        options.f.shorts=options.f.upcoming=options.f.live=false;
+        options.rules.put("name:Old",new JSONObject().put("age",24));
+        options.rules.put("channel",new JSONObject().put("age",24).put("enabled",false));
+        assertEquals(0,options.activeFilters(false,false,false,false));
+        options.home.set(HomeFilters.Rule.MEMBERS,true);
+        assertEquals(1,options.activeFilters(false,false,false,false));
+        assertEquals(5,options.activeFilters(true,true,true,true));
+        options.home.set(HomeFilters.Rule.MIXES,true);
+        options.f.upcoming=true;
+        assertEquals(5,options.activeFilters(true,true,true,true));
+    }
+
+    @Test public void playbackChoiceDefaultsToCompactAndSurvivesReload() throws Exception {
+        assertEquals(0,options.homePlayback);
+        for(int mode:new int[]{1,2,0}) {
+            options.homePlayback=mode;
+            assertTrue(options.save(app));
+            assertEquals(mode,new FeedOptions(app).homePlayback);
+            assertEquals(mode,com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.get(app).homePlayback);
+        }
     }
 
     private static Video clip(String id, long ms) throws Exception {

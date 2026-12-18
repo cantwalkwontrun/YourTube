@@ -1,0 +1,127 @@
+<resources>
+    <string name="yt_home_feed">Home feed</string>
+    <string name="yt_channel_rules">Channel rules</string>
+    <string name="yt_grid">Grid size</string>
+    <string name="yt_jump">Jump to section</string>
+    <string name="yt_search">Search settings</string>
+    <string name="yt_help">Right for full help</string>
+    <string name="yt_display">Screen and player</string>
+    <string name="yt_library">Library appearance</string>
+    <string name="yt_sidebar">Auto-hide sidebar</string>
+    <string name="yt_watch">Hide watched videos</string>
+    <string name="yt_count">Count as watched</string>
+    <string name="yt_progress">Watch progress</string>
+    <string name="yt_shorts">Hide Shorts</string>
+    <string name="yt_live">Hide live streams</string>
+    <string name="yt_upcoming">Hide upcoming streams</string>
+    <string name="yt_films">Films to show</string>
+    <string name="yt_views">Minimum views</string>
+    <string name="yt_any">Any progress</string>
+    <string name="yt_inactive">Inactive</string>
+    <string name="yt_layout">Interface size</string>
+    <string name="yt_margin">Screen margins</string>
+    <string name="yt_casting">Casting panel</string>
+    <string name="yt_preview">Queue preview</string>
+    <string name="yt_tiles">Queue thumbnails</string>
+    <string name="yt_clock">Clock format</string>
+    <string name="yt_accounts">Accounts and app</string>
+    <string name="yt_access">Accessibility</string>
+    <string name="yt_grid_help">Choose how many videos fit across Home. Automatic shows up to three. Larger text, a pinned sidebar or the casting panel can reduce the count to keep titles readable.</string>
+    <string name="yt_channel_help">Choose a channel here or hold OK on a Home video. Upload age limits apply only to selected channels on Home.</string>
+    <string name="yt_watch_help">Use YouTube progress and local playback history to hide watched videos. Your history stays intact.</string>
+    <string name="yt_count_help">Any progress hides videos as soon as you start them. At 90%, videos with 10% or less left are hidden. Videos with more than 10% left stay visible.</string>
+    <string name="yt_count_on">Choosing a threshold turns on Hide watched videos.</string>
+    <string name="yt_progress_help">Show red progress bars on partially watched Home videos. Choose a watched threshold above Any progress to see them.</string>
+    <string name="yt_shorts_help">Remove videos identified as Shorts from Home.</string>
+    <string name="yt_live_help">Hide broadcasts currently live on Home.</string>
+    <string name="yt_upcoming_help">Hide scheduled broadcasts and premieres until they start.</string>
+    <string name="yt_films_help">Filter catalogue films and TV on Home. Unknown prices stay visible unless you hide all films. Only playable cards supplied by YouTube can appear.</string>
+    <string name="yt_views_help">Hide videos with fewer views than this count. Videos without a readable view count stay visible.</string>
+    <string name="yt_clock_help">Choose 24-hour time (18:30) or 12-hour time (6:30 PM) for all YourTube profiles. The TV system clock stays unchanged.</string>
+    <string name="yt_layout_help">Automatic uses the available display area. Use Compact for a smaller TV. Reopen Home or the player to apply.</string>
+    <string name="yt_margin_help">Inset Home and player controls if the edges are cut off.</string>
+    <string name="yt_casting_help">Keep all Home columns with a compact bar, show a sidebar with previews or hide the panel.</string>
+    <string name="yt_tiles_help">Change the size of video previews in the player queue.</string>
+    <string name="yt_preview_help">Choose how many upcoming videos appear in the casting sidebar.</string>
+    <string name="yt_jump_help">Choose a group of settings without scrolling through the list.</string>
+    <string name="yt_search_help">Find a setting or category. Try “sidebar”, “upload age” or “sponsor”. Back clears your search.</string>
+    <string name="yt_library_help">Adjust grids, themes and previews for library pages such as Subscriptions and History. For Home, use Grid size under Screen and player.</string>
+    <string name="yt_slide">Slide the sidebar away while browsing. Press %1$s at the first column to bring it back. Turn this off to keep it visible.</string>
+    <string name="yt_left">Left</string>
+    <string name="yt_right">Right</string>
+    <string-array name="yt_grids">
+        <item>Automatic</item>
+        <item>Up to 2 across</item>
+        <item>Up to 3 across</item>
+        <item>Up to 4 across</item>
+        <item>Up to 5 across</item>
+    </string-array>
+    <string-array name="yt_film_options">
+        <item>All films</item>
+        <item>Free films only</item>
+        <item>Paid films only</item>
+        <item>Hide all films</item>
+    </string-array>
+    <string-array name="yt_sizes">
+        <item>Automatic</item>
+        <item>Compact</item>
+        <item>Standard</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="yt_margins">
+        <item>None</item>
+        <item>Small</item>
+        <item>Medium</item>
+        <item>Wide</item>
+        <item>Extra wide</item>
+    </string-array>
+    <string-array name="yt_panels">
+        <item>Compact bar</item>
+        <item>Sidebar</item>
+        <item>Hidden</item>
+    </string-array>
+    <string-array name="yt_thumbs">
+        <item>Small</item>
+        <item>Medium</item>
+        <item>Large</item>
+    </string-array>
+    <string-array name="yt_previews">
+        <item>None</item>
+        <item>1 video</item>
+        <item>2 videos</item>
+        <item>3 videos</item>
+    </string-array>
+    <string-array name="yt_clocks">
+        <item>24-hour</item>
+        <item>12-hour</item>
+    </string-array>
+    <string-array name="yt_rules">
+        <item>Hide mixes</item>
+        <item>Hide members-only videos</item>
+        <item>Hide paid videos</item>
+        <item>Hide YouTube featured content</item>
+        <item>Hide podcasts</item>
+        <item>Hide playlists</item>
+        <item>Hide previous live streams</item>
+        <item>Hide collaborations</item>
+        <item>Hide auto-dubbed videos</item>
+        <item>Hide AI-labelled videos</item>
+    </string-array>
+    <string-array name="yt_rule_help">
+        <item>Hide YouTube mixes and radio playlists.</item>
+        <item>Hide videos labelled for channel members. Regular uploads from the same channel stay visible.</item>
+        <item>Hide rent, buy and pay-to-watch cards. Films and TV use Films to show. Paid promotion disclosures are unaffected.</item>
+        <item>Hide featured and promotional cards and shelves labelled by YouTube.</item>
+        <item>Hide labelled podcasts and podcast shelves.</item>
+        <item>Hide playlist cards on Home. Mixes have a separate switch.</item>
+        <item>Hide completed broadcasts labelled as streamed. Live streams have their own switch.</item>
+        <item>Hide videos explicitly labelled as collaborations.</item>
+        <item>Hide videos labelled as automatically dubbed.</item>
+        <item>Hide videos with an AI or synthetic content disclosure from YouTube.</item>
+    </string-array>
+    <string name="yt_scope">Larger percentages show bigger thumbnails and fewer videos per row in the library. For Home, change Grid size under Screen and player.</string>
+    <string name="yt_all">All videos</string>
+    <string name="yt_filter_count">Home filters · %1$d active</string>
+    <string name="yt_unwatched">Unwatched</string>
+    <string name="yt_watched_limit">Under %1$d%% watched</string>
+</resources>

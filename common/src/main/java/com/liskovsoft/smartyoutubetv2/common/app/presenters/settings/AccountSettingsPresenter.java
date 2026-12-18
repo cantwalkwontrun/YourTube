@@ -53,13 +53,15 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
     }
 
     public void show() {
-        mMediaServiceManager.loadAccounts(this::fetchImagesAndShowDialog);
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        mMediaServiceManager.loadAccounts(accounts -> dialog.runSettingsAction(() ->
+                fetchImagesAndShowDialog(accounts, dialog)));
     }
 
-    private void fetchImagesAndShowDialog(List<Account> accounts) {
+    private void fetchImagesAndShowDialog(List<Account> accounts, AppDialogPresenter dialog) {
         GlideIconFetcher.fetchDrawables(getContext(),
                 Helpers.map(accounts, Account::getAvatarImageUrl),
-                icons -> createAndShowDialog(accounts, icons));
+                icons -> dialog.runSettingsAction(() -> createAndShowDialog(accounts, icons)));
     }
 
     private void createAndShowDialog(List<Account> accounts, List<Drawable> icons) {
@@ -74,7 +76,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         Account account = getSignInService().getSelectedAccount();
         int accountIndex = accounts != null ? accounts.indexOf(account) : -1;
-        CharSequence accountIcon = accountIndex != -1 ? Utils.icon(icons.get(accountIndex)) : null;
+        CharSequence accountIcon = accountIndex >= 0 && icons != null && accountIndex < icons.size() ? Utils.icon(icons.get(accountIndex)) : null;
         settingsPresenter.showDialog(account != null ? accountLabel(account, accountIcon)
                 : getContext().getString(R.string.settings_accounts), this::unhold);
     }
@@ -86,30 +88,23 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         List<OptionItem> optionItems = new ArrayList<>();
 
+        int selected = -1;
+        for (int i=0; i<accounts.size(); i++) {
+            if (accounts.get(i).isSelected()) { selected=i; break; }
+        }
         optionItems.add(UiOptionItem.from(
                 getContext().getString(R.string.dialog_account_none), optionItem -> {
                     AccountSelectionPresenter.instance(getContext()).selectAccount(null);
                     settingsPresenter.closeDialog();
-                }, true
+                }, selected == -1
         ));
-
-        CharSequence accountName = " (" + getContext().getString(R.string.dialog_account_none) + ")";
-
-        int index = -1;
-
-        for (Account account : accounts) {
-            index++;
-            CharSequence icon = Utils.icon(icons.get(index));
-            optionItems.add(UiOptionItem.from(
-                    accountLabel(account, icon), option -> {
-                        AccountSelectionPresenter.instance(getContext()).selectAccount(account);
-                        settingsPresenter.closeDialog();
-                    }, account.isSelected()
-            ));
-
-            if (account.isSelected()) {
-                accountName = " (" + displayName(account) + ")";
-            }
+        for (int i=0; i<accounts.size(); i++) {
+            Account account=accounts.get(i);
+            CharSequence icon=icons!=null && i<icons.size() ? Utils.icon(icons.get(i)) : null;
+            optionItems.add(UiOptionItem.from(accountLabel(account, icon), option -> {
+                AccountSelectionPresenter.instance(getContext()).selectAccount(account);
+                settingsPresenter.closeDialog();
+            }, i==selected));
         }
 
         String categoryTitle = getContext().getString(R.string.dialog_account_list);
@@ -127,11 +122,11 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         for (Account account : accounts) {
             index++;
-            CharSequence icon = Utils.icon(icons.get(index));
+            CharSequence icon = icons!=null && index<icons.size() ? Utils.icon(icons.get(index)) : null;
             optionItems.add(UiOptionItem.from(
                     accountLabel(account, icon), option ->
                         AppDialogUtil.showConfirmationDialog(
-                                getContext(), getContext().getString(R.string.dialog_remove_account), () -> {
+                                getContext(), getContext().getString(R.string.dialog_remove_account) + " · " + displayName(account), () -> {
                                     removeAccount(account);
                                     settingsPresenter.closeDialog();
                                     MessageHelpers.showMessage(getContext(), R.string.msg_done);
@@ -157,13 +152,15 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
     }
 
     private void appendProtectAccountWithPassword(AppDialogPresenter settingsPresenter) {
-        settingsPresenter.appendSingleSwitch(UiOptionItem.from(getContext().getString(R.string.protect_account_with_password), optionItem -> {
+        if (AppPrefs.accountKey(mMediaServiceManager.getSelectedAccount()) == null) return;
+        settingsPresenter.appendSingleSwitch(UiOptionItem.confirmedSwitch(
+                getContext().getString(R.string.protect_account_with_password), null, optionItem -> {
             if (optionItem.isSelected()) {
                 showAddPasswordDialog(settingsPresenter);
             } else {
                 showRemovePasswordDialog(settingsPresenter);
             }
-        }, AccountsData.instance(getContext()).getAccountPassword() != null));
+        }, () -> AccountsData.instance(getContext()).getAccountPassword() != null));
     }
 
     private void appendSeparateSettings(AppDialogPresenter settingsPresenter) {

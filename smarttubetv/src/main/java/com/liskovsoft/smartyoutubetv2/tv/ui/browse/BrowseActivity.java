@@ -13,6 +13,11 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
 
+    @Override protected void onResume() {
+        super.onResume();
+        RepoUpdates.check(this,false);
+    }
+
     boolean canSpeak() {
         return VoiceSearch.available(this);
     }
@@ -39,6 +44,7 @@ public class BrowseActivity extends LeanbackActivity {
         super.onCreate(savedInstanceState);
         try {
             setContentView(R.layout.fragment_main);
+            com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo.continueLaunch(findViewById(android.R.id.content));
         } catch (NoClassDefFoundError e) {
             // Failed resolution of: Landroidx/lifecycle/ViewTreeLifecycleOwner;
             MessageHelpers.showMessage(this, e.getMessage());

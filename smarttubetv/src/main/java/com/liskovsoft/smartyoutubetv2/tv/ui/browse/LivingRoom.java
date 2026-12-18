@@ -92,6 +92,7 @@ final class LivingRoom {
         if (GeneralData.instance(host).isChildModeEnabled()) {ui.presenter.onVideoItemLongClicked(video);return;}
         List<String> actions=new ArrayList<>(Arrays.asList(prefs.menu.split(",")));
         if (!ui.authorisedSettings()) actions.remove("Sponsor");
+        if (phone()) { actions.remove("Next"); actions.remove("Last"); }
         if (actions.isEmpty()) {ui.presenter.onVideoItemLongClicked(video);return;}
         String[] ids=actions.toArray(new String[0]);
         String[] labels=new String[ids.length];
@@ -111,11 +112,7 @@ final class LivingRoom {
                     } else toast("Already playing");
                     break;
                 case "Later":choose("Watch Later",new String[]{"Save video","Remove saved video"},x->later(video,x==0,true));break;
-                case "Channel":
-                    if (GeneralData.instance(host).getSettingsPassword()==null) prefs.editChannel(host,video,
-                        ()->ui.authorisedSettings() && ui.presenter.isHomeSection() && !GeneralData.instance(host).isChildModeEnabled(),ui::filter);
-                    else ui.navigate(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SETTINGS);
-                    break;
+                case "Channel":ui.editHomeChannel(video);break;
                 case "Queue":queue();break;
                 default:ui.presenter.onVideoItemLongClicked(video);
             }
@@ -148,7 +145,13 @@ final class LivingRoom {
         String[] titles=new String[snapshot.size()+(remote?0:1)];
         for(int i=0;i<snapshot.size();i++) titles[i]=(i+1)+"   "+title(snapshot.get(i));
         if (!remote) titles[snapshot.size()]="Clear upcoming videos…";
-        choose(remote?"Up next · Edit on phone":"Up next",titles,i->{
+        if (remote) {
+            new YourTubeDialog.Builder(host).setTitle("Phone queue · Read only")
+                    .setMessage("Edit the queue on your phone.\n\n"+android.text.TextUtils.join("\n",titles))
+                    .setNegativeButton("Close",null).show();
+            return;
+        }
+        choose("Up next",titles,i->{
             if (remote || phone()) { toast("Change the order in YouTube on your phone");return; }
             if (revision!=list.revision()) {toast("Queue changed. Check it again.");queue();return;}
             if (i==snapshot.size()) {

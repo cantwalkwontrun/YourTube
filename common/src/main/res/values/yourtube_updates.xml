@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="yourtube_origin">Private build based on SmartTube (MIT licence).</string>
-    <string name="yourtube_manual_updates">To update, install a newer YourTube APK signed with the same key. Your settings stay on this device.</string>
+    <string name="yourtube_manual_updates">Open Settings → Accounts and app → Check for updates. YourTube checks GitHub for newer signed builds.</string>
 </resources>

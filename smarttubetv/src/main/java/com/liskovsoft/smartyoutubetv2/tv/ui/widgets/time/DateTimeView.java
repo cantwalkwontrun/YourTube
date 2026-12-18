@@ -64,7 +64,16 @@ public class DateTimeView extends TextView implements TickleListener {
             } else if (!mIsDateEnabled && mIsTimeEnabled) {
                 time = DateHelper.getCurrentTimeShort();
             } else {
-                time = DateHelper.getCurrentDateTimeShort();
+                String now=DateHelper.getCurrentTimeShort();
+                if (!com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.get(getContext()).showDate) {
+                    setText(now);
+                    return;
+                }
+                android.text.SpannableString both=new android.text.SpannableString(now+"\n"+DateHelper.getCurrentDateShort());
+                both.setSpan(new android.text.style.RelativeSizeSpan(.64f),now.length()+1,both.length(),0);
+                setGravity(android.view.Gravity.CENTER);
+                setText(both);
+                return;
             }
 
             // https://stackoverflow.com/questions/5437674/what-unicode-characters-represent-time/9454080

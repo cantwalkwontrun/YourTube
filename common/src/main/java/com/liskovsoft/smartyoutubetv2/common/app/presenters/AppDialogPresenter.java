@@ -19,6 +19,69 @@ import java.util.Set;
 public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     @SuppressLint("StaticFieldLeak")
     private static AppDialogPresenter sInstance;
+    // Only synchronous settings actions borrow this presenter. Playback and other
+    // activities keep using the regular dialog presenter outside that call.
+    private static final ThreadLocal<AppDialogPresenter> SETTINGS = new ThreadLocal<>();
+    private java.lang.ref.WeakReference<AppDialogView> embedded;
+
+    public static AppDialogPresenter forSettings(Context context, AppDialogView view) {
+        AppDialogPresenter presenter = new AppDialogPresenter(context);
+        presenter.embedded = new java.lang.ref.WeakReference<>(view);
+        return presenter;
+    }
+
+    @Override public AppDialogView getView() {
+        return embedded == null ? super.getView() : embedded.get();
+    }
+
+    public void runSettingsAction(Runnable action) {
+        if (embedded == null) {
+            action.run();
+            return;
+        }
+        AppDialogView target = embedded.get();
+        if (target == null || !target.isShown()) return;
+        AppDialogPresenter previous = SETTINGS.get();
+        SETTINGS.set(this);
+        try {
+            action.run();
+        } finally {
+            if (previous == null) SETTINGS.remove();
+            else SETTINGS.set(previous);
+        }
+    }
+
+    /** Bind a delayed picker to this visit and this exact page, even after Back. */
+    public Runnable onCurrentPage(Runnable action, Runnable onExpired) {
+        PageResult<Void> result=onPageResult(ignored -> action.run(), onExpired);
+        return () -> result.accept(null);
+    }
+
+    public interface PageResult<T> { void accept(T result); }
+    public <T> PageResult<T> onPageResult(PageResult<T> action) {
+        return onPageResult(action, null);
+    }
+
+    private <T> PageResult<T> onPageResult(PageResult<T> action, Runnable onExpired) {
+        if (embedded==null) return action;
+        AppDialogView view=embedded.get();
+        long revision=view==null ? -1 : view.pageRevision();
+        return result -> {
+            AppDialogView current=embedded.get();
+            if (current!=null && current.isShown() && current.pageRevision()==revision) {
+                runSettingsAction(()->action.accept(result));
+            } else if (onExpired!=null) {
+                onExpired.run();
+            }
+        };
+    }
+
+    public void releaseSettings() {
+        if (embedded == null) return;
+        embedded.clear();
+        Utils.runMyCallbacks(mOnFinish);
+        clear();
+    }
     private final Handler mHandler;
     private final Runnable mCloseDialog = this::closeDialog;
     private final Set<Runnable> mOnStart = new HashSet<>();
@@ -45,6 +108,8 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     }
 
     public static AppDialogPresenter instance(Context context) {
+        AppDialogPresenter scoped = SETTINGS.get();
+        if (scoped != null) return scoped;
         if (sInstance == null) {
             sInstance = new AppDialogPresenter(context);
         }
@@ -128,6 +193,13 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
         backupData(); // overlapped dialog fix
         resetData(); // prepare to new call
 
+        if (embedded != null) {
+            if (getView() != null && getView().isShown()) {
+                onViewInitialized();
+                setupTimeout();
+            }
+            return;
+        }
         if (getView() != null) {
             onViewInitialized();
         }
@@ -156,6 +228,7 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     }
 
     public boolean isDialogShown() {
+        if (embedded != null) return getView() != null && getView().isShown();
         // Also check that current dialog almost closed (new view start is pending from a menu item)
         // Hmm. Maybe current dialog is pending. Check that view is null.
         // Also check that we aren't started the same view (nested dialog).

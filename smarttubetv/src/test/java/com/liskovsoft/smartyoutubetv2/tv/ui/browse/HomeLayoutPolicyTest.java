@@ -4,6 +4,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomeLayoutPolicyTest {
+    @Test public void sidebarOpensOnlyAtGridEdge() {
+        for (int columns=1; columns<=5; columns++) {
+            for (int i=0;i<30;i++) assertEquals(i%columns==0,HomeLayoutPolicy.firstColumn(i,columns));
+        }
+        assertTrue(HomeLayoutPolicy.firstColumn(-1,0));
+    }
+
+    @Test public void gridSizeUsesAvailableWidthAndKeepsTextReadable() {
+        assertEquals(3,HomeLayoutPolicy.columns(1260,1,0));
+        for (int i=1;i<=4;i++) assertEquals(i+1,HomeLayoutPolicy.columns(1260,1,i));
+        assertEquals(3,HomeLayoutPolicy.columns(900,1.3f,4));
+        assertEquals(1,HomeLayoutPolicy.columns(340,1,3));
+        assertEquals(3,HomeLayoutPolicy.columns(1260,1,99));
+    }
+
     @Test public void runtimeOnlyFillsMissingBadges() {
         assertEquals("01:01",HomeLayoutPolicy.runtimeBadge(" ",61000));
         assertEquals("NEW",HomeLayoutPolicy.runtimeBadge("NEW",3600000));
@@ -26,7 +41,7 @@ public class HomeLayoutPolicyTest {
         assertEquals(-1,HomeLayoutPolicy.down(-1,3,0));
         assertEquals(-1,HomeLayoutPolicy.down(1,0,3));
         assertEquals(-1,HomeLayoutPolicy.down(3,3,3));
-        for (int cols=1;cols<=3;cols++) for (int size=1;size<=500;size++) {
+        for (int cols=1;cols<=5;cols++) for (int size=1;size<=500;size++) {
             for (int i=0;i<size;i++) {
                 int next=HomeLayoutPolicy.down(i,cols,size);
                 if (i/cols==(size-1)/cols) assertEquals(size,next);
@@ -103,6 +118,19 @@ public class HomeLayoutPolicyTest {
         assertFalse(access.allowed("record",owner,false));
         access.invalidate();
         assertFalse(access.allowed("record",owner,true));
+    }
+
+    @Test public void homeEditIsBoundToOneVisitAndCannotUnlockSettings() {
+        SettingsAccess access=new SettingsAccess();
+        Object owner=new Object();
+        long visit=access.invalidate();
+        assertTrue(access.sameVisit(visit,"pw","pw",owner,owner));
+        assertFalse(access.allowed("pw",owner,true));
+        assertFalse(access.sameVisit(visit,"pw","pw",owner,new Object()));
+        assertFalse(access.sameVisit(visit,null,"pw",owner,owner));
+        assertFalse(access.sameVisit(visit,"pw",null,owner,owner));
+        access.invalidate();
+        assertFalse(access.sameVisit(visit,"pw","pw",owner,owner));
     }
 
     @Test public void callbackAfterExitCannotReopenSettings() {

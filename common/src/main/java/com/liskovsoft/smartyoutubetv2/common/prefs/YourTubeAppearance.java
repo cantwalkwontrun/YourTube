@@ -7,10 +7,11 @@ import org.json.JSONObject;
 
 /** Only the small, immutable set of display preferences is kept for repeated view creation. */
 public final class YourTubeAppearance {
-    public static final int FOCUS_FILL = 0xffc21830;
+    public static final int FOCUS_FILL = 0xffd91932;
     public static final String KEY = "yourtube_home_v1";
-    public final int layout, text;
-    public final boolean reduceMotion, highContrast;
+    public static final int KEEP_PLAYING=0, PAUSE_ON_HOME=1, PAUSE_ON_SAVER=2;
+    public final int layout, text, homePlayback;
+    public final boolean reduceMotion, highContrast,showDate;
 
     YourTubeAppearance(String json) {
         JSONObject data = null;
@@ -20,8 +21,11 @@ public final class YourTubeAppearance {
             // Malformed imports use the same defaults as a clean install.
         }
         if (data == null) data = new JSONObject();
+        int mode=data.optInt("homePlayback",KEEP_PLAYING);
+        homePlayback=mode>=KEEP_PLAYING && mode<=PAUSE_ON_SAVER?mode:KEEP_PLAYING;
         layout = bounded(data.optInt("layout", 0), 0);
         text = bounded(data.optInt("text", 1), 1);
+        showDate=data.optBoolean("showDate",true);
         reduceMotion = data.optBoolean("reduceMotion", false);
         highContrast = data.optBoolean("highContrast", false);
     }

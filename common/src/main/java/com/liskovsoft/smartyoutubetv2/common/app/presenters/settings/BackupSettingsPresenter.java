@@ -177,13 +177,13 @@ public class BackupSettingsPresenter extends BasePresenter<Void> {
     private void appendLocalBackupCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
-        appendLocalBackupRestoreOptions(options);
+        appendLocalBackupRestoreOptions(options,settingsPresenter);
         appendLocalAutoBackupOption(options);
 
         settingsPresenter.appendStringsCategory(getContext().getString(R.string.local_backup), options);
     }
 
-    private void appendLocalBackupRestoreOptions(List<OptionItem> options) {
+    private void appendLocalBackupRestoreOptions(List<OptionItem> options, AppDialogPresenter settingsPresenter) {
         BackupAndRestoreManager backupManager = new BackupAndRestoreManager(getContext());
 
         String backupPath = backupManager.getBackupRootPath();
@@ -206,7 +206,9 @@ public class BackupSettingsPresenter extends BasePresenter<Void> {
                     String.format("%s:\n%s", getContext().getString(R.string.app_restore), restorePath),
                 hasFullStorageAccess ? null : getContext().getString(R.string.app_restore_desc),
                 option -> {
-                    backupManager.getBackupNames(names -> showLocalRestoreDialog(backupManager, names));
+                    AppDialogPresenter.PageResult<List<String>> result=settingsPresenter.onPageResult(
+                            names -> showLocalRestoreDialog(backupManager, names));
+                    backupManager.getBackupNames(result::accept);
                 }));
     }
 

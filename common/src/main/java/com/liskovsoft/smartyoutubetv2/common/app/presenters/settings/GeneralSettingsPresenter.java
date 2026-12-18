@@ -556,7 +556,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
                 },
                 mGeneralData.getMasterPassword() != null));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.child_mode),
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.child_mode),
                 getContext().getString(R.string.child_mode_desc),
                 option -> {
                     if (!menuOwner.current()) {
@@ -575,7 +575,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
                         settingsPresenter.closeDialog();
                     }
                 },
-                mGeneralData.isChildModeEnabled()));
+                mGeneralData::isChildModeEnabled));
 
         // Disable long press on buggy controllers.
         options.add(UiOptionItem.from(getContext().getString(R.string.disable_ok_long_press),
@@ -728,6 +728,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     }
 
     private void enableChildMode(boolean enable, boolean ownsPin) {
+        if (enable == mGeneralData.isChildModeEnabled()) return;
 
         int topButtons = MainUIData.TOP_BUTTON_BROWSE_ACCOUNTS;
         int playerButtons = PlayerTweaksData.PLAYER_BUTTON_PLAY_PAUSE | PlayerTweaksData.PLAYER_BUTTON_NEXT | PlayerTweaksData.PLAYER_BUTTON_PREVIOUS |

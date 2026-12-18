@@ -108,6 +108,10 @@ final class CinemaControls extends FrameLayout {
         LinearLayout bar=row();
         elapsed=text("",18);
         duration=text("",18);
+        for (TextView stamp:new TextView[]{elapsed,duration}) {
+            stamp.setBackgroundColor(0xe0101115);
+            stamp.setPadding(px(6),px(3),px(6),px(3));
+        }
         timeline=new Timeline();
         // The timeline exposes both times as one accessible control.
         elapsed.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -324,12 +328,13 @@ final class CinemaControls extends FrameLayout {
         chip(buttons,"SponsorBlock",main && action==5,214,0,5,"SponsorBlock, segments and submissions");
         chip(buttons,"",main && action==6,56,android.R.drawable.ic_menu_manage,6,"Advanced controls");
         if (create) buttons.addView(new Space(host),weight());
-        chip(buttons,"Queue  "+count,main && action==7,192,0,7,"Queue, "+count+(count==1?" video":" videos"));
+        chip(buttons,(connected(host)?"Phone queue  ":"Queue  ")+count,main && action==7,192,0,7,(connected(host)?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));
         if (mode==Mode.SPEED) {
             int start=CinemaPolicy.speedStart(rate);
             for (int i=1;i<=12;i++) {
                 String label=speed(i*.25f);
-                chip(picker,label,i==rate,106,0,i,label.replace("×"," times"));
+                boolean applied=Math.abs(displaySpeed()-i*.25f)<.001f;
+                chip(picker,(applied?"✓ ":"")+label,i==rate,106,0,i,label.replace("×"," times")+(applied?", applied":""));
                 rateViews.get(i-1).setVisibility(i>=start && i<start+7?VISIBLE:GONE);
             }
             rateViews.get(rate-1).requestFocus();
@@ -356,7 +361,7 @@ final class CinemaControls extends FrameLayout {
     }
 
     private void cards(List<Video> items,boolean cast) {
-        label(hint,cast?"Edit on phone":locked()?"":moving==null?"Hold OK to reorder   ·   OK for options":"Move left or right   ·   OK to finish");
+        label(hint,cast?"Read only · Edit on phone":locked()?"":moving==null?"Hold OK to reorder   ·   OK for options":"Move left or right   ·   OK to finish");
         int visible=4-prefs.tile;
         int start=CinemaPolicy.queueStart(cursor,items.size(),visible);
         boolean editable=!locked();
@@ -462,7 +467,7 @@ final class CinemaControls extends FrameLayout {
         if (getVisibility()!=VISIBLE) return;
         if (!player.isEngineInitialized() || player.getVideo()==null || host.isFinishing()) {close();return;}
         if (CinemaPolicy.expireMillis(SystemClock.uptimeMillis()-last,timeoutMillis(),
-                player.isPlaying() || resumeAfterSeek,moving!=null || activeKey!=-1,host.hasWindowFocus())) {close();return;}
+                player.isPlaying() || resumeAfterSeek,moving!=null || activeKey!=-1 || mode==Mode.SEEK || mode==Mode.SPEED,host.hasWindowFocus())) {close();return;}
         Video current=player.getVideo();
         if (!TextUtils.equals(current.videoId,playingId)) {
             activeKey=-1;
@@ -477,7 +482,7 @@ final class CinemaControls extends FrameLayout {
         }
         boolean cast=connected(host);
         RemoteController receiver=PlaybackPresenter.instance(host).getController(RemoteController.class);
-        icon.update(receiver!=null && receiver.isCastConnected());
+        icon.updateReceiver(receiver);
         icon.setBackground(mode==Mode.CAST?box(0xff383b44,WHITE,12):null);
         if (cast || GeneralData.instance(host).isChildModeEnabled()) moving=null;
         long total=player.getDurationMs(), pos=mode==Mode.SEEK?seekTo:player.getPositionMs();
@@ -550,7 +555,7 @@ final class CinemaControls extends FrameLayout {
             heading.setContentDescription((cast?"Phone queue":"Up next")+", "+items.size()+
                     (items.size()==1?" video":" videos")+(remaining>0?", "+(estimate?"at least ":"")+time(remaining)+" left":""));
         }
-        String state=mode+":"+action+":"+rate+":"+items.size()+":"+
+        String state=mode+":"+cast+":"+action+":"+rate+":"+items.size()+":"+
             player.getPlayWhenReady()+":"+displaySpeed()+":"+player.getButtonState(R.id.lb_control_closed_captioning);
         if (!state.equals(signature)) {
             signature=state;

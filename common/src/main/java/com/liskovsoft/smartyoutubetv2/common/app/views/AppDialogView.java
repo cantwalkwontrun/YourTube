@@ -15,4 +15,5 @@ public interface AppDialogView {
     boolean isOverlay();
     boolean isPaused();
     int getViewId();
+    default long pageRevision() { return 0; }
 }

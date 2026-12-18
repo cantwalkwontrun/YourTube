@@ -15,7 +15,7 @@ public final class YourTubeMotion {
     private static final DecelerateInterpolator EASE=new DecelerateInterpolator(1.5f);
     private YourTubeMotion() {}
 
-    private static boolean enabled(View view) {
+    public static boolean enabled(View view) {
         if (YourTubeAppearance.get(view.getContext()).reduceMotion) return false;
         if (Build.VERSION.SDK_INT>=26) return ValueAnimator.areAnimatorsEnabled();
         return Settings.Global.getFloat(view.getContext().getContentResolver(),

@@ -93,9 +93,20 @@ final class SuiteFiles {
         refresh.run();
         ui.tools.toast("Preferences updated. Undo is available in Data.");
     }
+    private String translate(String key,String value) {
+        if (key.equals("gridSize")) {
+            if ("Grid size".equals(value)) return ui.host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_grid);
+            for (int i=0;i<SettingsSchema.GRIDS.length;i++) if (SettingsSchema.GRIDS[i].equals(value))
+                return ui.host.getResources().getStringArray(com.liskovsoft.smartyoutubetv2.tv.R.array.yt_grids)[i];
+        }
+        if ("Auto-hide sidebar".equals(value)) return ui.host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_sidebar);
+        for (HomeFilters.Rule rule:HomeFilters.Rule.values()) if (rule.title.equals(value))
+            return ui.host.getResources().getStringArray(com.liskovsoft.smartyoutubetv2.tv.R.array.yt_rules)[rule.ordinal()];
+        return value;
+    }
     private void review(String title,JSONObject value) throws JSONException {
         JSONObject before=o.snapshot();
-        String delta=SettingsSchema.diff(before,value);
+        String delta=SettingsSchema.diff(before,value,this::translate);
         if (delta.isEmpty()) {ui.tools.toast("No settings would change");return;}
         String version=before.toString();
         String json=value.toString();

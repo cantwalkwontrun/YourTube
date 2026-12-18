@@ -1,0 +1,181 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.content.*;
+import android.content.pm.*;
+import android.net.*;
+import android.os.*;
+import android.provider.Settings;
+import android.widget.Toast;
+import androidx.core.content.FileProvider;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import java.io.*;
+import java.net.*;
+import java.security.MessageDigest;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.HttpsURLConnection;
+import org.json.*;
+
+/** Fetch a release asset only from the project's own latest stable release. */
+public final class RepoUpdates {
+    public static final class ApkProvider extends FileProvider {}
+    static final String REPO="cantwalkwontrun/YourTube";
+    private static final String API="https://api.github.com/repos/"+REPO+"/releases/latest";
+    private static final AtomicBoolean checking=new AtomicBoolean();
+    private static final long DAY=86400000L;
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("yourtube_updates",Context.MODE_PRIVATE);
+    }
+    static boolean enabled(Context c) {return prefs(c).getBoolean("auto",true);}
+    static void enable(Context c,boolean value) {prefs(c).edit().putBoolean("auto",value).apply();}
+    static String name(String[] supported) {
+        for (String abi:supported) {
+            if ("arm64-v8a".equals(abi)) return "YourTube-arm64.apk";
+            if ("armeabi-v7a".equals(abi)) return "YourTube-armv7.apk";
+        }
+        return null;
+    }
+    static JSONObject asset(JSONObject release,String name) throws JSONException {
+        if (name==null || release.optBoolean("draft",true) || release.optBoolean("prerelease",true)) return null;
+        JSONArray assets=release.getJSONArray("assets");
+        for (int i=0;i<assets.length();i++) {
+            JSONObject a=assets.getJSONObject(i);
+            if (name.equals(a.getString("name")) && "uploaded".equals(a.optString("state")) &&
+                    a.optString("digest").matches("sha256:[a-f0-9]{64}") &&
+                    a.optString("browser_download_url").equals("https://github.com/"+REPO+"/releases/download/"+
+                            release.getString("tag_name")+"/"+name)) return a;
+        }
+        return null;
+    }
+    private static void fetch(String url,OutputStream out,long limit) throws IOException {
+        URL target=new URL(url);
+        for (int i=0;i<5;i++) {
+            String h=target.getHost();
+            if (!"https".equals(target.getProtocol()) || !(h.equals("api.github.com") || h.equals("github.com") ||
+                    h.endsWith(".githubusercontent.com"))) throw new IOException();
+            HttpsURLConnection conn=(HttpsURLConnection)target.openConnection();
+            try {
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(20000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("User-Agent","YourTube-AndroidTV");
+                int status=conn.getResponseCode();
+                if (status>=300 && status<400) {
+                    target=new URL(target,conn.getHeaderField("Location"));
+                    continue;
+                }
+                if (status!=200) throw new IOException();
+                try (InputStream in=conn.getInputStream()) {
+                    byte[] buf=new byte[32768];
+                    for(int n;(n=in.read(buf))!=-1;) {
+                        if ((limit-=n)<0) throw new IOException();
+                        out.write(buf,0,n);
+                    }
+                }
+                return;
+            } finally {conn.disconnect();}
+        }
+        throw new IOException();
+    }
+    private static String hash(File file) throws Exception {
+        MessageDigest md=MessageDigest.getInstance("SHA-256");
+        try (InputStream in=new FileInputStream(file)) {
+            byte[] buf=new byte[32768];
+            for(int n;(n=in.read(buf))!=-1;) md.update(buf,0,n);
+        }
+        StringBuilder s=new StringBuilder("sha256:");
+        for(byte b:md.digest()) s.append(Integer.toHexString(256+(b&255)).substring(1));
+        return s.toString();
+    }
+    @SuppressWarnings("deprecation")
+    static boolean signedByInstalled(PackageInfo app,PackageInfo apk) {
+        return apk!=null && "app.yourtube.tv".equals(apk.packageName) && apk.packageName.equals(app.packageName) &&
+                app.signatures!=null && app.signatures.length==1 && apk.signatures!=null && apk.signatures.length==1 &&
+                app.signatures[0].equals(apk.signatures[0]);
+    }
+    static boolean newer(PackageInfo app,PackageInfo next) {
+        return signedByInstalled(app,next) && next.versionCode>app.versionCode;
+    }
+    static void check(BrowseActivity host,boolean manual) {
+        if (!"app.yourtube.tv".equals(host.getPackageName())) return;
+        Context ctx=host.getApplicationContext();
+        SharedPreferences p=prefs(ctx);
+        long now=System.currentTimeMillis();
+        if (!manual) {
+            long age=now-p.getLong("last",0);
+            ConnectivityManager net=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (!enabled(ctx) || age>=0 && age<DAY || net==null || net.isActiveNetworkMetered() ||
+                    GeneralData.instance(ctx).isChildModeEnabled()) return;
+        }
+        if (!checking.compareAndSet(false,true)) {
+            if (manual) Toast.makeText(ctx,"An update check is already running.",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (manual) Toast.makeText(ctx,"Checking GitHub for updates…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            try {
+                ByteArrayOutputStream body=new ByteArrayOutputStream();
+                fetch(API,body,1048576);
+                JSONObject a=asset(new JSONObject(body.toString("UTF-8")),name(Build.SUPPORTED_ABIS));
+                if (a==null) throw new IOException();
+                String digest=a.getString("digest");
+                PackageManager pm=ctx.getPackageManager();
+                PackageInfo app=pm.getPackageInfo(ctx.getPackageName(),PackageManager.GET_SIGNATURES);
+                String key=app.versionCode+digest;
+                if (!key.equals(p.getString("seen",""))) {
+                    File dir=new File(ctx.getCacheDir(),"signed-updates");
+                    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+                    File apk=new File(dir,digest.substring(7)+".apk");
+                    File[] cached=dir.listFiles();
+                    if (cached!=null) for(File old:cached)
+                        if (!old.equals(apk)) old.delete();
+                    if (!apk.isFile() || !digest.equals(hash(apk))) {
+                        try (OutputStream out=new FileOutputStream(apk)) {
+                            fetch(a.getString("browser_download_url"),out,150000000);
+                        }
+                    }
+                    if (!digest.equals(hash(apk))) throw new IOException();
+                    PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),PackageManager.GET_SIGNATURES);
+                    if (!signedByInstalled(app,next)) throw new IOException();
+                    if (newer(app,next)) {
+                        host.runOnUiThread(()->offer(host,manual,apk,next.versionCode));
+                        return;
+                    }
+                    apk.delete();
+                    p.edit().putString("seen",key).apply();
+                }
+                p.edit().putLong("last",now).apply();
+                if (manual) host.runOnUiThread(()->Toast.makeText(ctx,"No newer signed build available",Toast.LENGTH_LONG).show());
+            } catch (Exception error) {
+                if (manual) host.runOnUiThread(()->Toast.makeText(ctx,"Could not verify the release. Try again later.",Toast.LENGTH_LONG).show());
+            } finally {checking.set(false);}
+        },"YourTube release check").start();
+    }
+    private static void offer(BrowseActivity host,boolean manual,File file,int code) {
+        if (host.isDestroyed() || host.isFinishing() || !host.hasWindowFocus() ||
+                GeneralData.instance(host).isChildModeEnabled() || (!manual &&
+                (!enabled(host) || PlaybackPresenter.instance(host).isPlaying()))) return;
+        prefs(host).edit().putLong("last",System.currentTimeMillis()).apply();
+        new YourTubeDialog.Builder(host).setTitle("YourTube update · build "+code)
+            .setMessage("Install the verified public release from GitHub? Your settings stay on this TV. Public builds exclude private diagnostics.")
+            .setPositiveButton("Install",(d,i)->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment
+                    .requestUnlock(host,()->install(host,file)))
+            .setNegativeButton("Later",null).show();
+    }
+    private static void install(BrowseActivity host,File file) {
+        try {
+            if (Build.VERSION.SDK_INT>=26 && !host.getPackageManager().canRequestPackageInstalls()) {
+                Toast.makeText(host,"Allow YourTube, then choose Check for updates again.",Toast.LENGTH_LONG).show();
+                host.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.getPackageName())));
+                return;
+            }
+            Uri uri=FileProvider.getUriForFile(host,host.getPackageName()+".yourtube_updates",file);
+            host.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (RuntimeException ex) {
+            Toast.makeText(host,"Installer unavailable. Update from the GitHub release page.",Toast.LENGTH_LONG).show();
+        }
+    }
+}

@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.view.*;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.R.drawable;
 import android.view.accessibility.AccessibilityNodeInfo;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -23,14 +24,17 @@ final class SettingsPanel {
     final FeedFilter f;
     final List<SettingsItem> legacy;
     final LinearLayout rows;
-    final TextView search, title, explanation;
+    final TextView search, jump, title, explanation, currentSection;
+    private final Map<String,View> sections=new LinkedHashMap<>();
     final LinearLayout helpPanel;
     private boolean helpAvailable() {
         return !GeneralData.instance(ui.host).isOkButtonLongPressDisabled();
     }
     final ScrollView scroll;
     String query = "", selected = "", section = "";
-    private boolean active() {
+    final SettingsPages pages=new SettingsPages(this);
+    View preferredRow;
+    boolean active() {
         return rows.isAttachedToWindow() && ui.authorisedSettings() && ui.presenter.isSettingsSection();
     }
     private final int layout, textSize, margin;
@@ -50,11 +54,22 @@ final class SettingsPanel {
         LinearLayout left = ui.line(true);
         left.setPadding(0,ui.px(10),ui.px(18),0);
         body.addView(left,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
-        search = ui.button("Search settings", this::find);
+        search = ui.button(ui.host.getString(R.string.yt_search), this::find);
         ui.filledFocus(search,PANEL);
         search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);
         search.setCompoundDrawablePadding(ui.px(12));
-        left.addView(search,MATCH_PARENT,ui.px(54));
+        LinearLayout toolbar=ui.line(false);
+        jump=ui.button(ui.host.getString(R.string.yt_jump),this::jumpToSection);
+        jump.setSingleLine(false);
+        jump.setMaxLines(2);
+        jump.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,ui.px(16)*options.font());
+        jump.setOnFocusChangeListener((v,on)->{if(on)describe(ui.host.getString(R.string.yt_jump),ui.host.getString(R.string.yt_jump_help));});
+        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,ui.px(17)*options.font());
+        toolbar.addView(search,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
+        toolbar.addView(jump,new LinearLayout.LayoutParams(0,MATCH_PARENT,1));
+        left.addView(toolbar,MATCH_PARENT,ui.px(options.font()>1.1f?74:58));
+        currentSection=ui.label("",16,MUTED,true);
+        left.addView(currentSection,MATCH_PARENT,ui.px(34));
         scroll = new ScrollView(ui.host);
         rows = ui.line(true);
         rows.setGravity(Gravity.TOP);
@@ -70,21 +85,26 @@ final class SettingsPanel {
         explanation = ui.label("",20,MUTED,false);
         explanation.setSingleLine(false);
         explanation.setLineSpacing(ui.px(3),1);
-        help.addView(ui.label("PRESS RIGHT FOR HELP",15,0xffff6875,true),MATCH_PARENT,ui.px(42));
+        TextView cue=ui.label(ui.rtl()?"Left for full help":ui.host.getString(R.string.yt_help),16,0xffff6875,true);
+        cue.setSingleLine(false);
+        help.addView(cue,MATCH_PARENT,WRAP_CONTENT);
         help.addView(title);
         explanation.setPadding(0,ui.px(16),0,0);
         help.addView(explanation);
         body.setGravity(Gravity.TOP);
         body.addView(help,ui.px(382),WRAP_CONTENT);
         search.setOnKeyListener((v,code,event)->{
-            if (code!=KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+            if (code!=ui.inwardKey()) return false;
+            if (jump.getVisibility()==VISIBLE) { jump.requestFocus();return true; }
             if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0 && active())
                 new YourTubeDialog.Builder(ui.host).setTitle(title.getText()).setMessage(explanation.getText())
                     .setNegativeButton("Back",null).show();
             return true;
         });
         search.setOnFocusChangeListener((v,on) -> {
-            if (on) describe("Search settings","Find a Home filter or settings category. Try “watched”, “upload age” or “sponsor”. Back clears your search.");
+            if (on) describe(ui.host.getString(R.string.yt_search),pages.opened()?
+                    "Search this page. Press Back to clear the search or return to the previous page.":
+                    ui.host.getString(R.string.yt_search_help));
         });
         refresh();
     }
@@ -101,16 +121,27 @@ final class SettingsPanel {
         scroll.scrollTo(0,0);
         return true;
     }
+    private void jumpToSection() {
+        if (!active() || pages.opened()) return;
+        if (!query.isEmpty()) { query=""; refresh(); }
+        String[] names=sections.keySet().toArray(new String[0]);
+        ui.tools.choose(ui.host.getString(R.string.yt_jump),names,i->{
+            if (!active() || pages.opened()) return;
+            View target=sections.get(names[i]);
+            if (target!=null) target.requestFocus();
+        });
+    }
     private void find() {
-        if (!active()) return;
+        if (!active() || pages.confirmation()) return;
         EditText edit = new EditText(ui.host);
         edit.setSingleLine();
         edit.setText(query);
         edit.setHint("Try upload age or subtitles");
         edit.selectAll();
-        YourTubeDialog dialog = new YourTubeDialog.Builder(ui.host).setTitle("Search settings").setView(edit)
+        YourTubeDialog dialog = new YourTubeDialog.Builder(ui.host).setTitle(ui.host.getString(R.string.yt_search)).setView(edit)
             .setPositiveButton("Search",(d,i)->{
                 if (!active()) return;
+                if (pages.confirmation()) return;
                 query=edit.getText().toString().trim();
                 refresh();
                 scroll.scrollTo(0,0);
@@ -120,7 +151,7 @@ final class SettingsPanel {
         dialog.show();
         edit.requestFocus();
     }
-    private void heading(String name) {
+    void heading(String name) {
         section=name;
         if (query.isEmpty()) {
             TextView heading = ui.label(name,23,WHITE,true);
@@ -132,8 +163,12 @@ final class SettingsPanel {
     private String nested(SettingsItem item) {
         return query.isEmpty()?"":NestedSettings.terms(ui.host,item.imageResId);
     }
-    private void row(String name,String value,String help,Runnable action,String... alternatives) {
+    void row(String name,String value,String help,Runnable action,String... alternatives) {
+        optionRow(name,value,help,null,action,alternatives);
+    }
+    void optionRow(String name,String value,String help,Boolean radioChecked,Runnable action,String... alternatives) {
         if (!query.isEmpty() && !SettingsSearch.matches(query,name,value,help,section,Arrays.toString(alternatives))) return;
+        String group=section;
         String key=section+"/"+name;
         TextView text = ui.label(name,19,WHITE,true);
         TextView status = ui.label(value,18,MUTED,true);
@@ -162,21 +197,21 @@ final class SettingsPanel {
         status.setTextColor(valueColor);
         row.setOnFocusChangeListener((v,on) -> {
             status.setTextColor(on ? WHITE : valueColor);
-            if (on) { selected=key; describe(name,help); }
+            if (on) { currentSection.setText(group); selected=key; describe(name,help); }
         });
         String readable=value.replace("›","").trim();
-        boolean toggle="On".equals(value) || "Off".equals(value);
-        row.setContentDescription(name+(toggle || readable.isEmpty()?"":", "+readable)+". "+help);
+        boolean toggle=radioChecked==null && ("On".equals(value) || "Off".equals(value));
+        row.setContentDescription(name+(toggle || radioChecked!=null || readable.isEmpty()?"":", "+readable)+". "+help);
         row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         status.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo node) {
                 super.onInitializeAccessibilityNodeInfo(view,node);
-                node.setClassName(toggle?Switch.class.getName():Button.class.getName());
-                if (toggle) {
+                node.setClassName(radioChecked!=null?RadioButton.class.getName():toggle?Switch.class.getName():Button.class.getName());
+                if (toggle || radioChecked!=null) {
                     node.setCheckable(true);
-                    node.setChecked("On".equals(value));
+                    node.setChecked(radioChecked!=null?radioChecked:"On".equals(value));
                 }
             }
         });
@@ -191,7 +226,7 @@ final class SettingsPanel {
             return true;
         });
         row.setOnKeyListener((v,code,event)->{
-            if (code!=KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+            if (code!=ui.inwardKey()) return false;
             if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) showHelp.run();
             return true;
         });
@@ -199,6 +234,7 @@ final class SettingsPanel {
         lp.bottomMargin=ui.px(6);
         rows.addView(row,lp);
         row.setTag(key);
+        if (!sections.containsKey(group)) sections.put(group,row);
     }
     private void save() {
         if (!active()) return;
@@ -238,22 +274,40 @@ final class SettingsPanel {
     }
 
     private void appearance() {
-        heading("Screen and player");
+        heading(ui.host.getString(R.string.yt_display));
+        toggle(ui.host.getString(R.string.yt_sidebar),!options.pinSidebar,
+                ui.host.getString(R.string.yt_slide,ui.host.getString(ui.rtl()?R.string.yt_right:R.string.yt_left)),
+                ()->options.pinSidebar=!options.pinSidebar);
         GeneralData general=GeneralData.instance(ui.host);
-        choice("Clock format","Choose 24-hour time (18:30) or 12-hour time (6:30 PM) for all YourTube profiles. The TV system clock stays unchanged.",
-                general.is24HourLocaleEnabled()?0:1, new String[]{"24-hour","12-hour"},i->{
+        choice(ui.host.getString(R.string.yt_clock),ui.host.getString(R.string.yt_clock_help),
+                general.is24HourLocaleEnabled()?0:1, ui.host.getResources().getStringArray(R.array.yt_clocks),i->{
                     general.set24HourLocaleEnabled(i==0);
                     ui.updateClockFormat();
                 });
-        choice("Interface size","Automatic uses the available display area. Use Compact for a smaller TV. Reopen Home or the player to apply.",options.layout,
-            new String[]{"Automatic","Compact","Standard","Large"},i->options.layout=i);
-        choice("Screen margins","Inset Home and player controls if the edges are cut off.",options.margin,
-            new String[]{"None","Small","Medium","Wide","Extra wide"},i->options.margin=i);
-        choice("Casting panel","Keep all Home columns with a compact bar, show a sidebar with previews or hide the panel.",options.mini?options.panel:2,
-            new String[]{"Compact bar","Sidebar","Hidden"},i->{options.panel=i;options.mini=i!=2;});
-        choice("Queue thumbnails","Change the number of cards visible across the player.",options.tile,
-            new String[]{"Small","Medium","Large"},i->options.tile=i);
-        heading("Accessibility");
+        toggle("Show date under clock",options.showDate,
+                "Show the weekday and date below the time wherever the clock is visible. This does not change the TV clock.",
+                ()->{options.showDate=!options.showDate;ui.updateClockFormat();});
+        choice(ui.host.getString(R.string.yt_grid),ui.host.getString(R.string.yt_grid_help),
+                options.gridSize,ui.host.getResources().getStringArray(R.array.yt_grids),i->options.gridSize=i);
+        choice(ui.host.getString(R.string.yt_layout),ui.host.getString(R.string.yt_layout_help),options.layout,
+            ui.host.getResources().getStringArray(R.array.yt_sizes),i->options.layout=i);
+        choice(ui.host.getString(R.string.yt_margin),ui.host.getString(R.string.yt_margin_help),options.margin,
+            ui.host.getResources().getStringArray(R.array.yt_margins),i->options.margin=i);
+        choice("Playback on Home","When you press Back to return to YourTube Home, keep playing in the compact bar or pause. Clock or screensaver mode keeps playing until the screensaver appears. Select the title to return. Casting uses your chosen panel.",
+                options.homePlayback,SettingsSchema.PLAYBACK,i->options.homePlayback=i);
+        choice(ui.host.getString(R.string.yt_casting),ui.host.getString(R.string.yt_casting_help),options.mini?options.panel:2,
+            ui.host.getResources().getStringArray(R.array.yt_panels),i->{options.panel=i;options.mini=i!=2;});
+        String[] previewLabels=ui.host.getResources().getStringArray(R.array.yt_previews);
+        if (options.panel==1) choice(ui.host.getString(R.string.yt_preview),ui.host.getString(R.string.yt_preview_help),options.preview,
+            previewLabels,i->options.preview=i);
+        else if (!query.isEmpty()) row(ui.host.getString(R.string.yt_preview),"Sidebar only  ›","Select Sidebar in Casting panel to display video previews.",()->
+            ui.tools.choose(ui.host.getString(R.string.yt_casting),ui.host.getResources().getStringArray(R.array.yt_panels),options.panel,i->{
+                if (!active()) return;
+                options.panel=i;options.mini=i!=2;save();
+            }),previewLabels);
+        choice(ui.host.getString(R.string.yt_tiles),ui.host.getString(R.string.yt_tiles_help),options.tile,
+            ui.host.getResources().getStringArray(R.array.yt_thumbs),i->options.tile=i);
+        heading(ui.host.getString(R.string.yt_access));
         choice("Text size","Scale text on Home, in settings, dialogs and the player. Reopen the player for the new size.",options.text,
             new String[]{"85%","100%","115%","130%"},i->options.text=i);
         toggle("Reduce motion",options.reduceMotion,
@@ -285,10 +339,11 @@ final class SettingsPanel {
         row("DeArrow thumbnails",da.isReplaceThumbnailsEnabled()?saved:"Off","Use community images where available. Enabling a replacement also turns DeArrow on.",()->{
             da.setReplaceThumbnailsEnabled(!da.isReplaceThumbnailsEnabled());da.persistNow();refresh();
         });
-        row("DeArrow preview","Compare  ›","Compare an available replacement with the original. Hold OK on a Home card to reveal its original.",()->ui.tools.compare(null));
+        row("DeArrow preview","Compare  ›","Compare an available replacement with the original. Hold OK on a Home video to reveal its original.",()->ui.tools.compare(null));
     }
 
     void refresh() {
+        ui.applySidebar();
         if (layout!=options.layout || textSize!=options.text || margin!=options.margin ||
                 contrast!=options.highContrast || reduced!=options.reduceMotion) {
             ui.reflowSettings(this);
@@ -297,21 +352,33 @@ final class SettingsPanel {
         boolean restore=rows.hasFocus();
         helpPanel.setBackground(ui.box(options.highContrast?0xff08090c:PANEL,15,options.highContrast?0xff686d78:0));
         explanation.setTextColor(options.highContrast?WHITE:MUTED);
+        sections.clear();
+        if (pages.confirmation()) query="";
+        search.setVisibility(pages.confirmation()?GONE:VISIBLE);
+        jump.setVisibility(pages.opened()?GONE:VISIBLE);
+        ((View)search.getParent()).setVisibility(pages.confirmation()?GONE:VISIBLE);
+        currentSection.setText("");
         rows.removeAllViews();
-        search.setText(query.isEmpty() ? "Search settings" : "Search: "+query);
-        heading("Home feed");
-        row("Channel rules",options.rules.length()+" rules  ›",
-            "Upload age applies only to channels you choose on Home. Hold OK on a Home video and choose Filter channel uploads. Edit, disable or remove rules here.",
-            ()->options.manage(ui.host,this::active,this::refresh),FeedOptions.LABELS);
-        homeToggle("Hide watched videos",f.hideWatched,MediaServiceData.CONTENT_WATCHED_HOME,
-            "Use YouTube progress and local playback history to hide watched videos. Your history stays intact.",value->f.hideWatched=value);
+        search.setText(query.isEmpty() ? ui.host.getString(R.string.yt_search) : "Search: "+query);
+        preferredRow=null;
+        if (pages.opened()) pages.render(); else rootRows();
+        restoreFocus(restore);
+        if (currentSection.length()==0 && !sections.isEmpty()) currentSection.setText(sections.keySet().iterator().next());
+    }
+    private void rootRows() {
+        heading(ui.host.getString(R.string.yt_home_feed));
+        row(ui.host.getString(R.string.yt_channel_rules),options.rules.length()+" rules  ›",
+            ui.host.getString(R.string.yt_channel_help),
+            ()->options.manage(ui.host,this::active,this::refresh,ui.homeChannels),FeedOptions.LABELS);
+        homeToggle(ui.host.getString(R.string.yt_watch),f.hideWatched,MediaServiceData.CONTENT_WATCHED_HOME,
+            ui.host.getString(R.string.yt_watch_help),value->f.hideWatched=value);
         if (f.hideWatched || MediaServiceData.instance().isContentHidden(MediaServiceData.CONTENT_WATCHED_HOME) || !query.isEmpty()) {
             int[] thresholds={0,5,10,25,50,75,80,90,95,100};
-            String[] names={"Any progress","5%","10%","25%","50%","75%","80%","90%","95%","100%"};
-            String summary=!f.hideWatched?"Inactive":f.freshOnly?"Any progress":f.threshold+"%";
-            row("Count as watched",summary+"  ›","Any progress hides videos as soon as you start them. At 90%, videos with 10% or less left are hidden. Videos with more than 10% left stay visible."+
-                (!f.hideWatched?" Choosing a threshold turns on Hide watched videos.":""),
-                ()->ui.tools.choose("Count as watched",names,find(thresholds,f.freshOnly?0:f.threshold),i->{
+            String[] names={ui.host.getString(R.string.yt_any),"5%","10%","25%","50%","75%","80%","90%","95%","100%"};
+            String summary=!f.hideWatched?ui.host.getString(R.string.yt_inactive):f.freshOnly?ui.host.getString(R.string.yt_any):f.threshold+"%";
+            row(ui.host.getString(R.string.yt_count),summary+"  ›",ui.host.getString(R.string.yt_count_help)+
+                (!f.hideWatched? " "+ui.host.getString(R.string.yt_count_on):""),
+                ()->ui.tools.choose(ui.host.getString(R.string.yt_count),names,find(thresholds,f.freshOnly?0:f.threshold),i->{
                     if (!active()) return;
                     f.hideWatched=true;
                     f.freshOnly=i==0;
@@ -319,55 +386,53 @@ final class SettingsPanel {
                     save();
                 }),names);
         }
-        toggle("Watch progress",options.markers,"Show red progress bars on partially watched Home videos. Choose a watched threshold above Any progress to see them.",()->options.markers=!options.markers);
-        homeToggle("Hide Shorts",f.shorts,MediaServiceData.CONTENT_SHORTS_HOME,"Remove videos identified as Shorts from Home.",value->f.shorts=value);
-        toggle("Hide live streams",f.live,"Hide broadcasts currently live on Home.",()->f.live=!f.live);
-        homeToggle("Hide upcoming streams",f.upcoming,MediaServiceData.CONTENT_UPCOMING_HOME,"Hide scheduled broadcasts and premieres until they start.",value->f.upcoming=value);
+        toggle(ui.host.getString(R.string.yt_progress),options.markers,ui.host.getString(R.string.yt_progress_help),()->options.markers=!options.markers);
+        homeToggle(ui.host.getString(R.string.yt_shorts),f.shorts,MediaServiceData.CONTENT_SHORTS_HOME,ui.host.getString(R.string.yt_shorts_help),value->f.shorts=value);
+        toggle(ui.host.getString(R.string.yt_live),f.live,ui.host.getString(R.string.yt_live_help),()->f.live=!f.live);
+        homeToggle(ui.host.getString(R.string.yt_upcoming),f.upcoming,MediaServiceData.CONTENT_UPCOMING_HOME,ui.host.getString(R.string.yt_upcoming_help),value->f.upcoming=value);
         HomeFilters home=options.home;
+        String[] ruleTitles=ui.host.getResources().getStringArray(R.array.yt_rules),ruleHelp=ui.host.getResources().getStringArray(R.array.yt_rule_help);
         for (HomeFilters.Rule rule:HomeFilters.Rule.values()) {
             if (rule==HomeFilters.Rule.MIXES) {
-                homeToggle(rule.title,home.hides(rule),MediaServiceData.CONTENT_MIXES,rule.help,value->home.set(rule,value));
+                homeToggle(ruleTitles[rule.ordinal()],home.hides(rule),MediaServiceData.CONTENT_MIXES,ruleHelp[rule.ordinal()],value->home.set(rule,value));
             } else {
-                toggle(rule.title,home.hides(rule),rule.help,()->home.set(rule,!home.hides(rule)));
+                toggle(ruleTitles[rule.ordinal()],home.hides(rule),ruleHelp[rule.ordinal()],()->home.set(rule,!home.hides(rule)));
             }
             if (rule==HomeFilters.Rule.PAID) {
-                choice("Films to show","Filter catalogue films and TV on Home. Unknown prices stay visible unless you hide all films. Only playable cards supplied by YouTube can appear.",
-                        home.films,HomeFilters.FILMS,i->home.films=i);
+                choice(ui.host.getString(R.string.yt_films),ui.host.getString(R.string.yt_films_help),
+                        home.films,ui.host.getResources().getStringArray(R.array.yt_film_options),i->home.films=i);
             }
         }
-        choice("Minimum views","Hide videos with fewer views than this count. Videos without a readable view count stay visible.",
+        choice(ui.host.getString(R.string.yt_views),ui.host.getString(R.string.yt_views_help),
                 home.views,HomeFilters.VIEWS,i->home.views=i);
         heading("Search");
+        inherited(drawable.settings_search);
         toggle("Voice search",options.voice,(ui.host.canSpeak()?"Use the remote microphone for video search.":"No speech service detected. YourTube will open keyboard search.")+" Keyboard search stays available. This does not change the system assistant.",()->options.voice=!options.voice);
         LivingRoom tools=ui.tools;
         appearance();
         heading("SponsorBlock");
         for (SettingsItem item:legacy) if (item.imageResId==com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block)
             row("SponsorBlock",SponsorBlockData.instance(ui.host).isSponsorBlockEnabled()?"On  ›":"Off  ›",
-                "Skip sponsored segments, intros and outros. Choose an action for each category, show timeline markers or exclude channels.",item.onClick,nested(item));
+                "Skip sponsored segments, intros and outros. Choose an action for each category, show timeline markers or exclude channels.",()->pages.open(item),nested(item));
         row("SponsorBlock channel profiles","Manage  ›","Set skip behaviour by channel. Add a channel by ID or edit an existing profile. Choose a non-default setting to save it.",
             ()->SponsorPanel.manage(ui.host,this::active),query.isEmpty()?"":SponsorPanel.profileTerms());
         deArrow();
         for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_dearrow)
-            row("DeArrow advanced","›","Original language and fallback thumbnail choices.",item.onClick,nested(item));
+            row("DeArrow advanced","›","Original language and fallback thumbnail choices.",()->pages.open(item),nested(item));
         heading("Queue and casting");
-        row("Up next","Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
+        inherited(drawable.settings_cast);
+        row("Up next",tools.phone()?"Phone · Read only  ›":"Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
 
-        String[] previewLabels={"None","1 video","2 videos","3 videos"};
-        if (options.panel==1) choice("Queue preview","Choose how many upcoming videos appear in the casting sidebar.",options.preview,
-            previewLabels,i->options.preview=i);
-        else if (!query.isEmpty()) row("Queue preview","Sidebar only  ›","Select Sidebar in Casting panel to display video previews.",()->
-            tools.choose("Casting panel",new String[]{"Compact bar","Sidebar","Hidden"},options.panel,i->{
-                if (!active()) return;
-                options.panel=i;options.mini=i!=2;save();
-            }),previewLabels);
         row("Casting diagnostics","Status  ›","Check the listener, last message and queue events. Refresh a stale queue or reconnect without removing the TV code link.",tools::diagnostics);
         heading("Viewing");
+        inherited(drawable.settings_afr);
+        inherited(drawable.settings_player);
         com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData player=com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData.instance(ui.host);
         row("Playback speed",player.getSpeed()+"×  ›","Set playback speed from 0.25× to 3×. Video and channel overrides can still apply.",()->tools.speed(this::refresh),
             "0.5× 0.75× 1× 1.25× 1.5× 1.75× 2× 2.25× 2.5× 2.75×");
         heading("Captions and markers");
+        inherited(drawable.settings_subtitles);
         int[] scales={70,90,100,120,150,180,200};
         String[] sizes={"70%","90%","100%","120%","150%","180%","200%"};
         int captionScale=Math.round(100*player.getSubtitleScale());
@@ -378,15 +443,53 @@ final class SettingsPanel {
         String[] styles={"White dot","Red ring","Large ring"};
         choice("Playhead marker","Change the seek bar marker. Takes effect when the player opens.",options.knob,styles,i->options.knob=i);
         heading("Data");
+        inherited(drawable.settings_backup);
         String scope=options.prefs.isMultiProfilesEnabled()?"Changes affect this profile.":"Changes affect all profiles.";
         row("Channel import and export","JSON  ›","Transfer YouTube Master Suite channel filters. Preview a merge or replacement before saving. "+scope,()->new SuiteFiles(ui,this::refresh).menu(true));
         row("YourTube preferences","Backup  ›","Back up, restore, reset or undo changes to feed filters, menus, voice search, display and controls timeout. Account and device connections are excluded. "+scope,()->new SuiteFiles(ui,this::refresh).menu(false));
-        heading("All settings");
+        heading(ui.host.getString(R.string.yt_accounts));
+        toggle("Automatic updates",RepoUpdates.enabled(ui.host),
+                "Check GitHub daily when opening YourTube and download verified updates over Wi-Fi or Ethernet. Android may ask you to approve installation. Applies to all profiles.",
+                ()->RepoUpdates.enable(ui.host,!RepoUpdates.enabled(ui.host)));
+        row("Check for updates","GitHub  ›","Check the latest YourTube release now. Only newer signed builds for this TV are offered.",
+                ()->RepoUpdates.check(ui.host,true));
         for (SettingsItem item:legacy) {
-            if (item.imageResId == com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block) continue;
-            if (item.imageResId==drawable.settings_dearrow) continue;
-            row(item.title,"›",helpFor(item),item.onClick,nested(item));
+            int id=item.imageResId;
+            if (id==drawable.settings_account || id==drawable.settings_language ||
+                    id==drawable.settings_app || id==drawable.settings_main_ui ||
+                    id==drawable.settings_about) inherited(item);
         }
+        for (SettingsItem item:legacy) {
+            int id=item.imageResId;
+            if (id!=drawable.settings_account && id!=drawable.settings_language && id!=drawable.settings_app &&
+                    id!=drawable.settings_main_ui && id!=drawable.settings_about && id!=drawable.settings_backup &&
+                    id!=drawable.settings_cast && id!=drawable.settings_player && id!=drawable.settings_search &&
+                    id!=drawable.settings_afr && id!=drawable.settings_subtitles && id!=drawable.settings_block &&
+                    id!=drawable.settings_dearrow) inherited(item);
+        }
+    }
+    void openAccounts() {
+        if (!active()) return;
+        if (pages.opened()) pages.finish();
+        for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_account) {
+            pages.open(item);
+            return;
+        }
+    }
+    private void inherited(int id) {
+        for (SettingsItem item:legacy) if (item.imageResId==id) inherited(item);
+    }
+    private void inherited(SettingsItem item) {
+        String name=item.title;
+        if (item.imageResId==drawable.settings_main_ui) name=ui.host.getString(R.string.yt_library);
+        else if (item.imageResId==drawable.settings_cast) name="Phone pairing and remote control";
+        else if (item.imageResId==drawable.settings_player) name="Player settings";
+        else if (item.imageResId==drawable.settings_search) name="Search preferences";
+        else if (item.imageResId==drawable.settings_backup) name="Full backup and restore";
+        SettingsItem entry=new SettingsItem(name,item.onClick,item.imageResId);
+        row(name,"›",helpFor(item),()->pages.open(entry),item.title,nested(item));
+    }
+    private void restoreFocus(boolean restore) {
         if (rows.getChildCount()==0) {
             TextView clear=ui.button("No matches · Clear search",this::clearSearch);
             ui.filledFocus(clear,PANEL);
@@ -405,9 +508,10 @@ final class SettingsPanel {
         if (id==drawable.settings_language) return "Choose the app language and content region.";
         if (id==drawable.settings_player) return "Change playback behaviour, controls and video quality.";
         if (id==drawable.settings_subtitles) return "Adjust captions, text size and subtitle appearance.";
-        if (id==drawable.settings_backup) return "Back up your preferences or restore a saved copy.";
+        if (id==drawable.settings_backup) return "Save or restore all app data, including accounts. Keep these backups private. For settings only, choose YourTube preferences.";
         if (id==drawable.settings_search) return "Choose how video search and suggestions work.";
         if (id==drawable.settings_afr) return "Match the TV refresh rate to the video. The picture may briefly go black.";
+        if (id==drawable.settings_main_ui) return ui.host.getString(R.string.yt_library_help);
         if (id==drawable.settings_app) return "Manage startup, history, profiles and app behaviour.";
         if (id==drawable.settings_about) return "View app information and credits.";
         return "Open "+item.title+" to review its options.";
