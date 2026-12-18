@@ -127,6 +127,46 @@ public class SettingsSurfaceTest {
             assertEquals(2,surface.cards.size());
         }
     }
+    @Test public void loadingNeverDisplaysAnIsolatedPlayerOrStaleCards() throws Exception {
+        BrowseSection section=new BrowseSection(MediaGroup.TYPE_HISTORY,"History",BrowseSection.TYPE_GRID,-1);
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        current.set(surface.presenter,section);
+        Field bodyField=YourTubeSurface.class.getDeclaredField("body");
+        Field queueField=YourTubeSurface.class.getDeclaredField("queue");
+        bodyField.setAccessible(true);
+        queueField.setAccessible(true);
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup empty=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(section);
+        empty.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        surface.update(empty);
+        layout(surface);
+        View body=(View)bodyField.get(surface);
+        View bar=(View)queueField.get(surface);
+        assertEquals(View.INVISIBLE,body.getVisibility());
+        assertEquals(View.GONE,bar.getVisibility());
+        surface.homeLoadFinished(null);
+        layout(surface);
+        assertEquals(View.VISIBLE,body.getVisibility());
+        surface.update(empty);
+        assertEquals(View.INVISIBLE,body.getVisibility());
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup loaded=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(Collections.singletonList(
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("sample")),section);
+        loaded.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        layout(surface);
+        assertEquals(View.VISIBLE,body.getVisibility());
+        assertEquals(1,surface.cards.size());
+        assertEquals(0,bar.getTop());
+        android.view.ViewGroup controls=(android.view.ViewGroup)bar;
+        View play=controls.getChildAt(3),next=controls.getChildAt(4);
+        assertTrue(play instanceof android.widget.ImageButton);
+        assertTrue(next instanceof android.widget.ImageButton);
+        assertEquals("Play",play.getContentDescription());
+        assertEquals("Next video",next.getContentDescription());
+    }
+
     @Test public void dateCanBeHiddenWithoutHidingTheClock() throws Exception {
         Field date=YourTubeSurface.class.getDeclaredField("date");
         date.setAccessible(true);

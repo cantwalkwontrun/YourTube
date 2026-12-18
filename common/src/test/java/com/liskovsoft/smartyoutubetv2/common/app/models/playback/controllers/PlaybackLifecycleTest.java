@@ -56,6 +56,27 @@ public class PlaybackLifecycleTest {
         @Override public Video getVideo() { return video; }
     };
 
+    @Test public void pauseSurvivesReloadBeforeHistoryTimerAndSkipsPrivatePlayback() {
+        VideoStateService states = VideoStateService.instance(context);
+        try {
+            state.onPause();
+            ShadowLooper.shadowMainLooper().idle();
+            states.onProfileChanged(); // read persisted data without advancing the clock
+            assertEquals(position, states.getByVideoId(video.videoId).positionMs);
+            video.incognito = true;
+            position += 30_000;
+            state.onPause();
+            ShadowLooper.shadowMainLooper().idle();
+            states.onProfileChanged();
+            assertEquals(150_000, states.getByVideoId(video.videoId).positionMs);
+        } finally {
+            state.onFinish();
+            states.removeByVideoId(video.videoId);
+            states.persistNow();
+            ShadowLooper.shadowMainLooper().idle();
+        }
+    }
+
     @Test public void invalidTimelinePreservesProgressAndKnownEndStillCompletes() {
         GeneralData data = GeneralData.instance(context);
         int history = data.getHistoryState();

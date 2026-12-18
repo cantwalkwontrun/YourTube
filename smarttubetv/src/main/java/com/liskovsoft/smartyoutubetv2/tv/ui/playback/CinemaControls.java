@@ -269,10 +269,12 @@ final class CinemaControls extends FrameLayout {
         v.setTextColor(focus?Color.BLACK:WHITE);
         if (drawable!=0) {
             android.graphics.drawable.Drawable glyph=host.getDrawable(drawable).mutate();
-            glyph.setTint(focus?Color.BLACK:WHITE);
-            glyph.setBounds(0,0,px(33),px(33));
+            boolean sponsor=drawable==R.drawable.ic_sponsorblock;
+            if (!sponsor) glyph.setTint(focus?Color.BLACK:WHITE);
+            int size=px(sponsor?38:33);
+            glyph.setBounds(0,0,size,size);
             v.setCompoundDrawables(glyph,null,null,null);
-            v.setPadding(px((width-33)/2),0,0,0);
+            v.setPadding((px(width)-size)/2,0,0,0);
         }
         v.setBackground(box(focus?WHITE:prefs.highContrast?Color.BLACK:0x880f1014,
                 prefs.highContrast && !focus?0xff989898:0,28));
@@ -325,7 +327,7 @@ final class CinemaControls extends FrameLayout {
         chip(buttons,"",main && action==2,56,android.R.drawable.ic_media_next,2,"Next video");
         chip(buttons,speed,main && action==3,120,0,3,"Playback speed "+speed.replace("×"," times"));
         chip(buttons,cc?"CC ✓":"CC",main && action==4,82,0,4,cc?"Subtitles on":"Subtitles off");
-        chip(buttons,"SponsorBlock",main && action==5,214,0,5,"SponsorBlock, segments and submissions");
+        chip(buttons,"",main && action==5,56,R.drawable.ic_sponsorblock,5,"SponsorBlock, segments and submissions");
         chip(buttons,"",main && action==6,56,android.R.drawable.ic_menu_manage,6,"Advanced controls");
         if (create) buttons.addView(new Space(host),weight());
         chip(buttons,(connected(host)?"Phone queue  ":"Queue  ")+count,main && action==7,192,0,7,(connected(host)?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));

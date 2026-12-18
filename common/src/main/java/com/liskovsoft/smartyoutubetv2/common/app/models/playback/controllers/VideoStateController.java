@@ -264,7 +264,8 @@ public class VideoStateController extends BasePlayerController {
     public void onPause() {
         setPlayEnabled(false);
         showHideScreensaver(true);
-        // throttle seeking calls
+        // Capture the local playhead even if Play cancels the delayed history request.
+        saveState(true);
         Utils.postDelayed(mUpdateHistory, 10_000);
     }
 
@@ -499,6 +500,10 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void saveState() {
+        saveState(false);
+    }
+
+    private void saveState(boolean localOnly) {
         // Skip mini player, but don't save for the previews (mute enabled)
         if (mIncognito || isMutedEmbed()) {
             return;
@@ -518,10 +523,11 @@ public class VideoStateController extends BasePlayerController {
 
         if (durationMs > 0) {
             savePosition(video, positionMs, durationMs);
+            if (localOnly) getStateService().persistNow();
         }
 
         // A live stream may have a valid playhead without a seekable window.
-        if (!isBeginEmbed()) {
+        if (!localOnly && !isBeginEmbed()) {
             updateHistory(video, positionMs);
         }
     }

@@ -312,7 +312,8 @@ public class PlaybackSupportFragment extends Fragment {
     void setBgAlpha(int alpha) {
         mBgAlpha = alpha;
         if (mBackgroundView != null) {
-            mBackgroundView.getBackground().setAlpha(alpha);
+            // Keep the fade when the player swaps the controls and suggestions gradients.
+            mBackgroundView.setAlpha(alpha / 255f);
         }
     }
 
