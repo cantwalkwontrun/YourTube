@@ -62,6 +62,7 @@ public class RemoteStartupTest {
                 new Class<?>[]{Command.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "getType": return type;
+                        case "getKey": return Command.KEY_BACK;
                         case "getVideoId": return "A";
                         case "getVideoIds": return ids;
                         case "getPlaylistId": return "list";
@@ -72,6 +73,23 @@ public class RemoteStartupTest {
         Method dispatch = RemoteController.class.getDeclaredMethod("processCommand", Command.class);
         dispatch.setAccessible(true);
         dispatch.invoke(remote, command);
+    }
+
+    @Test public void phoneBackGoesToTheFocusedDialogWithoutStoppingTheVideo() throws Exception {
+        android.app.Activity host=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.app.Dialog dialog=new android.app.Dialog(host);
+        dialog.show();
+        com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.dialogFocus(dialog,true);
+        try {
+            command(Command.TYPE_DPAD);
+            assertFalse(dialog.isShowing());
+            assertNotNull(presenter.getVideo());
+            assertEquals("A",presenter.getVideo().videoId);
+        } finally {
+            com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.dialogFocus(dialog,false);
+            dialog.dismiss();
+            host.finish();
+        }
     }
 
     private PlaybackView view() {
@@ -114,6 +132,61 @@ public class RemoteStartupTest {
         current.nextMediaItem = SimpleMediaItem.from(Video.from("recommendation"));
         assertTrue((boolean) apply.invoke(suggestions, current, null));
         assertEquals("recommendation", suggestions.getNext().videoId);
+    }
+
+    private android.content.SharedPreferences savedQueue() throws Exception {
+        Field store = RemoteController.class.getDeclaredField("mResume");
+        store.setAccessible(true);
+        android.content.SharedPreferences prefs = (android.content.SharedPreferences) store.get(remote);
+        prefs.edit().putString("id","A").putString("order","A,B").putString("fallback","A,C")
+                .putLong("saved",1L).putLong("duration",5000).putLong("position",3000).apply();
+        return prefs;
+    }
+
+    @Test public void oldQueueRemainsResumableButWrongVideoAndInvalidPositionDoNot() throws Exception {
+        Field field = RemoteController.class.getDeclaredField("mRemoteControlData");
+        field.setAccessible(true);
+        com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData data =
+                (com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData) field.get(remote);
+        data.setConnectedBefore(true);
+        data.setLastVideo(Video.from("A"));
+        android.content.SharedPreferences prefs = savedQueue();
+        Method saved = RemoteController.class.getDeclaredMethod("savedCast");
+        saved.setAccessible(true);
+        assertNotNull(saved.invoke(remote));
+        prefs.edit().remove("saved").apply();
+        assertNotNull(saved.invoke(remote));
+        prefs.edit().putString("id","B").apply();
+        assertNull(saved.invoke(remote));
+        prefs.edit().putString("id","A").putLong("position",5000).apply();
+        assertNull(saved.invoke(remote));
+    }
+
+    @Test public void stopKeepsQueueUntilExplicitClear() throws Exception {
+        android.content.SharedPreferences prefs = savedQueue();
+        assertFalse(remote.clearInactiveCastQueue());
+        command(Command.TYPE_STOP);
+        assertEquals("A,B", prefs.getString("order",null));
+        assertTrue(remote.clearInactiveCastQueue());
+        assertTrue(prefs.getAll().isEmpty());
+    }
+
+    @Test public void bindPresenceDoesNotEraseQueueButLiveDisconnectDoes() throws Exception {
+        android.content.SharedPreferences prefs = savedQueue();
+        Field binding = RemoteController.class.getDeclaredField("mBinding");
+        binding.setAccessible(true);
+        binding.setBoolean(remote,true);
+        command(Command.TYPE_DISCONNECTED);
+        assertEquals("A,B", prefs.getString("order",null));
+        binding.setBoolean(remote,false);
+        command(Command.TYPE_DISCONNECTED);
+        assertTrue(prefs.getAll().isEmpty());
+    }
+
+    @Test public void explicitEmptyOrderErasesQueue() throws Exception {
+        android.content.SharedPreferences prefs = savedQueue();
+        command(Command.TYPE_UPDATE_PLAYLIST, new String[]{""}, -1);
+        assertTrue(prefs.getAll().isEmpty());
     }
 
     @Test

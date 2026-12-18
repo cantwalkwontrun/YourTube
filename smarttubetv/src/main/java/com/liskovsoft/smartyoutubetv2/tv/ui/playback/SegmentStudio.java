@@ -64,6 +64,7 @@ final class SegmentStudio extends Dialog {
     private ObjectAnimator pulse;
     private boolean closed,sending,editing,timing,fine,end,slow,held,waiting,verified,preview,loop,watch,all,cut,started;
     private int step,category,previewIndex;
+    private int pressedOkKey;
     private long us,deadline,last,begin,finish,mark,stop,downAt=-1;
     private final Deque<Long> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private TextView clock,details,steps,caption;
@@ -391,6 +392,7 @@ final class SegmentStudio extends Dialog {
             if (fine) boundary(end,false,time());
             else if (draft.error(length)==null) review();
             else if (end) boundary(false,true,draft.start);
+            else if (SponsorDraft.actions(draft.category).length>1) choose(category);
             else categories();
         });
         timing=true;step=fine?0:2;undo.clear();redo.clear();
@@ -403,7 +405,7 @@ final class SegmentStudio extends Dialog {
         details=text("",18,GREY);body.addView(details,MATCH_PARENT,px(34));
         ruler=new Ruler();body.addView(ruler,MATCH_PARENT,px(78));
         steps=text("",21,WHITE);body.addView(steps,MATCH_PARENT,px(48));
-        caption.setText("← →  Move     ↑ ↓  Step size     OK  "+(fine?"Set "+label:"Refine")+"     Play  "+(fine?"Step slowly":"Fine step")+"     Back  Options / exit");
+        caption.setText("← →  Move     ↑ ↓  Step size     OK  "+(fine?"Set "+label:"Refine")+"     Play  "+(fine?"Step slowly":"Fine step")+"     Back  Previous     Hold Back  Exit");
         if (sameFrame) updateTime();
         else move(ms*1000);
     }
@@ -432,7 +434,7 @@ final class SegmentStudio extends Dialog {
         StringBuilder options=new StringBuilder(fine?"Frames     ":"Seconds     ");
         int[] values=fine?FRAMES:SECONDS;
         for(int i=0;i<values.length;i++) options.append(i==step?"[ "+values[i]+" ]":values[i]).append("     ");
-        steps.setText(options+"       "+(fine?"OK   Set marker":"OK   Refine frame")+"       Menu   More");
+        steps.setText(options+"       "+(fine?"OK   Set marker":"OK   Refine frame")+"       Menu / ↓ past 1   More");
         ruler.invalidate();
     }
 
@@ -792,6 +794,33 @@ final class SegmentStudio extends Dialog {
         button("Current   "+SponsorDraft.compactTime(engine.getCurrentPosition()),()->close(true,true));
     }
 
+    private long backPressedAt=-1;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        YourTubeDialog.dialogFocus(this,focused);
+        if (!focused) backPressedAt=downAt=-1;
+    }
+
+    @Override protected void onStop() {
+        YourTubeDialog.dialogFocus(this,false);
+        super.onStop();
+    }
+
+    @Override public void onBackPressed() {
+        if (closed || back==null) return;
+        if (!valid()) {interrupted();return;}
+        if (held) {
+            held=false;
+            downAt=-1;
+            root.setVisibility(View.VISIBLE);
+            layoutVideo(true);
+            return;
+        }
+        slow=false;
+        back.run();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key=event.getKeyCode();
         boolean ok=key==KEYCODE_DPAD_CENTER || key==KEYCODE_ENTER || key==KEYCODE_NUMPAD_ENTER;
@@ -800,21 +829,39 @@ final class SegmentStudio extends Dialog {
         boolean up=event.getAction()==KeyEvent.ACTION_UP;
         if (closed) return true;
         if (!valid()) {interrupted();return true;}
-        if (ok || key==KEYCODE_BACK) {
+        if (key==KEYCODE_BACK || key==KEYCODE_ESCAPE || key==KEYCODE_BUTTON_B) {
+            if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)
+                backPressedAt=event.getEventTime();
+            if (up) {
+                long started=backPressedAt;
+                backPressedAt=-1;
+                if (!event.isCanceled() && started>=0) {
+                    if (event.getEventTime()-started>550) exit();
+                    else onBackPressed();
+                }
+            }
+            return true;
+        }
+        if (ok) {
             if (!up) {
-                if (event.getRepeatCount()==0) downAt=event.getDownTime();
-                if (ok && (timing || preview) && event.getEventTime()-downAt>450 && !held) {
+                if (event.getAction()!=KeyEvent.ACTION_DOWN) return true;
+                if (event.getRepeatCount()==0) {
+                    pressedOkKey=key;
+                    downAt=event.getEventTime();
+                }
+                if (downAt<0 || pressedOkKey!=key) return true;
+                if ((timing || preview) && event.getEventTime()-downAt>450 && !held) {
                     held=true;root.setVisibility(View.INVISIBLE);layoutVideo(false);
                 }
                 return true;
             }
-            if (held) {held=false;root.setVisibility(View.VISIBLE);layoutVideo(true);return true;}
-            if (event.isCanceled() || downAt!=event.getDownTime()) return true;
+            // Cast can send separate downTime values for press and release.
+            if (pressedOkKey!=key) return true;
+            long started=downAt;
             downAt=-1;
-            if (key==KEYCODE_BACK) {
-                if (event.getEventTime()-event.getDownTime()>550) exit();
-                else if (timing) options();else back.run();
-            } else if (timing) commitMarker();
+            if (held) {held=false;root.setVisibility(View.VISIBLE);layoutVideo(true);return true;}
+            if (event.isCanceled() || started<0 || event.getEventTime()<started) return true;
+            if (timing) commitMarker();
             else if (getCurrentFocus()!=null) getCurrentFocus().performClick();
             return true;
         }
@@ -834,9 +881,13 @@ final class SegmentStudio extends Dialog {
             slow=false;
             if (key==KEYCODE_DPAD_LEFT || key==KEYCODE_DPAD_RIGHT) shift(key==KEYCODE_DPAD_LEFT?-1:1);
             else if (key==KEYCODE_DPAD_UP || key==KEYCODE_DPAD_DOWN) {
+                if (key==KEYCODE_DPAD_DOWN && step==0 && event.getRepeatCount()==0) {
+                    options();
+                    return true;
+                }
                 step=Math.max(0,Math.min((fine?FRAMES:SECONDS).length-1,step+(key==KEYCODE_DPAD_UP?1:-1)));
                 updateTime();
-            } else if (key==KEYCODE_MENU) options();
+            } else if (key==KEYCODE_MENU || key==KEYCODE_INFO) options();
             else if (key==KEYCODE_MEDIA_REWIND) history(undo,redo);
             else if (key==KEYCODE_MEDIA_FAST_FORWARD) history(redo,undo);
             else return super.dispatchKeyEvent(event);

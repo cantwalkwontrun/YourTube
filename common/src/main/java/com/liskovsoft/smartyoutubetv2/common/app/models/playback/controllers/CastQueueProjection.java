@@ -38,6 +38,27 @@ final class CastQueueProjection {
         return position;
     }
 
+    // Watch Next can start partway through a playlist. In that case the row indices
+    // start at zero on each page, while currentIndex is absolute.
+    static int windowPosition(Video video, List<Video> first, int server, int size) {
+        if (server < 0 || server >= size || (video.playlistIndex >= 0 && video.playlistIndex != server))
+            return -1;
+        int match = -1;
+        for (int i = 0; i < first.size(); i++) {
+            if (!video.videoId.equals(first.get(i).videoId)) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match <= server ? match : -1;
+    }
+
+    static int pageSpan(List<Video> items, int start) {
+        int n = items.size() - start;
+        if (n <= 0) return 0;
+        int last = items.get(items.size() - 1).playlistIndex;
+        return items.get(start).playlistIndex == 0 && last >= n && last < 10000 ? last + 1 : n;
+    }
+
     // Watch Next may offer another page even after the last playlist entry.
     // Only trust the declared end when the selected occurrence agrees with it.
     static boolean atEnd(int position, int count, int metadataIndex, int senderIndex, int size) {

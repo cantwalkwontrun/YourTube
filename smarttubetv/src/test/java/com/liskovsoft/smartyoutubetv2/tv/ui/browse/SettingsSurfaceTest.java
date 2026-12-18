@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import android.app.Application;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -28,6 +29,26 @@ public class SettingsSurfaceTest {
         view.measure(View.MeasureSpec.makeMeasureSpec(1280,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY));
         view.layout(0,0,1280,720);
+    }
+
+    @Test public void phoneBackOnlyClosesTheFocusedDialogAndReturnsToParent() {
+        int[] returns={0};
+        YourTubeDialog parent=new YourTubeDialog.Builder(surface.host).setTitle("SponsorBlock")
+                .setNegativeButton("Close",null).show();
+        parent.onWindowFocusChanged(true);
+        YourTubeDialog child=new YourTubeDialog.Builder(surface.host).setTitle("Segments")
+                .setBackAction(()->returns[0]++).setNegativeButton("Back",null).show();
+        child.onWindowFocusChanged(true);
+        parent.onWindowFocusChanged(false);
+        assertTrue(YourTubeDialog.remoteBack());
+        org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
+        assertEquals(1,returns[0]);
+        assertFalse(child.isShowing());
+        assertTrue(parent.isShowing());
+        parent.onWindowFocusChanged(true);
+        assertTrue(YourTubeDialog.remoteBack());
+        assertFalse(parent.isShowing());
+        assertFalse(YourTubeDialog.remoteBack());
     }
 
     private YourTubeSurface surface;

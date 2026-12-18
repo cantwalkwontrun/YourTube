@@ -30,6 +30,16 @@ public class QueueTransitionsTest {
     private final Video middle = Video.from("BB"); // Same Java hash as Aa.
     private final Video last = Video.from("Aa");
 
+    @Test public void windowUsesConfirmedAbsolutePositionAndRejectsAmbiguousRepeats() {
+        start.playlistIndex = 37;
+        assertEquals(1, CastQueueProjection.windowPosition(start, Arrays.asList(first, start, middle), 37, 74));
+        assertEquals(-1, CastQueueProjection.windowPosition(start, Arrays.asList(first, start), 2, 74));
+        assertEquals(-1, CastQueueProjection.windowPosition(start, Arrays.asList(start, first, start), 37, 74));
+        first.playlistIndex=0;
+        middle.playlistIndex=2;
+        assertEquals(3, CastQueueProjection.pageSpan(Arrays.asList(start, first, middle), 1));
+    }
+
     @Test public void lastEntryDoesNotFetchHistoryAsUpcoming() {
         assertTrue(CastQueueProjection.atEnd(11, 12, 11, 11, 12));
         assertFalse(CastQueueProjection.atEnd(11, 12, 11, 11, 13));

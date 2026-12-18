@@ -87,7 +87,7 @@ public final class CastIcon extends View {
             return;
         }
         new YourTubeDialog.Builder(ctx).setTitle("Casting")
-                .setMessage("Disconnect device pauses playback first. Your phone stays paired for next time.")
+                .setMessage("Disconnecting pauses playback and clears the saved cast queue on this TV. Your phone stays paired.")
                 .setPositiveButton("Disconnect device",(dialog,which)->receiver.pauseAndDisconnect())
                 .setNegativeButton("Cancel",null).show();
     }

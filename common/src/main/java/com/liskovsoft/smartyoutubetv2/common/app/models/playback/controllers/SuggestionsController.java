@@ -278,6 +278,13 @@ public class SuggestionsController extends BasePlayerController {
         // briefly defer end-of-playback while a phone edit is in flight.
         if (video.isRemote && video == getVideo() && !applySenderQueue(video, null)
                 && !TextUtils.isEmpty(video.remotePlaylistId)) {
+            RemoteController remote = getController(RemoteController.class);
+            String[] saved = remote != null ? remote.fallbackIds(video) : null;
+            if (saved != null) {
+                Playlist.instance().replaceUpcoming(video, CastQueueProjection.project(video, saved, null,
+                        Playlist.instance().getAllAfterCurrent()));
+                refreshPlaybackQueue();
+            }
             mQueueDeadlineMs = android.os.SystemClock.elapsedRealtime() + 2_000;
         }
 
@@ -562,7 +569,7 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         MediaGroup row = firstRow(video, metadata);
-        boolean matched = reconcileQueue(video, row);
+        boolean matched = reconcileQueue(video, row, metadata);
         if (!matched) retryQueue(video, mGeneration, queueRevision(), video.remotePlaylistId);
         return matched;
     }
@@ -585,7 +592,7 @@ public class SuggestionsController extends BasePlayerController {
             mActions.add(mMediaItemService.getMetadataObserve(video.videoId, listId, -1, null)
                     .subscribe(metadata -> {
                         if (matchesRequest(video, generation, revision, listId)) {
-                            reconcileQueue(video, firstRow(video, metadata));
+                            reconcileQueue(video, firstRow(video, metadata), metadata);
                         }
                     }, e -> Log.d(TAG, "Queue retry failed")));
         };
@@ -639,8 +646,11 @@ public class SuggestionsController extends BasePlayerController {
         return true;
     }
 
-    private boolean reconcileQueue(Video video, MediaGroup row) {
-        return reconcilePage(video, row, new ArrayList<>(), 0);
+    private boolean reconcileQueue(Video video, MediaGroup row, MediaItemMetadata metadata) {
+        // A retry bypasses syncCurrentVideo. Use the response that actually produced this page.
+        com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo info = metadata.getPlaylistInfo();
+        return reconcilePage(video, row, new ArrayList<>(), 0, -1, -1,
+                info == null ? -1 : info.getCurrentIndex(), info == null ? -1 : info.getSize());
     }
 
     private void collectVideos(MediaGroup row, List<Video> items) {
@@ -654,15 +664,31 @@ public class SuggestionsController extends BasePlayerController {
         }
     }
 
-    private boolean reconcilePage(Video video, MediaGroup row, List<Video> items, int page) {
+    private boolean reconcilePage(Video video, MediaGroup row, List<Video> items, int page, int anchor, int remaining,
+                                  int metadataIndex, int size) {
         int previousCount = items.size();
         collectVideos(row, items);
-        int metadataIndex = video.playlistInfo != null ? video.playlistInfo.getCurrentIndex() : -1;
-        int size = video.playlistInfo != null ? video.playlistInfo.getSize() : -1;
         boolean replayed = CastQueueProjection.replayedPage(items, previousCount, size);
         if (replayed) items.subList(previousCount, items.size()).clear();
         boolean hasContinuation = row != null && !TextUtils.isEmpty(row.getNextPageKey());
         int position = CastQueueProjection.position(video, items, metadataIndex, page > 0 || hasContinuation);
+        int window = page == 0 && hasContinuation ?
+                CastQueueProjection.windowPosition(video, items, metadataIndex, size) : anchor;
+        int left = remaining;
+        if (window >= 0) {
+            position = window;
+            if (page == 0) left = size - metadataIndex - 1;
+            int start = page == 0 ? window + 1 : previousCount;
+            int span = CastQueueProjection.pageSpan(items, page == 0 ? 0 : previousCount);
+            if (page == 0) span -= window + 1;
+            if (span > left || replayed) {
+                // A continuation after the end can wrap to playlist history.
+                int keep = page == 0 && !replayed ? Math.min(left, items.size() - start) : 0;
+                items.subList(start + keep, items.size()).clear();
+                left = 0;
+            } else left -= span;
+        }
+        final int nextRemaining = left;
         if (position >= 0) {
             Video current = items.get(position);
             if (TextUtils.isEmpty(video.getTitle())) video.title = current.getTitle();
@@ -670,14 +696,15 @@ public class SuggestionsController extends BasePlayerController {
         }
         boolean senderOrder = applySenderQueue(video, items);
         boolean atEnd = CastQueueProjection.atEnd(position, items.size(), metadataIndex, video.playlistIndex, size);
-        boolean more = !atEnd && !replayed && hasContinuation && page < MAX_PLAYLIST_CONTINUATIONS;
+        boolean more = !atEnd && !replayed && hasContinuation && page < MAX_PLAYLIST_CONTINUATIONS &&
+                (window >= 0 ? left > 0 : size <= 0 || items.size() < size);
         // Never let an earlier repeat's successor escape via the recommendation fallback.
         if (!senderOrder && position < 0 && video.hasNextPlaylist()) video.nextMediaItem = null;
         Log.d(TAG, "Cast page=%s rows=%s matched=%s index=%s metadata=%s total=%s sender=%s more=%s replay=%s",
                 page, items.size(), position, video.playlistIndex, metadataIndex, size, senderOrder, more, replayed);
         // A continuation can contain the current item, or the item immediately after it.
         // Do not publish an empty tail just because the first page ended on the current video.
-        if (!senderOrder && more && (position < 0 || position == items.size() - 1)) {
+        if (!senderOrder && more && (window >= 0 || position < 0 || position == items.size() - 1)) {
             long generation = mGeneration;
             long revision = queueRevision();
             String listId = video.remotePlaylistId;
@@ -686,7 +713,7 @@ public class SuggestionsController extends BasePlayerController {
                 if (!matchesRequest(video, generation, revision, listId)) return;
                 int pages = TextUtils.equals(previousKey, nextPage.getNextPageKey()) ?
                         MAX_PLAYLIST_CONTINUATIONS : page + 1;
-                if (!reconcilePage(video, nextPage, items, pages)) retryQueue(video, generation, revision, listId);
+                if (!reconcilePage(video, nextPage, items, pages, window, nextRemaining, metadataIndex, size)) retryQueue(video, generation, revision, listId);
             }, e -> {
                 if (matchesRequest(video, generation, revision, listId)) retryQueue(video, generation, revision, listId);
             }));
@@ -706,7 +733,7 @@ public class SuggestionsController extends BasePlayerController {
                     index = metadataIndex;
                 }
                 video.playlistIndex = index;
-                if (tail.isEmpty() && video.playlistInfo.getSize() > index + 1) return false;
+                if (tail.isEmpty() && size > index + 1) return false;
             }
             for (Video entry : tail) {
                 CastQueueProjection.attach(video, entry);
@@ -714,6 +741,8 @@ public class SuggestionsController extends BasePlayerController {
             }
             mQueueDeadlineMs = 0;
             Playlist.instance().replaceUpcoming(video, tail);
+            RemoteController remote = getController(RemoteController.class);
+            if (remote != null) remote.rememberMetadata(video, tail);
             refreshPlaybackQueue();
         }
         return position >= 0;

@@ -40,6 +40,29 @@ public final class SenderQueue {
         return true;
     }
 
+    // IDs are validated in replace(), so a comma is an unambiguous separator.
+    public String snapshot(String current, int occurrence) {
+        if (occurrence < 0 || indexOf(current, occurrence) != occurrence || ids.length > 10000) return null;
+        StringBuilder out = new StringBuilder();
+        for (String id : ids) {
+            if (out.length() > 0) out.append(',');
+            out.append(id);
+            if (out.length() > 262144) return null;
+        }
+        return out.toString();
+    }
+
+    public boolean restore(String saved, String current, int occurrence) {
+        if (saved == null || saved.length() > 262144 || occurrence < 0) return false;
+        String[] order = saved.split(",", 10001);
+        if (order.length > 10000 || occurrence >= order.length || !order[occurrence].equals(current)) return false;
+        SenderQueue candidate = new SenderQueue();
+        candidate.replace(order, occurrence);
+        if (candidate.ids == null) return false;
+        replace(order, occurrence);
+        return true;
+    }
+
     public long revision() {
         return revision;
     }

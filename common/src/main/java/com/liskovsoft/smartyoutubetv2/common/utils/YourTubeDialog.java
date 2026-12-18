@@ -192,6 +192,32 @@ public final class YourTubeDialog extends Dialog {
             setOnShowListener(d->buttons.get(BUTTON_NEGATIVE).requestFocus());
         }
     }
+    // The cast receiver runs on the main thread. Deliver Back to the foreground
+    // dialog directly, even on devices that prohibit instrumentation events.
+    private static java.lang.ref.WeakReference<Dialog> focusedDialog=new java.lang.ref.WeakReference<>(null);
+
+    public static void dialogFocus(Dialog dialog,boolean focused) {
+        if (focused) focusedDialog=new java.lang.ref.WeakReference<>(dialog);
+        else if (focusedDialog.get()==dialog) focusedDialog.clear();
+    }
+
+    public static boolean remoteBack() {
+        Dialog target=focusedDialog.get();
+        if (target==null || !target.isShowing()) return false;
+        target.onBackPressed();
+        return true;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        dialogFocus(this,focused);
+    }
+
+    @Override protected void onStop() {
+        dialogFocus(this,false);
+        super.onStop();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         YourTubeMotion.enter(sheet,px(12));

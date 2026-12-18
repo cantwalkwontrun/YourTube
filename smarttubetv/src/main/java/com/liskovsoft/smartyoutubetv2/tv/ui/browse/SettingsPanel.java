@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.RemoteController;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.view.*;
@@ -426,6 +428,17 @@ final class SettingsPanel {
         row("Up next",tools.phone()?"Phone · Read only  ›":"Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
 
+        row("Saved cast queue","Clear  ›","This TV remembers your cast queue and position without a time limit. Disconnecting clears them. Edit an active queue on your phone.",
+                ()->new YourTubeDialog.Builder(ui.host).setTitle("Clear saved cast queue?")
+                        .setMessage("This removes the saved queue and playback position from this TV. Your phone stays paired.")
+                        .setNegativeButton("Cancel",null)
+                        .setPositiveButton("Clear",(dialog,which)->{
+                            RemoteController remote=PlaybackPresenter.instance(ui.host).getController(RemoteController.class);
+                            boolean cleared=remote!=null && remote.clearInactiveCastQueue();
+                            new YourTubeDialog.Builder(ui.host).setTitle("Saved cast queue")
+                                    .setMessage(cleared?"Saved queue cleared.":"Casting is active. Edit the queue on your phone or select Disconnect device on the TV.")
+                                    .setPositiveButton("OK",null).show();
+                        }).show());
         row("Casting diagnostics","Status  ›","Check the listener, last message and queue events. Refresh a stale queue or reconnect without removing the TV code link.",tools::diagnostics);
         heading("Viewing");
         inherited(drawable.settings_afr);

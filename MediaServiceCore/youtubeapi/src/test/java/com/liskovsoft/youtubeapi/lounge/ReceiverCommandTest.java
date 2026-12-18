@@ -57,6 +57,7 @@ public class ReceiverCommandTest {
     @Test public void validControlsCanOmitOptionalFields() {
         assertEquals(0, decode("\"setVolume\",{\"volume\":\"0\"}").getVolume());
         assertEquals(-5, decode("\"setVolume\",{\"delta\":\"-5\"}").getDelta());
+        assertEquals(Command.KEY_BACK, decode("\"dpadCommand\",{\"key\":\"BACK\"}").getKey());
         assertEquals(Command.KEY_ENTER, decode("\"dpadCommand\",{\"key\":\"ENTER\"}").getKey());
         assertTrue(decode("\"voiceCommand\",{\"status\":\"INITIATED\"}").isVoiceStarted());
         assertFalse(decode("\"voiceCommand\",{\"status\":\"CANCELED\"}").isVoiceStarted());

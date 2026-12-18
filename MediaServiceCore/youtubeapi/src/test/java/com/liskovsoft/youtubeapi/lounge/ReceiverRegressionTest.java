@@ -65,6 +65,22 @@ public class ReceiverRegressionTest {
         }
     }
 
+    @Test public void restartRetainsExactOrderAndDuplicateOccurrence() {
+        SenderQueue before = new SenderQueue();
+        before.replace(new String[]{"a", "b", "a", "c", "c"}, 2);
+        String saved = before.snapshot("a", 2);
+        SenderQueue after = new SenderQueue();
+        assertTrue(after.restore(saved, "a", 2));
+        assertArrayEquals(new String[]{"a", "c", "c"}, after.from("a"));
+        assertArrayEquals(new String[]{"b", "a", "c", "c"}, after.from("b"));
+        assertFalse(after.restore(saved, "a", 1));
+        assertFalse(after.restore("a,b,a,", "a", 2));
+        assertFalse(after.restore(null, "a", 2));
+        assertArrayEquals(new String[]{"a", "c", "c"}, after.from("a"));
+        after.replace(null, -1);
+        assertNull(after.snapshot("a", 2));
+    }
+
     @Test public void additionsSurviveAdvanceAndSnapshotCannotBeMutated() {
         SenderQueue q=new SenderQueue();
         String[] input={"a","b","c"};
