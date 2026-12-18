@@ -576,21 +576,23 @@ final class YourTubeSurface extends LinearLayout {
         main.setPadding(px(18),px(14),px(20),px(8));
         addView(main,new LayoutParams(0,MATCH_PARENT,1));
         LinearLayout top = line(false);
-        top.addView(label(prefs ? "Settings" : "Home",40,WHITE,true),new LayoutParams(0,MATCH_PARENT,1));
+        top.addView(label(prefs ? "Settings" : "Home",40,WHITE,true),new LayoutParams(WRAP_CONTENT,MATCH_PARENT,1));
         if (!prefs) {
             TextView search = button("Search", () -> SearchPresenter.instance(host).startSearch(null));
             search.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);
-            top.addView(search,WRAP_CONTENT,px(46));
+            // Share only spare space so Voice, Cast and the clock retain their widths.
+            search.setCompoundDrawablePadding(px(8));
+            LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(50),.5f);
+            searchSize.rightMargin = px(8);
+            top.addView(search,searchSize);
             if (options.voice && host.canSpeak()) {
                 TextView mic=button("Voice",host::voiceSearch);
                 mic.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_btn_speak_now,0,0,0);
-                LayoutParams lp=new LayoutParams(WRAP_CONTENT,px(46));
-                lp.leftMargin=px(8);
-                top.addView(mic,lp);
+                top.addView(mic,WRAP_CONTENT,px(50));
             }
             castLabel = new CastIcon(host);
             focusStyle(castLabel,Color.TRANSPARENT);
-            top.addView(castLabel,px(60),px(46));
+            top.addView(castLabel,px(78),px(58));
         }
         GeneralData general=GeneralData.instance(host);
         if (general.isGlobalClockEnabled()) {

@@ -63,9 +63,13 @@ public final class CastIcon extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        float scale=Math.min(getWidth()/24f,getHeight()/24f);
+        // Use whole 5:4 pixel blocks so every outside edge lands on a pixel.
+        // At the default 720p scale the button is 73 x 55 and the mark 60 x 48.
+        int blocks=Math.min(getWidth()/6,Math.round(getHeight()/4.5f));
+        if (blocks < 1) return;
+        float scale=blocks/4f;
         c.save();
-        c.translate(getWidth()/2f-10*scale,getHeight()/2f-8*scale);
+        c.translate((getWidth()-5*blocks)/2,(getHeight()-4*blocks)/2);
         c.scale(scale,scale);
         ink.setStyle(Paint.Style.STROKE);
         c.drawPath(frame,ink);
