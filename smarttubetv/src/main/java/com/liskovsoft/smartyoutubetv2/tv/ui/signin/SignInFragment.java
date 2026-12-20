@@ -22,6 +22,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.List;
 
 public class SignInFragment extends GuidedStepSupportFragment implements SignInView {
+    private static final int RETRY = 4;
     private static final int CONTINUE = 2;
     private static final int OPEN_BROWSER = 3;
     private SignInPresenter mSignInPresenter;
@@ -48,6 +49,18 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
         mSignInPresenter.onViewDestroyed();
     }
 
+    @Override public void showFailure(Throwable failure) {
+        boolean offline=com.liskovsoft.smartyoutubetv2.common.app.presenters.ConnectionFailure.isNetwork(failure);
+        if (!offline) {
+            SignInView.super.showFailure(failure);
+            return;
+        }
+        if (getContext()==null) return;
+        setTitle(getString(R.string.yt_offline_tummy),"",null);
+        getGuidanceStylist().getIconView().setImageResource(R.drawable.yt_offline_hippo);
+        getGuidanceStylist().getDescriptionView().setText(R.string.yt_offline_help);
+    }
+
     @Override
     public void showCode(String userCode, String signInUrl) {
         setTitle(userCode, signInUrl, null);
@@ -66,6 +79,18 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
         getGuidanceStylist().getTitleView().setText(userCode);
 
         mFullSignInUrl = fullSignInUrl != null ? fullSignInUrl : signInUrl;
+
+        if (TextUtils.isEmpty(mFullSignInUrl)) {
+            mFullSignInUrl=null;
+            getGuidanceStylist().getIconView().setImageDrawable(null);
+            getGuidanceStylist().getDescriptionView().setText("");
+            setActions(java.util.Collections.singletonList(
+                    new GuidedAction.Builder().id(RETRY).title("Try again").build()));
+            return;
+        }
+        java.util.List<GuidedAction> actions=new java.util.ArrayList<>();
+        onCreateActions(actions,null);
+        setActions(actions);
 
         // Never send the activation code to an image service or disk cache.
         try {
@@ -122,7 +147,13 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
 
     @Override
     public void onGuidedActionClicked(GuidedAction action) {
-        if (action.getId() == CONTINUE) {
+        if (action.getId() == RETRY) {
+            setActions(java.util.Collections.emptyList());
+            getGuidanceStylist().getIconView().setImageDrawable(null);
+            getGuidanceStylist().getDescriptionView().setText("");
+            getGuidanceStylist().getTitleView().setText(getString(R.string.signin_view_title));
+            mSignInPresenter.onViewInitialized();
+        } else if (action.getId() == CONTINUE) {
             mSignInPresenter.onActionClicked();
         } else if (action.getId() == OPEN_BROWSER) {
             if (mFullSignInUrl != null) {

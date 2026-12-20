@@ -263,6 +263,7 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         clearSuggestionsIfNeeded(video);
+        if (video.playDownload) {disposeActions();return;}
         loadMetadata(video, metadata -> updateSuggestions(metadata, video));
     }
 

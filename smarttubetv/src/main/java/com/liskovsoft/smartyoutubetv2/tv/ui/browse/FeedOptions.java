@@ -126,7 +126,7 @@ public final class FeedOptions {
                 .put("timeoutSeconds",Math.max(0,Math.min(15,player.getUiHideTimeoutSec()))).put("margin",margin)
                 .put("reduceMotion",reduceMotion).put("highContrast",highContrast)
                 .put("showDate",showDate).put("voice",voice).put("knob",knob).put("markers",markers).put("preview",preview)
-                .put("menu",menu).put("menuVersion",2);
+                .put("menu",menu).put("menuVersion",3);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
     String ageLabel(int hours) {

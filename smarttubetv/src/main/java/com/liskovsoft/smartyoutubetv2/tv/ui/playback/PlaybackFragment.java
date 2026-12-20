@@ -119,6 +119,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
     private SimpleExoPlayer mPlayer;
     SimpleExoPlayer editorPlayer() { return mPlayer; }
+    public SimpleExoPlayer phoneEngine() { return mPlayer; }
 
     private PlaybackPresenter mPlaybackPresenter;
     private AudioFocusScreensaverListener mFocusScreensaver;
@@ -136,6 +137,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private boolean mIsUIAnimationsEnabled = false;
     private boolean mIsEngineBlocked;
     private MediaSessionCompat mMediaSession;
+    private Runnable closePhoneMedia;
     private MediaSessionConnector mMediaSessionConnector;
     private DoubleTapPlayerAdapter mDoubleTapPlayerAdapter;
     private YouTubeOverlay mYouTubeOverlay;
@@ -254,7 +256,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         super.onStop();
 
         if (Util.SDK_INT > 23) {
-            maybeReleasePlayer();
+            releaseUnlessLocked();
         }
     }
 
@@ -282,7 +284,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlaybackPresenter.onViewPaused();
 
         if (Util.SDK_INT <= 23) {
-            maybeReleasePlayer();
+            releaseUnlessLocked();
         }
 
         showHideWidgets(false); // PIP mode fix
@@ -408,6 +410,17 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     /**
      * Internal method. Intended for enclosed Activity.
      */
+    private void releaseUnlessLocked() {
+        // onPause may precede the display turning off. Check at the actual release boundary.
+        // Keep this out of explicit stop, task destruction and ordinary navigation.
+        if (mPlayer != null && mPlayer.getPlayWhenReady() &&
+                com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.keepOnLock(getActivity())) {
+            blockEngine(true);
+            return;
+        }
+        maybeReleasePlayer();
+    }
+
     public void maybeReleasePlayer() {
         if (isEngineBlocked()) {
             Log.d(TAG, "releasePlayer: Playback activity is blocked. Exiting...");
@@ -455,6 +468,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mRowsSupportFragment.getBridgeAdapter().clear();
             mRowsSupportFragment.getBridgeAdapter().getPresenterMapper().clear();
             mRowsSupportFragment = null;
+        }
+        if (closePhoneMedia != null) {
+            closePhoneMedia.run();
+            closePhoneMedia=null;
         }
         if (mMediaSessionConnector != null) {
             mMediaSessionConnector.setPlayer(null);
@@ -693,6 +710,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             return metadataBuilder.build();
         });
 
+        if (!disableNotifications) {
+            closePhoneMedia=com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.media(getContext(),mMediaSession);
+        }
         mMediaSessionConnector.setQueueNavigator(new BackboneQueueNavigator() {
             @Override
             public long getSupportedQueueNavigatorActions(Player player) {
@@ -1003,6 +1023,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void setChatReceiver(ChatReceiver chatReceiver) {
+        if(getActivity()!=null && "app.yourtube.mobile".equals(getActivity().getPackageName())){
+            com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.chat(getActivity(),chatReceiver);
+            return;
+        }
         if (getView() != null) {
             LiveChatView liveChat = getView().findViewById(R.id.live_chat);
             liveChat.setChatReceiver(chatReceiver);

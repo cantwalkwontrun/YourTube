@@ -358,7 +358,7 @@ public class DialServer {
                 "  <specVersion><major>1</major><minor>0</minor></specVersion>\n" +
                 "  <device>\n" +
                 "    <deviceType>urn:dial-multiscreen-org:device:dial:1</deviceType>\n" +
-                "    <friendlyName>" + escapeXml(mFriendlyName) + "</friendlyName>\n" +
+                "    <friendlyName>" + escapeXml(com.liskovsoft.youtubeapi.lounge.CastName.get(mContext,mFriendlyName)) + "</friendlyName>\n" +
                 "    <manufacturer>SmartTube</manufacturer>\n" +
                 "    <modelName>" + escapeXml(Build.MODEL) + "</modelName>\n" +
                 "    <UDN>uuid:" + mUdn + "</UDN>\n" +

@@ -69,19 +69,23 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         return new GeneralSettingsPresenter(context);
     }
 
-    public void show() {
+    public void show() { show(false); }
+
+    public void showMobile() { show(true); }
+
+    private void show(boolean mobile) {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
-        appendBootToSection(settingsPresenter);
-        appendEnabledSections(settingsPresenter);
-        appendContextMenuItemsCategory(settingsPresenter);
-        appendAppExitCategory(settingsPresenter);
+        if (!mobile) appendBootToSection(settingsPresenter);
+        if (!mobile) appendEnabledSections(settingsPresenter);
+        if (!mobile) appendContextMenuItemsCategory(settingsPresenter);
+        if (!mobile) appendAppExitCategory(settingsPresenter);
         appendBackgroundPlaybackCategory(settingsPresenter);
-        appendScreenDimmingCategory(settingsPresenter);
-        appendKeyRemappingCategory(settingsPresenter);
+        if (!mobile) appendScreenDimmingCategory(settingsPresenter);
+        if (!mobile) appendKeyRemappingCategory(settingsPresenter);
         appendNetworkCategory(settingsPresenter);
         appendHistoryCategory(settingsPresenter);
-        appendMiscCategory(settingsPresenter);
+        if (!mobile) appendMiscCategory(settingsPresenter);
 
         settingsPresenter.showDialog(getContext().getString(R.string.settings_general), mOnFinish);
     }

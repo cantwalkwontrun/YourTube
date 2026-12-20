@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.utils;
 
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.PRESS_FILL;
 import android.app.Dialog;
 import android.os.Build;
 import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
@@ -25,6 +26,12 @@ import static android.view.ViewGroup.LayoutParams.*;
 /** One D-pad surface for actions, choices, confirmations and editable fields. */
 public final class YourTubeDialog extends Dialog {
     private static final int WHITE=0xfffafafa, MUTED=0xffbdc2cf, RED=0xffff394e;
+    public interface ActionIcon {
+        void attach(TextView row,CharSequence label,int size,int gap);
+    }
+    private static ActionIcon actionIcon;
+    public static void setActionIcon(ActionIcon icon){actionIcon=icon;}
+
     private final float scale, font;
     private final boolean highContrast;
     private final LinkedHashMap<Integer,Button> buttons=new LinkedHashMap<>();
@@ -71,11 +78,12 @@ public final class YourTubeDialog extends Dialog {
         b.setMaxLines(2);
         b.setEllipsize(TextUtils.TruncateAt.END);
         if (Build.VERSION.SDK_INT>=21) b.setBackgroundTintList(null);
-        b.setOnFocusChangeListener((v,on)->{
-            b.setTextColor(WHITE);
-            b.setBackground(shape(on?FOCUS_FILL:highContrast?0xff090a0d:0xff292c34,10,!on && highContrast?0xff717988:0));
-        });
-        b.getOnFocusChangeListener().onFocusChange(b,false);
+        b.setTextColor(WHITE);
+        StateListDrawable fill=new StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_pressed},shape(PRESS_FILL,10,0));
+        fill.addState(new int[]{android.R.attr.state_focused},shape(FOCUS_FILL,10,0));
+        fill.addState(new int[0],shape(highContrast?0xff090a0d:0xff292c34,10,highContrast?0xff717988:0));
+        b.setBackground(fill);
         b.setOnClickListener(v->{
             dismiss();
             if(listener!=null) listener.onClick(this,id);
@@ -104,8 +112,11 @@ public final class YourTubeDialog extends Dialog {
                 : android.R.style.Theme_Holo_Dialog_NoActionBar);
         ctx=config.context;
         YourTubeAppearance appearance=YourTubeAppearance.get(ctx);
-        scale=YourTubeAppearance.factor(ctx,appearance.layout);
-        font=YourTubeAppearance.font(appearance.text);
+        boolean mobile="app.yourtube.mobile".equals(ctx.getPackageName());
+        scale=mobile ? ctx.getResources().getDisplayMetrics().density*.88f : YourTubeAppearance.factor(ctx,appearance.layout);
+        font=mobile ? ctx.getResources().getConfiguration().fontScale *
+            ("1".equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(ctx).getProfileData("mobile.v1.large"))?1.15f:1f)
+            : YourTubeAppearance.font(appearance.text);
         highContrast=appearance.highContrast;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window w=getWindow();
@@ -124,6 +135,9 @@ public final class YourTubeDialog extends Dialog {
         logo.setCompoundDrawablePadding(px(9));
         sheet.addView(logo);
         TextView heading=text(config.title==null?"Confirm action":config.title,26,WHITE,true);
+        if(actionIcon!=null && ("Save to playlist".contentEquals(heading.getText())
+                || "New private playlist".contentEquals(heading.getText())))
+            actionIcon.attach(heading,heading.getText(),px(27),px(12));
         heading.setPadding(0,px(9),0,px(17));
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
@@ -153,6 +167,7 @@ public final class YourTubeDialog extends Dialog {
         if(config.items!=null) for(int i=0;i<config.items.length;i++) {
             boolean selected=i==config.selected;
             Button choice=action(selected?"✓   "+config.items[i]:config.items[i],i,config.choice,true);
+            if(actionIcon!=null)actionIcon.attach(choice,config.items[i],px(23),px(12));
             choice.setSelected(selected);
             if (selected) choice.setContentDescription(config.items[i]);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
@@ -165,6 +180,8 @@ public final class YourTubeDialog extends Dialog {
             if(!config.labels.containsKey(key)) continue;
             Button button=action(config.labels.get(key),key,config.actions.get(key),false);
             button.setId(key==BUTTON_POSITIVE?android.R.id.button1:key==BUTTON_NEGATIVE?android.R.id.button2:android.R.id.button3);
+            if(actionIcon!=null && key!=BUTTON_NEGATIVE && !TextUtils.isEmpty(config.labels.get(key)) && config.labels.get(key).length()<=22)
+                actionIcon.attach(button,config.labels.get(key),px(19),px(7));
             buttons.put(key,button);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);
             button.setMaxWidth(px(584)/Math.max(1,config.labels.size()));
@@ -183,7 +200,9 @@ public final class YourTubeDialog extends Dialog {
         setContentView(bounds);
         // Installing the decor applies the theme's default window animation.
         if(appearance.reduceMotion) w.setWindowAnimations(0);
-        w.setLayout(px(664),WRAP_CONTENT);
+        boolean phone="app.yourtube.mobile".equals(getContext().getPackageName());
+        if(phone) w.setGravity(android.view.Gravity.BOTTOM);
+        w.setLayout(phone?android.view.ViewGroup.LayoutParams.MATCH_PARENT:px(664),WRAP_CONTENT);
         if(config.items!=null && config.items.length>0) {
             int requested=config.focused>=0?config.focused:config.selected;
             int selected=requested>=0 && requested<config.items.length?requested:0;

@@ -1,0 +1,245 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.content.Context;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.view.*;
+import android.widget.*;
+import com.google.android.exoplayer2.Format;
+import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment;
+
+/** Floating output of the existing player. Never create a second decoder or playlist. */
+final class PhoneMini extends FrameLayout {
+    private final FrameLayout panel,overlay;
+    private boolean revealed,lastPlaying;
+    private final TextureView picture;
+    private final LinearLayout controls;
+    private final ImageView close,toggle;
+    private final View progress;
+    private final Runnable expand;
+    private SimpleExoPlayer engine;
+    private PlaybackFragment active;
+    private boolean left,top,pip,drag;
+    private float downX,downY,originX,originY;
+    private int insetTop,insetBottom;
+    private final Runnable fade=()->{
+        if(active!=null && active.getPlayWhenReady() && !drag && !pip)reveal(false);
+    };
+
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    PhoneMini(Context context,Runnable expand){
+        super(context);
+        this.expand=expand;
+        setVisibility(GONE);
+        panel=new FrameLayout(context){
+            @Override public boolean onInterceptTouchEvent(MotionEvent event){
+                if(pip)return false;
+                if(event.getActionMasked()==MotionEvent.ACTION_DOWN)begin(event);
+                if(event.getActionMasked()==MotionEvent.ACTION_MOVE && moved(event)){
+                    drag=true;
+                    return true;
+                }
+                return false;
+            }
+        };
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(0xff101014);bg.setCornerRadius(dp(12));
+        panel.setBackground(bg);panel.setClipToOutline(true);panel.setElevation(dp(9));
+        addView(panel,new LayoutParams(-2,-2));
+        picture=new TextureView(context);
+        panel.addView(picture,new LayoutParams(-1,-1,Gravity.TOP));
+        overlay=new FrameLayout(context);
+        GradientDrawable scrim=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x99000000,0x10000000,0x30000000,0xda000000});
+        overlay.setBackground(scrim);
+        panel.addView(overlay,new LayoutParams(-1,-1));
+        controls=new LinearLayout(context);
+        controls.setGravity(Gravity.CENTER);
+        overlay.addView(controls,new LayoutParams(-1,dp(48),Gravity.BOTTOM));
+        skip(false);
+        toggle=button(R.drawable.yt_play,"Play",()->{
+            if(active!=null){active.setPlayWhenReady(!active.getPlayWhenReady());updateControls();reveal(true);}
+        });
+        controls.addView(toggle,dp(48),dp(46));
+        skip(true);
+        progress=new View(context);progress.setBackgroundColor(0xffff453b);progress.setPivotX(0);
+        LayoutParams bar=new LayoutParams(-1,dp(2),Gravity.BOTTOM);
+        panel.addView(progress,bar);
+        close=button(R.drawable.phone_mini_close,"Close player",this::stop);
+        overlay.addView(close,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT));
+        ImageView full=button(R.drawable.phone_mini_expand,"Expand player",expand);
+        overlay.addView(full,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.LEFT));
+        panel.setOnClickListener(v->reveal(!revealed || active!=null && !active.getPlayWhenReady()));
+        panel.setOnTouchListener(this::touch);
+    }
+    private void reveal(boolean show){
+        removeCallbacks(fade);
+        if(pip)return;
+        revealed=show;
+        overlay.animate().cancel();
+        if(show)overlay.setVisibility(VISIBLE);
+        if(YourTubeMotion.enabled(overlay)){
+            overlay.animate().alpha(show?1:0).setDuration(show?130:220).withEndAction(()->{
+                if(!revealed)overlay.setVisibility(INVISIBLE);
+            }).start();
+        }else{
+            overlay.setAlpha(show?1:0);
+            overlay.setVisibility(show?VISIBLE:INVISIBLE);
+        }
+        android.view.accessibility.AccessibilityManager accessibility=(android.view.accessibility.AccessibilityManager)
+                getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if(show && active!=null && active.getPlayWhenReady() && !accessibility.isTouchExplorationEnabled())
+            postDelayed(fade,3000);
+    }
+    private void begin(MotionEvent event){
+        panel.animate().cancel();
+        downX=event.getRawX();downY=event.getRawY();originX=panel.getX();originY=panel.getY();drag=false;
+    }
+    private boolean moved(MotionEvent event){
+        return Math.hypot(event.getRawX()-downX,event.getRawY()-downY)>ViewConfiguration.get(getContext()).getScaledTouchSlop();
+    }
+    private ImageView button(int id,String label,Runnable click){
+        ImageView b=new ImageView(getContext());
+        b.setImageResource(id);b.setColorFilter(Color.WHITE);b.setContentDescription(label);
+        b.setPadding(dp(9),dp(9),dp(9),dp(9));
+        PhoneMotion.responsive(b);
+        b.setOnClickListener(v->click.run());
+        return b;
+    }
+    private void skip(boolean forward){
+        TextView b=new TextView(getContext());
+        b.setText("10");b.setTextSize(11);b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(Color.WHITE);
+        b.setGravity(Gravity.CENTER);b.setPadding(0,dp(4),0,0);
+        b.setBackgroundResource(forward?R.drawable.phone_mini_forward:R.drawable.phone_mini_rewind);
+        b.setContentDescription(forward?"Forward 10 seconds":"Back 10 seconds");
+        PhoneMotion.responsive(b);
+        b.setOnClickListener(v->{
+            if(active==null || active.getDurationMs()<=0)return;
+            active.setPositionMs(Math.max(0,Math.min(active.getDurationMs(),
+                active.getPositionMs()+(forward?10000:-10000))));
+            updateControls();reveal(true);
+        });
+        controls.addView(b,dp(46),dp(46));
+    }
+    private boolean touch(View view,MotionEvent e){
+        if(pip)return false;
+        float x=e.getRawX(),y=e.getRawY();
+        switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                begin(e);break;
+            case MotionEvent.ACTION_MOVE:
+                if(moved(e))drag=true;
+                if(drag){
+                    view.setX(Math.max(0,Math.min(getWidth()-view.getWidth(),originX+x-downX)));
+                    view.setY(Math.max(insetTop,Math.min(getHeight()-insetBottom-view.getHeight(),originY+y-downY)));
+                }break;
+            case MotionEvent.ACTION_UP:
+                if(!drag){view.performClick();return true;}
+                left=view.getX()+view.getWidth()/2f<getWidth()/2f;
+                top=view.getY()+view.getHeight()/2f<getHeight()/2f;
+                drag=false;snap(true);if(revealed)reveal(true);break;
+            case MotionEvent.ACTION_CANCEL:drag=false;snap(true);break;
+        }
+        return true;
+    }
+    private void snap(boolean animate){
+        float x=pip?0:left?dp(8):getWidth()-panel.getWidth()-dp(8);
+        float y=pip?0:top?insetTop+dp(8):getHeight()-insetBottom-panel.getHeight()-dp(8);
+        panel.animate().cancel();
+        if(animate && YourTubeMotion.enabled(this))panel.animate().x(x).y(y).setDuration(180).start();
+        else {panel.setX(x);panel.setY(y);}
+    }
+    Rect destination(int width,int height,int start,int end){
+        int card=Math.min(dp(270),Math.max(dp(166),Math.round(width*.535f)));
+        int video=Math.min(card*9/16,Math.max(dp(82),height-start-end-dp(16)));
+        int x=left?dp(8):width-card-dp(8);
+        int y=top?start+dp(8):height-end-video-dp(8);
+        return new Rect(x,y,x+card,y+video);
+    }
+    @Override protected void onMeasure(int w,int h){
+        int width=MeasureSpec.getSize(w),height=MeasureSpec.getSize(h);
+        Rect target=destination(width,height,insetTop,insetBottom);
+        int card=pip?width:target.width();
+        int video=pip?height:target.height();
+        panel.getLayoutParams().width=card;
+        panel.getLayoutParams().height=video;
+        picture.getLayoutParams().height=video;
+        super.onMeasure(w,h);
+    }
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+        super.onLayout(changed,l,t,r,b);
+        if(!drag)snap(false);
+        fit();
+    }
+    private void fit(){
+        Format f=engine==null?null:engine.getVideoFormat();
+        int w=picture.getWidth(),h=picture.getHeight();
+        if(f==null || w<=0 || h<=0 || f.width<=0 || f.height<=0)return;
+        float ratio=f.width*(f.pixelWidthHeightRatio>0?f.pixelWidthHeightRatio:1)/f.height;
+        if(f.rotationDegrees==90 || f.rotationDegrees==270)ratio=1/ratio;
+        Matrix matrix=new Matrix();
+        matrix.setScale(Math.min(1,ratio*h/w),Math.min(1,w/(ratio*h)),w/2f,h/2f);
+        picture.setTransform(matrix);
+    }
+    void sync(PlaybackFragment player,Video video,int start,int end){
+        if(player==null || video==null || !player.isEngineBlocked() || !player.isEngineInitialized()){
+            hide();return;
+        }
+        SimpleExoPlayer next=player.phoneEngine();
+        if(next==null){hide();return;}
+        if(insetTop!=start || insetBottom!=end){insetTop=start;insetBottom=end;requestLayout();}
+        if(engine!=next || picture.getSurfaceTextureListener()==null){
+            releaseOutput();
+            active=player;engine=next;
+            setVisibility(VISIBLE);
+            engine.setVideoTextureView(picture);
+            reveal(true);
+            if(!pip)YourTubeMotion.enter(overlay,0);
+            fit();
+        }
+        panel.setContentDescription("Player controls for "+video.getTitle());
+        updateControls();
+    }
+    private void updateControls(){
+        if(active==null)return;
+        boolean playing=active.getPlayWhenReady();
+        if(lastPlaying!=playing){lastPlaying=playing;reveal(true);}
+        String name=playing?"Pause":"Play";
+        if(!name.contentEquals(toggle.getContentDescription())){
+            toggle.setImageResource(playing?R.drawable.yt_pause:R.drawable.yt_play);
+            toggle.setContentDescription(name);
+        }
+        long duration=active.getDurationMs();
+        float fraction=duration>0?Math.max(0f,Math.min(1f,(float)active.getPositionMs()/duration)):0;
+        if(playing && fraction>progress.getScaleX() && fraction-progress.getScaleX()<.04f && YourTubeMotion.enabled(this))
+            progress.animate().scaleX(fraction).setDuration(460).start();
+        else {progress.animate().cancel();progress.setScaleX(fraction);}
+    }
+    View pictureView(){return picture;}
+    void pip(boolean enabled){
+        pip=enabled;
+        removeCallbacks(fade);
+        overlay.setVisibility(enabled?GONE:VISIBLE);
+        if(!enabled)reveal(true);
+        progress.setVisibility(enabled?GONE:VISIBLE);
+
+        panel.setClipToOutline(!enabled);
+        requestLayout();
+    }
+    void stop(){
+        PlaybackFragment old=active;
+        hide();
+        if(old!=null && old.isEngineInitialized()){old.setPlayWhenReady(false);old.finishReally();}
+    }
+    private void releaseOutput(){
+        if(engine!=null && active!=null && active.phoneEngine()==engine)engine.clearVideoTextureView(picture);
+        removeCallbacks(fade);
+        engine=null;active=null;
+    }
+    void hide(){releaseOutput();setVisibility(GONE);}
+    @Override protected void onDetachedFromWindow(){releaseOutput();super.onDetachedFromWindow();}
+}

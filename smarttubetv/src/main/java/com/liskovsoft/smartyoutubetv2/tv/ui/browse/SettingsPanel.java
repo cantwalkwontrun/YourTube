@@ -6,6 +6,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.view.*;
+import com.liskovsoft.youtubeapi.lounge.CastName;
+import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.R.drawable;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -173,6 +175,7 @@ final class SettingsPanel {
         String group=section;
         String key=section+"/"+name;
         TextView text = ui.label(name,19,WHITE,true);
+        SettingsIcons.attach(text,name,ui.px(24),ui.px(13));
         TextView status = ui.label(value,18,MUTED,true);
         // Keep short toggle values alongside their label. Longer values get their own
         // line when enlarged, and rows can grow instead of clipping translated text.
@@ -344,6 +347,26 @@ final class SettingsPanel {
         row("DeArrow preview","Compare  ›","Compare an available replacement with the original. Hold OK on a Home video to reveal its original.",()->ui.tools.compare(null));
     }
 
+    private void editCastName(){
+        String previous=CastName.get(ui.host,CastName.DEFAULT);
+        SimpleEditDialog.show(ui.host,"Cast name","For example, Living room TV",previous,value->{
+            if(!active())return true;
+            if(!CastName.save(ui.host,value)){
+                Toast.makeText(ui.host,"Use a name with 1 to 40 characters.",Toast.LENGTH_LONG).show();
+                return false;
+            }
+            String current=CastName.get(ui.host,CastName.DEFAULT);
+            if(!previous.equals(current)){
+                RemoteController remote=PlaybackPresenter.instance(ui.host).getController(RemoteController.class);
+                boolean busy=remote!=null && remote.isCastConnected();
+                if(remote!=null && !busy)remote.reconnectReceiver();
+                refresh();
+                Toast.makeText(ui.host,busy?"Name saved for the next connection.":"Name saved. If YouTube still shows the old name, link again with a TV code.",Toast.LENGTH_LONG).show();
+            }
+            return true;
+        });
+    }
+
     void refresh() {
         ui.applySidebar();
         if (layout!=options.layout || textSize!=options.text || margin!=options.margin ||
@@ -424,6 +447,10 @@ final class SettingsPanel {
         for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_dearrow)
             row("DeArrow advanced","›","Original language and fallback thumbnail choices.",()->pages.open(item),nested(item));
         heading("Queue and casting");
+        row("Cast name",CastName.get(ui.host,CastName.DEFAULT),
+            "Name this TV for casting from YouTube. Use a room name, up to 40 characters. Enter YourTube to reset.",
+            this::editCastName,"device name rename TV receiver screen name installation name");
+        row("Nearby link",NearbyLink.enabled(ui.host)?"On":"Off","Link a paired phone for Home filter sync and playback controls over Bluetooth.",()->NearbyLink.choose(ui.host));
         inherited(drawable.settings_cast);
         row("Up next",tools.phone()?"Phone · Read only  ›":"Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");

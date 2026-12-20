@@ -53,7 +53,8 @@ final class LivingRoom {
     String name(String id) {
         switch(id) {
             case "Next":return "Play next";
-            case "Last":return "Add to end";
+            case "Last":return "Add to queue";
+            case "Save":return "Save to playlist";
             case "Later":return "Watch Later  ›";
             case "Channel":return "Filter channel uploads";
             case "Sponsor":return "SponsorBlock for this channel  ›";
@@ -111,6 +112,7 @@ final class LivingRoom {
                         toast("Next".equals(ids[i])?"Moved to the front of Up next":"Moved to the end of Up next");
                     } else toast("Already playing");
                     break;
+                case "Save":PlaylistSave.open(host,video,false);break;
                 case "Later":choose("Watch Later",new String[]{"Save video","Remove saved video"},x->later(video,x==0,true));break;
                 case "Channel":ui.editHomeChannel(video);break;
                 case "Queue":queue();break;
@@ -165,9 +167,10 @@ final class LivingRoom {
                 return;
             }
             Video selected=snapshot.get(i);
-            choose(title(selected),new String[]{"Move up","Move down","Remove"},x->{
+            choose(title(selected),new String[]{"Move up","Move down","Remove","Move to top","Move to bottom"},x->{
                 if (revision!=list.revision()) {toast("Queue changed");queue();return;}
-                if (phone() || !list.editUpcoming(selected,new int[]{-1,1,0}[x])) toast("Cannot move this item");
+                int delta=new int[]{-1,1,0,-i,snapshot.size()-1-i}[x];
+                if (phone() || (delta==0 && x!=2) || !list.editUpcoming(selected,delta)) toast("Cannot move this item");
                 else {
                     sync();
                     if (x==2) {

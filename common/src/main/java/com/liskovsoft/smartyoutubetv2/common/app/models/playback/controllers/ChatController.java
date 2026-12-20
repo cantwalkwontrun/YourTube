@@ -28,6 +28,29 @@ public class ChatController extends BasePlayerController {
     private LiveChatService mChatService;
     private Disposable mChatAction;
     private String mLiveChatKey;
+    private boolean mClosedForVideo;
+
+    @Override
+    public void onNewVideo(com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video) {
+        if (getContext()!=null && "app.yourtube.mobile".equals(getContext().getPackageName())) {
+            mClosedForVideo = false;
+            mLiveChatKey = null;
+            disposeActions();
+        }
+    }
+
+    /** The phone panel does not change the saved auto-open setting. */
+    public boolean openTemporaryChat() {
+        if (mLiveChatKey == null || getPlayer() == null) return false;
+        mClosedForVideo = false;
+        openLiveChat();
+        return true;
+    }
+
+    public void closeTemporaryChat() {
+        mClosedForVideo = true;
+        disposeActions();
+    }
 
     @Override
     public void onInit() {
@@ -46,7 +69,7 @@ public class ChatController extends BasePlayerController {
             getPlayer().setButtonState(R.id.action_chat, getPlayerData().isLiveChatEnabled() ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
         }
 
-        if (getPlayerData().isLiveChatEnabled()) {
+        if (!mClosedForVideo && getPlayerData().isLiveChatEnabled()) {
             openLiveChat();
         }
     }
@@ -64,7 +87,6 @@ public class ChatController extends BasePlayerController {
         mChatAction = mChatService.openLiveChatObserve(mLiveChatKey)
                 .subscribe(
                         chatItem -> {
-                            Log.d(TAG, chatItem.getMessage());
                             if (checkItem(chatItem)) {
                                 chatReceiver.addChatItem(chatItem);
                             }
@@ -135,9 +157,11 @@ public class ChatController extends BasePlayerController {
     }
 
     private void disposeActions() {
-        if (RxHelper.isAnyActionRunning(mChatAction)) {
-            RxHelper.disposeActions(mChatAction);
-            getPlayer().setChatReceiver(null);
+        if (mChatAction != null) {
+            Disposable previous=mChatAction;
+            mChatAction=null;
+            previous.dispose();
+            if(getPlayer()!=null)getPlayer().setChatReceiver(null);
         }
     }
 

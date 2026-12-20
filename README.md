@@ -1,19 +1,34 @@
 <p align="center"><img src="branding/header.png" alt="YourTube" width="480"></p>
 
-# YourTube for Android TV
+# YourTube for Android TV and Android phones
 
-An independent fork of [SmartTube](https://github.com/yuliskov/SmartTube) with a redesigned TV interface, filters for unwatched videos, remote-friendly playback controls and changes to phone casting and queue handling.
+YourTube is an independent fork of [SmartTube](https://github.com/yuliskov/SmartTube). The TV app works with a remote. The phone app adds touch controls, a mini-player, threaded comments and offline downloads.
 
 ## Install
 
-[Download ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-armv7.apk) · [Download ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-arm64.apk) · [Latest release and checksums](https://github.com/cantwalkwontrun/YourTube/releases/latest)
+| Device | ARM64 | ARMv7 |
+| --- | --- | --- |
+| Android TV | [TV ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-arm64.apk) | [TV ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-armv7.apk) |
+| Android phone | [Mobile ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-arm64.apk) | [Mobile ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-armv7.apk) |
+
+[Release notes and checksums](https://github.com/cantwalkwontrun/YourTube/releases/latest)
+
+### Android phone
+
+Choose Mobile ARM64 for most modern Android phones. Use Mobile ARMv7 for 32-bit Android. Open the downloaded APK and follow Android�s prompts. Install future mobile releases from this page over the existing app to keep your settings.
+
+Swipe between tabs, pull down to refresh Home, or drag the player down to keep watching while you browse. Open the queue at the bottom of the screen and drag upcoming videos to reorder them. History follows YouTube�s order.
+
+To link the two YourTube apps, pair the devices in Android Bluetooth settings first. Open **Nearby link** on both devices, grant Nearby devices access and select the other device. Choose **Cast only** to keep filters separate. Enabling sync on both devices shares Home filters and channel rules. Use this only with a trusted device.
+
+### Android TV
 
 1. Use ARMv7 for 32-bit Android TV. Choose ARM64 if Android reports arm64-v8a support. A 64-bit processor can still run 32-bit Android.
 2. Open the link on the TV or transfer the APK by USB. Open it in a file manager. If Android asks, allow that app to install unknown apps for this install, then turn the permission back off.
 3. Open YourTube. To cast from YouTube, select the disconnected Cast icon on Home, choose **Link with TV code** and enter the code in YouTube on your phone under **Cast → Link with TV code**.
 4. Under **Settings → Accounts and app**, leave **Automatic updates** on to check GitHub once a day when opening YourTube on an unmetered connection. **Check for updates** runs immediately. YourTube verifies the release asset, package, signing certificate and Android build number. A replacement under the same version label is offered only if its build number increases. Approve installation when Android asks. If the TV requires permission, allow YourTube to install apps and choose **Check for updates** again. You can also install a newer signed APK over the existing app. Uninstalling removes local settings. SmartTube and YourTube use separate app storage.
 
-The package is **app.yourtube.tv**. The signing certificate SHA-256 is **205cf031729a9d5598ce25321c966e90ff545c645ffdcd71238e5d0259f190a2**. Download APKs from this repository and compare the file hashes with SHA256SUMS.txt on the release page.
+The packages are **app.yourtube.tv** and **app.yourtube.mobile**. The signing certificate SHA-256 is **205cf031729a9d5598ce25321c966e90ff545c645ffdcd71238e5d0259f190a2**. Download APKs from this repository and compare the file hashes with SHA256SUMS.txt on the release page.
 
 ## Navigation and settings
 
@@ -39,6 +54,6 @@ See [Build instructions](BUILD.md) for the pinned dependencies, build commands a
 
 ## Credits
 
-Thank you to **yuliskov and the SmartTube contributors** for building the Android TV player, remote navigation and TV-code casting that made this fork possible. YourTube v1.0 builds on [SmartTube 32.99](https://github.com/yuliskov/SmartTube/releases/tag/32.99), [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore) and [SharedModules](https://github.com/yuliskov/SharedModules). Their [MIT licence](LICENSE) and copyright notices are retained. See [component notices](notices) for additional licences.
+Thank you to **yuliskov and the SmartTube contributors** for building the Android TV player, remote navigation and TV-code casting that made this fork possible. YourTube builds on [SmartTube 32.99](https://github.com/yuliskov/SmartTube/releases/tag/32.99), [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore) and [SharedModules](https://github.com/yuliskov/SharedModules). Their [MIT licence](LICENSE) and copyright notices are retained. See [component notices](notices) for additional licences.
 
 YourTube is independently maintained and is unaffiliated with YouTube, Google and the SmartTube team. Please report YourTube-specific issues here and leave out TV codes, account information and private logs.

@@ -2,6 +2,11 @@ apply from: gradle.ext.sharedModulesConstants
 apply plugin: 'com.android.library'
 
 android {
+    // Mobile uses SafeWorkManager only. Do not register the TV search and EPG components.
+    if (project.hasProperty('yourtubeMobile')) {
+        sourceSets.main.manifest.srcFile 'src/phone/AndroidManifest.xml'
+        sourceSets.maybeCreate('ststable').manifest.srcFile 'src/phone/StableManifest.xml'
+    }
     compileSdkVersion project.ext.compileSdkVersion
     buildToolsVersion project.ext.buildToolsVersion
     testOptions.unitTests.includeAndroidResources = true

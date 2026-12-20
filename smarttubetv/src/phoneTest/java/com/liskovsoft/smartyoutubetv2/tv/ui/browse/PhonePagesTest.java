@@ -1,0 +1,95 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.app.Application;
+import android.view.View;
+import android.widget.LinearLayout;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28,application=Application.class)
+public class PhonePagesTest {
+    @Test public void reorderAndHidePreservesDownloads(){
+        PhoneTabs tabs=new PhoneTabs("");
+        PhonePages nav=new PhonePages();
+        PhonePages.Page downloads=nav.visit(PhoneTabs.DOWNLOADS,"");
+        tabs.move(PhoneTabs.DOWNLOADS,-1);
+        tabs.toggle(0);
+        tabs=new PhoneTabs(tabs.save());
+        assertEquals(2,tabs.index(PhoneTabs.DOWNLOADS));
+        assertEquals(1,tabs.page(0));
+        nav.visit(1,"");
+        assertSame(downloads,nav.visit(tabs.page(2),""));
+    }
+    @Test public void neverLoseLastTab(){
+        PhoneTabs tabs=new PhoneTabs("7,7,99");
+        tabs.toggle(7);
+        assertEquals("7",tabs.save());
+        tabs.toggle(0);
+        assertEquals("7,0",tabs.save());
+        assertEquals(5,new PhoneTabs("bad").size());
+    }
+    @Test public void independentTabsAndFreshSession(){
+        PhonePages nav=new PhonePages();
+        for(int i=0;i<4;i++)nav.visit(i,"").position=new PhonePages.Position(500*i,null,0);
+        for(int i=3;i>=0;i--)assertEquals(500*i,nav.visit(i,"").position.y);
+        assertNull(new PhonePages().visit(1,"").position);
+    }
+
+    @Test public void channelReturnsToOriginEvenThroughSearch(){
+        PhonePages nav=new PhonePages();
+        PhonePages.Page subscriptions=nav.visit(1,"");
+        PhonePages.Page search=nav.visit(0,"clip");
+        nav.visit(4,"creator");
+        assertSame(search,nav.back(0));
+        assertSame(subscriptions,nav.back(0));
+        nav.visit(4,"creator");
+        nav.visit(2,"");
+        assertFalse(nav.hasParent());
+    }
+
+    @Test public void inlineSearchRefinementsReturnToOriginalFeed(){
+        for(int scope:new int[]{0,HistorySearch.PAGE,PhonePages.PLAYLIST_RESULTS}){
+            PhonePages nav=new PhonePages();
+            PhonePages.Page origin=nav.visit(scope==HistorySearch.PAGE?3:0,"");
+            origin.position=new PhonePages.Position(450,null,0);
+            nav.visit(scope,"first");
+            nav.visit(scope,"second");
+            assertSame(origin,nav.back(0));
+            assertEquals(450,nav.current.position.y);
+            assertFalse(nav.hasParent());
+        }
+    }
+
+    @Test public void playlistResultsAndVideoSearchStaySeparate(){
+        PhonePages nav=new PhonePages();
+        PhonePages.Page home=nav.visit(0,"");
+        PhonePages.Page videos=nav.visit(0,"clip");
+        nav.visit(PhonePages.PLAYLIST_RESULTS,"");
+        PhonePages.Page playlists=nav.visit(PhonePages.PLAYLIST_RESULTS,"clip");
+        nav.visit(6,"");
+        assertSame(playlists,nav.back(0));
+        assertSame(videos,nav.back(0));
+        assertSame(home,nav.back(0));
+    }
+
+    @Test public void restoreSameVideoAfterRowHeightsChange(){
+        Application app=RuntimeEnvironment.getApplication();
+        LinearLayout feed=new LinearLayout(app);
+        for(int i=0;i<3;i++){
+            View row=new View(app);
+            row.setTag("video"+i);
+            feed.addView(row);
+            row.layout(0,i*100,320,(i+1)*100);
+        }
+        PhonePages.Position saved=PhonePages.Position.capture(feed,135);
+        feed.getChildAt(1).layout(0,160,320,260);
+        assertEquals(195,saved.resolve(feed));
+        feed.removeViewAt(1);
+        assertEquals(135,saved.resolve(feed));
+    }
+}

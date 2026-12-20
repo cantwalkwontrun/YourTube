@@ -34,6 +34,27 @@ public class Playlist {
     }
 
     private long mRevision;
+    // Playback progress changes are not structural queue changes.
+    private long mOrderRevision;
+    public long orderRevision() { return mOrderRevision; }
+
+    public boolean editOccurrence(long revision, int index, String videoId, int delta) {
+        if (revision != mOrderRevision || index < 0 || index >= mPlaylist.size() - mCurrentIndex - 1) return false;
+        Video item = mPlaylist.get(mCurrentIndex + index + 1);
+        if (item == null || videoId == null || !videoId.equals(item.videoId)) return false;
+        return editAt(mCurrentIndex + index + 1, delta);
+    }
+
+    /** Restore a recorded tail exactly, even with repeats or no current item. */
+    public boolean restoreTail(List<Video> items) {
+        if (items == null) return false;
+        List<Video> copy = new ArrayList<>(items);
+        for (Video item : copy) if (Video.isEmpty(item) || item.videoId.isEmpty()) return false;
+        mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()).clear();
+        mPlaylist.addAll(copy);
+        changed();
+        return true;
+    }
     private List<Video> mUpcoming;
 
     public long revision() {
@@ -41,6 +62,7 @@ public class Playlist {
     }
 
     private void changed() {
+        mOrderRevision++;
         // Never evict current or upcoming items. A long phone queue is authoritative.
         int excess = Math.min(mCurrentIndex, mPlaylist.size() - mPlaylistMaxSize);
         if (excess > 0) {
@@ -157,13 +179,18 @@ public class Playlist {
         if (delta < -1 || delta > 1) return false;
         for (int i=mCurrentIndex+1; i<mPlaylist.size(); i++) {
             if (mPlaylist.get(i)!=video) continue;
-            if (delta==0) { mPlaylist.remove(i); changed(); return true; }
-            if (i+delta<=mCurrentIndex || i+delta>=mPlaylist.size()) return false;
-            Collections.swap(mPlaylist,i,i+delta);
-            changed();
-            return true;
+            return editAt(i, delta);
         }
         return false;
+    }
+
+    private boolean editAt(int i, int delta) {
+        // Validate before addition. Move the occurrence, preserving every intervening item.
+        if (delta <= mCurrentIndex - i || delta >= mPlaylist.size() - i) return false;
+        Video moved = mPlaylist.remove(i);
+        if (delta != 0) mPlaylist.add(i + delta, moved);
+        changed();
+        return true;
     }
 
     public boolean removeUpcoming(Video video) {
@@ -262,6 +289,8 @@ public class Playlist {
         }
     }
 
+    public int currentPosition() { return getCurrent()==null?0:mCurrentIndex+1; }
+
     public Video getCurrent() {
         if (mCurrentIndex < mPlaylist.size() && mCurrentIndex >= 0) {
             return mPlaylist.get(mCurrentIndex);
@@ -301,7 +330,7 @@ public class Playlist {
     }
 
     public void removeAllAfterCurrent() {
-        if (hasNext()) {
+        if (mCurrentIndex + 1 < mPlaylist.size()) {
             mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()).clear();
             changed();
         }

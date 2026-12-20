@@ -97,7 +97,7 @@ public class RemoteControlData extends DataChangeBase {
      * The lounge listener (background service) is needed for "Link with TV code" and for casting over DIAL.
      */
     public boolean isRemoteListeningEnabled() {
-        return mIsDeviceLinkEnabled || mIsDialEnabled;
+        return !"app.yourtube.mobile".equals(mContext.getPackageName()) && (mIsDeviceLinkEnabled || mIsDialEnabled);
     }
 
     /**

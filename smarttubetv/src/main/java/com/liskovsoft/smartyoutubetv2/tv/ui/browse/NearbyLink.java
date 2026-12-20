@@ -1,0 +1,441 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.bluetooth.*;
+import android.content.*;
+import android.os.*;
+import android.widget.Toast;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.*;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.*;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.*;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import java.io.*;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+@SuppressLint("MissingPermission")
+public final class NearbyLink implements Runnable {
+    private static final UUID SERVICE=UUID.fromString("e9cd58ec-81d5-40d7-8c30-95854550815b");
+    private static final String CONNECT="android.permission.BLUETOOTH_CONNECT";
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static WeakReference<BrowseActivity> browse=new WeakReference<>(null);
+    private static volatile NearbyLink link;
+    private final Context ctx;
+    private final String peer;
+    private final boolean phone;
+    private final BlockingQueue<JSONObject> commands=new ArrayBlockingQueue<>(24);
+    private volatile BluetoothServerSocket server;
+    private volatile BluetoothSocket socket;
+    private volatile boolean online;
+    private volatile boolean casting;
+    private final NearbyQueue receipts=new NearbyQueue();
+    private final String instance=UUID.randomUUID().toString();
+    private String receiver;
+    private boolean compatible,peerSync;
+    private final boolean sync;
+    private final IdentityHashMap<Video,JSONObject> visibleRows=new IdentityHashMap<>();
+    private JSONObject state=new JSONObject(), sent, base;
+
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("yt_nearby",0); }
+    private static boolean permitted(Context c) {
+        return Build.VERSION.SDK_INT<31 || c.checkSelfPermission(CONNECT)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    static boolean enabled(Context c) {
+        return prefs(c).contains("peer") && AppPrefs.instance(c).activeScope().equals(prefs(c).getString("scope",""))
+                && !GeneralData.instance(c).isChildModeEnabled() && AccountsData.instance(c).isPasswordAccepted();
+    }
+    static String linkedTvName(){
+        NearbyLink current=link;
+        if(current==null || !current.online)return null;
+        return com.liskovsoft.youtubeapi.lounge.CastName.clean(current.state.optString("castName",null));
+    }
+    static boolean online() { return link!=null && link.online; }
+    public static boolean casting() { return link!=null && link.casting; }
+    static void resetRows() { if(link!=null)link.visibleRows.clear(); }
+    static void bind(Video video,JSONObject row) { if(link!=null)link.visibleRows.put(video,row); }
+    static int rowIndex(Video video){
+        JSONObject row=link==null?null:link.visibleRows.get(video);
+        return row==null?-1:row.optInt("index",-1);
+    }
+    static void clearUpcoming(long revision){
+        if(!casting() || !link.state.optBoolean("clearUpcoming")){
+            if(link!=null)toast(link.ctx,"Update YourTube on the TV to clear the queue.");
+            return;
+        }
+        command("clearUpcoming",null,revision);
+    }
+    static void edit(Video video,int delta) {
+        if(link==null)return;
+        JSONObject row=link.visibleRows.get(video);
+        if(row==null){toast(link.ctx,"Queue changed. Choose the video again.");return;}
+        if((delta>1 || delta< -1) && !link.state.optBoolean("queueMove")){
+            toast(link.ctx,"Update YourTube on the TV to move several places at once.");return;
+        }
+        enqueue("edit",video.videoId,delta,null,row);
+    }
+    static JSONObject state() { return casting()?link.state:new JSONObject(); }
+    static void command(String action,String id,long value) {
+        command(action,id,value,null);
+    }
+    static void command(String action,String id,long value,String title) {
+        enqueue(action,id,value,title,null);
+    }
+    private static void enqueue(String action,String id,long value,String title,JSONObject row) {
+        if(link==null)return;
+        if(!link.compatible){toast(link.ctx,"Update YourTube on both devices to cast.");return;}
+        if(!online() && !("add".equals(action)||"first".equals(action)||"disconnect".equals(action))) {
+            toast(link.ctx,"Waiting for the TV. Try again when connected.");return;
+        }
+        try {
+            JSONObject cmd=new JSONObject().put("action",action).put("id",id).put("value",value).put("title",title)
+                .put("op",UUID.randomUUID().toString());
+            if(row!=null)cmd.put("index",row.getInt("index")).put("revision",row.getLong("revision"));
+            if(!online())toast(link.ctx,"Waiting to send to the TV");
+            if(!link.commands.offer(cmd)) toast(link.ctx,"Please wait for the TV");
+        } catch(JSONException ignored) {}
+    }
+    private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
+    static void choose(Activity a) {
+        if(GeneralData.instance(a).isChildModeEnabled()) return;
+        if(prefs(a).contains("peer")) {
+            new YourTubeDialog.Builder(a).setTitle(online()?"Nearby link connected":"Waiting for paired device")
+                .setMessage(prefs(a).getBoolean("sync",true)?"Filters sync when both devices allow it. Turning off keeps your current filters.":"Cast only. Home filters stay on each device.")
+                .setNeutralButton(prefs(a).getBoolean("sync",true)?"Cast only":"Allow sync",(d,i)->{
+                    if(casting()){toast(a,"Disconnect casting before changing sync");return;}
+                    boolean allow=!prefs(a).getBoolean("sync",true);
+                    Runnable change=()->{
+                        stop();
+                        prefs(a).edit().putBoolean("sync",allow).apply();
+                        start(a);
+                    };
+                    if(!allow)change.run();
+                    else new YourTubeDialog.Builder(a).setTitle("Allow filter sync?")
+                        .setMessage("When both devices allow sync, channel rules merge. Saved phone settings win conflicts on first link. Later edits sync both ways.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Allow sync",(dialog,which)->change.run()).show();
+                })
+                .setPositiveButton("Turn off",(d,i)->{prefs(a).edit().clear().apply(); stop(); refreshLinkSetting(a);})
+                .setNegativeButton("Close",null).show();
+            return;
+        }
+        if(!permitted(a)) {
+            a.requestPermissions(new String[]{CONNECT},827);
+            toast(a,"After allowing Nearby devices, select Nearby link again.");
+            return;
+        }
+        try {
+            BluetoothAdapter bt=BluetoothAdapter.getDefaultAdapter();
+            if(bt==null || !bt.isEnabled()) {toast(a,"Enable Bluetooth and pair the devices in Android settings first.");return;}
+            showDevices(a,bt);
+        } catch(SecurityException denied){
+            toast(a,"Allow Nearby devices to connect.");
+        }
+    }
+
+    private static boolean advertisesYourTube(BluetoothDevice device){
+        ParcelUuid[] services=device.getUuids();
+        if(services!=null)for(ParcelUuid service:services)
+            if(service!=null && SERVICE.equals(service.getUuid()))return true;
+        return false;
+    }
+
+    private static void showDevices(Activity a,BluetoothAdapter bt){
+        boolean mobile="app.yourtube.mobile".equals(a.getPackageName());
+        List<BluetoothDevice> devices=new ArrayList<>(),unknown=new ArrayList<>();
+        Map<BluetoothDevice,String> labels=new HashMap<>();
+        for(BluetoothDevice device:bt.getBondedDevices()){
+            String name=device.getName();
+            String alias=Build.VERSION.SDK_INT>=30?device.getAlias():null;
+            String label=NearbyTargets.label(alias,NearbyTargets.label(name,mobile?"TV":"Phone"));
+            if(mobile){
+                BluetoothClass info=device.getBluetoothClass();
+                int kind=info==null?0:info.getDeviceClass();
+                boolean ble=device.getType()==BluetoothDevice.DEVICE_TYPE_LE;
+                if(!NearbyTargets.television(kind,label,ble,advertisesYourTube(device)) &&
+                   !NearbyTargets.television(kind,name,ble,false)){
+                    if(!ble && NearbyTargets.generic(kind))unknown.add(device);
+                    continue;
+                }
+            }
+            devices.add(device);
+            labels.put(device,label);
+        }
+        Collections.sort(devices,(x,y)->{
+            int result=labels.get(x).compareToIgnoreCase(labels.get(y));
+            return result!=0?result:x.getAddress().compareTo(y.getAddress());
+        });
+        List<String> ordered=new ArrayList<>();
+        for(BluetoothDevice device:devices)ordered.add(labels.get(device));
+        String[] names=NearbyTargets.distinctLabels(ordered);
+        YourTubeDialog.Builder picker=new YourTubeDialog.Builder(a).setTitle(mobile?"Connect to a TV":"Connect to a phone");
+        if(mobile && !unknown.isEmpty() && !devices.isEmpty())picker.setNeutralButton("Check again",(d,i)->checkServices(a,unknown));
+        if(devices.isEmpty()){
+            picker.setMessage(mobile?"No paired TV found. Pair your TV or Android box in Bluetooth settings, then open Nearby link in YourTube on the TV and select this phone.":"Pair your phone in Android Bluetooth settings first.")
+                .setPositiveButton("Retry",(d,i)->{if(unknown.isEmpty())choose(a);else checkServices(a,unknown);}).setNegativeButton("Cancel",null).show();
+            return;
+        }
+        picker
+            .setItems(names,(d,i)->new YourTubeDialog.Builder(a).setTitle("Link "+names[i]+"?")
+                .setMessage("Select this device on the other screen too. Enable link merges channel rules and syncs future edits both ways. Saved phone filters win conflicts on first link. Cast only leaves filters unchanged.")
+                .setNeutralButton("Cast only",(dialog,which)->pair(a,devices.get(i),false))
+                .setPositiveButton("Enable link",(dialog,which)->pair(a,devices.get(i),true))
+                .setNegativeButton("Cancel",null).show()).setNegativeButton("Cancel",null).show();
+    }
+    // Some boxes report a generic class. Only query already bonded candidates on explicit request.
+    private static void checkServices(Activity a,List<BluetoothDevice> unknown){
+        YourTubeDialog progress=new YourTubeDialog.Builder(a).setTitle("Connect to a TV")
+            .setMessage("Checking paired devices for YourTube. Open Nearby link on the TV and select this phone.")
+            .setNegativeButton("Cancel",null).show();
+        Runnable finish=()->{
+            if(!progress.isShowing() || a.isFinishing() || a.isDestroyed())return;
+            progress.dismiss();
+            choose(a);
+        };
+        progress.setOnDismissListener(d->MAIN.removeCallbacks(finish));
+        try{
+            for(BluetoothDevice device:unknown)device.fetchUuidsWithSdp();
+            MAIN.postDelayed(finish,6000);
+        }catch(SecurityException denied){
+            progress.dismiss();
+            toast(a,"Allow Nearby devices to connect.");
+        }
+    }
+    private static void pair(Activity a,BluetoothDevice device,boolean sync){
+        prefs(a).edit().clear().putString("scope",AppPrefs.instance(a).activeScope())
+            .putBoolean("sync",sync).putString("peer",device.getAddress()).apply();
+        start(a);
+        refreshLinkSetting(a);
+    }
+    private static void refreshLinkSetting(Activity a){
+        if(a instanceof BrowseActivity){
+            YourTubeSurface surface=((BrowseActivity)a).surface;
+            if(surface!=null)surface.syncFilters();
+        }
+    }
+    static void start(Activity a) {
+        if(a instanceof BrowseActivity) browse=new WeakReference<>((BrowseActivity)a);
+        if(!enabled(a) || !permitted(a)) {stop();return;}
+        if(link!=null) return;
+        link=new NearbyLink(a);
+        new Thread(link,"YourTube nearby").start();
+    }
+    static void stop() {
+        NearbyLink old=link;
+        link=null;
+        if(old!=null) new Thread(()->{close(old.server);close(old.socket);}).start();
+    }
+    private NearbyLink(Activity a) {
+        ctx=a.getApplicationContext();
+        peer=prefs(ctx).getString("peer","");
+        sync=prefs(ctx).getBoolean("sync",true);
+        phone="app.yourtube.mobile".equals(ctx.getPackageName());
+    }
+    private static void close(Closeable stream) {
+        if(stream!=null) try {stream.close();} catch(IOException ignored) {}
+    }
+    private JSONObject main(Callable<JSONObject> work) throws Exception {
+        FutureTask<JSONObject> task=new FutureTask<>(()->{
+            if(link!=this || !enabled(ctx) || !permitted(ctx)) throw new IOException();
+            return work.call();
+        });
+        MAIN.post(task);
+        try{return task.get(6,TimeUnit.SECONDS);} finally{task.cancel(false);}
+    }
+    @Override public void run() {
+        while(link==this) {
+            try {
+                BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+                if(adapter==null || !adapter.isEnabled()) throw new IOException();
+                BluetoothDevice device=adapter.getRemoteDevice(peer);
+                if(device.getBondState()!=BluetoothDevice.BOND_BONDED) throw new IOException();
+                if(phone) {
+                    socket=device.createRfcommSocketToServiceRecord(SERVICE);
+                    if(link!=this) break;
+                    socket.connect();
+                } else {
+                    server=adapter.listenUsingRfcommWithServiceRecord("YourTube",SERVICE);
+                    socket=server.accept(30000);
+                    close(server);
+                    if(!device.equals(socket.getRemoteDevice())) throw new IOException();
+                }
+                DataInputStream in=new DataInputStream(socket.getInputStream());
+                DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+                while(link==this) {
+                    BluetoothSocket active=socket;
+                    Runnable expire=()->new Thread(()->close(active)).start();
+                    MAIN.postDelayed(expire,15000);
+                    try {
+                        if(phone) {
+                            // Start every socket with a read-only handshake. Keep the head until its receipt arrives.
+                            JSONObject cmd=online?commands.peek():null;
+                            NearbyQueue.write(out,main(()->request(cmd)));
+                            out.flush();
+                            JSONObject reply=NearbyQueue.receive(in);
+                            main(()->{
+                                accept(reply,cmd);
+                                if(cmd!=null)commands.remove(cmd);
+                                return null;
+                            });
+                        } else {
+                            JSONObject request=NearbyQueue.read(in);
+                            NearbyQueue.send(out,main(()->respond(request)));
+                        }
+                        online=true;
+                    } finally {MAIN.removeCallbacks(expire);}
+                    if(phone)for(int i=0;i<18 && commands.isEmpty() && link==this;i++)SystemClock.sleep(50);
+                }
+            } catch(Exception e) {
+                android.util.Log.w("NearbyLink",e.getClass().getSimpleName());
+            } finally {
+                boolean lost=online && phone && casting;
+                online=false;
+                if(lost)MAIN.post(()->{if(link==this && !online)toast(ctx,"TV link interrupted. Retrying pending changes.");});
+                close(socket);close(server);
+            }
+            SystemClock.sleep(2400);
+        }
+    }
+    private JSONObject request(JSONObject cmd) throws JSONException {
+        JSONObject request=new JSONObject().put("protocol",2).put("sync",sync).put("cmd",cmd)
+            .put("known",state.optLong("revision",-1)).put("receiver",receiver);
+        if(sync) {
+            sent=FilterExchange.read(ctx);
+            if(base==null && prefs(ctx).contains("base")) base=new JSONObject(prefs(ctx).getString("base","{}"));
+        }
+        return request.put("filters",!sync || !online || !peerSync || base==null?new JSONObject():FilterExchange.diff(base,sent));
+    }
+    private void accept(JSONObject reply,JSONObject cmd) throws Exception {
+        compatible=reply.optInt("protocol")==2;
+        String nextReceiver=reply.optString("receiver");
+        if(receiver!=null && !receiver.equals(nextReceiver) && !commands.isEmpty()){
+            commands.clear();
+            toast(ctx,"TV restarted. Check the queue before resending pending changes.");
+        }
+        receiver=nextReceiver;
+        if(cmd!=null && !cmd.getString("op").equals(reply.optString("ack")))throw new IOException("No receipt");
+        boolean sentChanges=online && peerSync;
+        peerSync=compatible && reply.optBoolean("sync");
+        // On reconnect apply offline edits only after both sides opted in.
+        if(sync && peerSync && (sentChanges || base==null))acceptFilters(reply);
+        if(reply.optBoolean("casting") && !reply.has("queue")){
+            if(!state.has("queue") || reply.getLong("revision")!=state.optLong("revision",-1))throw new IOException("Missing queue");
+            reply.put("queue",state.getJSONArray("queue"));
+        }
+        state=reply;
+        casting=compatible && reply.optBoolean("casting");
+        if(reply.has("error"))toast(ctx,reply.getString("error"));
+    }
+    private void acceptFilters(JSONObject reply) throws JSONException {
+        JSONObject next=reply.getJSONObject("filters");
+        JSONObject local=FilterExchange.read(ctx);
+        JSONObject merged;
+        if(base==null){
+            String raw=AppPrefs.instance(ctx).getProfileData(FeedOptions.KEY);
+            merged=FilterExchange.initial(next,sent,raw==null?new JSONObject():new JSONObject(raw));
+        } else merged=new JSONObject(next.toString());
+        // Store the actual receiver snapshot as base. The next authenticated
+        // exchange pushes phone-only rules and edits made during this request.
+        FilterExchange.apply(merged,FilterExchange.diff(sent,local));
+        if(FilterExchange.merge(ctx,FilterExchange.diff(local,merged))) refresh();
+        if(base==null || !next.toString().equals(base.toString())) prefs(ctx).edit().putString("base",next.toString()).apply();
+        base=next;
+    }
+    private void refresh() {
+        BrowseActivity a=browse.get();
+        if(a!=null && a.surface!=null) a.surface.syncFilters();
+    }
+
+    private static JSONObject card(Video v) throws JSONException {
+        String title=v.getTitle();
+        if(title!=null && title.length()>512)title=title.substring(0,512);
+        return new JSONObject().put("id",v.videoId).put("title",title);
+    }
+    void disconnect() {
+        PlaybackPresenter p=PlaybackPresenter.instance(ctx);
+        if(p.getPlayer()!=null) p.getPlayer().setPlayWhenReady(false);
+        casting=false;
+    }
+    static void endCast() { if(casting()) link.disconnect(); }
+    private JSONObject respond(JSONObject request) throws JSONException {
+        boolean exchange=sync && request.optBoolean("sync");
+        if(exchange && FilterExchange.merge(ctx,request.getJSONObject("filters")))refresh();
+        JSONObject reply=new JSONObject().put("protocol",2).put("receiver",instance).put("sync",exchange)
+            .put("castName",com.liskovsoft.youtubeapi.lounge.CastName.get(ctx,null))
+            .put("filters",exchange?FilterExchange.read(ctx):new JSONObject());
+        JSONObject cmd=request.optJSONObject("cmd");
+        String op=cmd==null?"":cmd.optString("op");
+        if(cmd!=null && (op.isEmpty() || !instance.equals(request.optString("receiver"))))
+            return reply.put("error","Reconnect with an updated phone app.").put("ack",op);
+        if(receipts.alreadyApplied(op,reply))cmd=null;
+        PlaybackPresenter p=PlaybackPresenter.instance(ctx);
+        RemoteController other=p.getController(RemoteController.class);
+        if(other!=null && other.isCastConnected()) {
+            casting=false;
+            if(cmd!=null) {
+                reply.put("error","Disconnect the other casting app first.");
+                receipts.remember(op,reply);
+            }
+            return reply;
+        }
+        Playlist queue=Playlist.instance();
+        com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView player=p.getPlayer();
+        if(cmd!=null) {
+            String action=cmd.optString("action");
+            if("connect".equals(action)) casting=true;
+            if(casting) {
+                String id=cmd.optString("id");
+                long value=cmd.optLong("value");
+                if("disconnect".equals(action)) disconnect();
+                else if(id.matches("[a-zA-Z0-9_-]{11}") && ("open".equals(action)||"add".equals(action)||"first".equals(action))) {
+                    Video v=Video.from(id);
+                    String title=cmd.optString("title");
+                    if(title.length()>0 && title.length()<=512) v.title=title;
+                    if("open".equals(action)) p.openVideo(v);
+                    else if(!queue.schedule(v,"first".equals(action))) reply.put("error","Cannot queue the current video.");
+                    else {
+                        SuggestionsController sc=p.getController(SuggestionsController.class);
+                        if(sc!=null) sc.refreshPlaybackQueue();
+                    }
+                } else if("clearUpcoming".equals(action)){
+                    if(cmd.optLong("value",-1)!=queue.orderRevision())reply.put("error","Queue changed. Check it before clearing.");
+                    else{
+                        queue.removeAllAfterCurrent();
+                        SuggestionsController sc=p.getController(SuggestionsController.class);
+                        if(sc!=null)sc.refreshPlaybackQueue();
+                    }
+                } else if("edit".equals(action) && value>=Integer.MIN_VALUE && value<=Integer.MAX_VALUE && cmd.has("value")) {
+                    if(queue.editOccurrence(cmd.optLong("revision",-1),cmd.optInt("index",-1),id,(int)value)){
+                        SuggestionsController sc=p.getController(SuggestionsController.class);
+                        if(sc!=null)sc.refreshPlaybackQueue();
+                    }else reply.put("error","Queue changed or item cannot move. Check the queue.");
+                } else if(player!=null) {
+                    switch(action) {
+                        case "pause": player.setPlayWhenReady(false);break;
+                        case "play": player.setPlayWhenReady(true);break;
+                        case "seek": if(value>=0 && value<=player.getDurationMs()) player.setPositionMs(value);break;
+                        case "next": if(queue.getNext()!=null) p.openVideo(queue.getNext());break;
+                    }
+                }
+            }else reply.put("error","TV disconnected. The change was not applied.");
+            receipts.remember(op,reply);
+        }
+        reply.put("casting",casting).put("queuePosition",queue.currentPosition()).put("queueMove",true).put("clearUpcoming",true);
+        if(!casting) return reply;
+        Video v=player!=null && player.getVideo()!=null?player.getVideo():p.getVideo();
+        if(v!=null) reply.put("current",card(v));
+        if(player!=null) reply.put("playing",player.getPlayWhenReady()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
+        long revision=queue.orderRevision();
+        reply.put("revision",revision);
+        if(instance.equals(request.optString("receiver")) && request.optLong("known",-1)==revision)return reply;
+        JSONArray items=new JSONArray();
+        List<Video> upcoming=queue.getAllAfterCurrent();
+        if(upcoming!=null)for(int i=0;i<upcoming.size();i++){
+            Video item=upcoming.get(i);
+            if(item!=null && item.videoId!=null)items.put(card(item).put("index",i).put("revision",revision));
+        }
+        return reply.put("queue",items);
+    }
+}

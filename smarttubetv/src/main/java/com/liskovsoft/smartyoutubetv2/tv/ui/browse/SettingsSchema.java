@@ -7,7 +7,7 @@ import java.util.*;
 final class SettingsSchema {
     static final String[] PLAYBACK={"Keep playing · Compact bar","Pause on Home","Pause on clock or screensaver"};
     static final String[] GRIDS={"Automatic","Up to 2 across","Up to 3 across","Up to 4 across","Up to 5 across"};
-    static final String MENU="Next,Last,Later,Channel,Queue,Sponsor,Original,Options";
+    static final String MENU="Next,Last,Save,Later,Channel,Queue,Sponsor,Original,Options";
     private static final String[] BOOL={"watched","fresh","shorts","live","upcoming","search","subscriptions","voice","markers"};
     private static final String[] DISPLAY={"layout","panel","tile","text","margin"};
     private static final int[] MAX={3,2,2,3,4};
@@ -21,6 +21,9 @@ final class SettingsSchema {
                 if (!Arrays.asList(order.split(",")).contains(id)) order+=","+id;
             }
         }
+        if(value.optInt("menuVersion",0)<3 && Arrays.asList(order.split(",")).contains("Later")
+                && !Arrays.asList(order.split(",")).contains("Save"))
+            order=order.replace("Later","Save,Later");
         return order;
     }
 
@@ -90,8 +93,8 @@ final class SettingsSchema {
         require(value.get("menu") instanceof String && validMenu(value.getString("menu")));
         require(value.has("menuVersion")==value.has("timeoutSeconds"));
         require(value.has("mini")!=value.has("timeoutSeconds"));
-        if (value.has("menuVersion")) integer(value,"menuVersion",2,2);
-        value.put("menu",menu(value)).put("menuVersion",2);
+        if (value.has("menuVersion")) integer(value,"menuVersion",2,3);
+        value.put("menu",menu(value)).put("menuVersion",3);
 
         // v1 predates display preferences. Only complete v1 or complete player schemas are valid.
         boolean display=value.has("timeout") || value.has("timeoutSeconds");

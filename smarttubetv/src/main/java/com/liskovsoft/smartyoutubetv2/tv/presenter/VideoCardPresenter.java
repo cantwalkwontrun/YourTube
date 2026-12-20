@@ -2,6 +2,9 @@ package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
 import android.app.Activity;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Build.VERSION;
@@ -108,7 +111,7 @@ public class VideoCardPresenter extends LongClickPresenter {
 
         TextView titleText = view.findViewById(R.id.title_text);
         if (titleText != null) {
-            titleText.setTextColor(textColor);
+            titleText.setTextColor(android.graphics.Color.WHITE);
         }
         TextView contentText = view.findViewById(R.id.content_text);
         if (contentText != null) {
@@ -125,8 +128,21 @@ public class VideoCardPresenter extends LongClickPresenter {
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
         Context context = cardView.getContext();
 
+        cardView.bindCreator(video.hasVideo()?video:null);
         cardView.setTitleText(video.getTitle());
-        cardView.setContentText(video.getSecondTitle());
+        if (video.hasVideo()) {
+            cardView.setTitleLinesNum(1);
+            cardView.setContentLinesNum(2);
+            CardMetadata meta = new CardMetadata(video);
+            SpannableString details = new SpannableString(meta.description());
+            if (!meta.channel.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.CHANNEL),0,meta.channel.length(),33);
+            if (!meta.views.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.VIEWS),details.length()-meta.views.length(),details.length(),33);
+            cardView.setContentText(details);
+        } else {
+            cardView.setTitleLinesNum(isCardMultilineTitleEnabled(context) ? 2 : 1);
+            cardView.setContentLinesNum(isCardMultilineSubtitleEnabled(context) ? 2 : 1);
+            cardView.setContentText(video.getSecondTitle());
+        }
         // Count progress that very close to zero. E.g. when user closed video immediately.
         cardView.setProgress(video.percentWatched > 0 && video.percentWatched < 1 ? 1 : Math.round(video.percentWatched));
         cardView.setBadgeText(
@@ -180,6 +196,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
 
         // Remove references to images so that the garbage collector can free up memory.
+        cardView.bindCreator(null);
         cardView.setBadgeImage(null);
         cardView.setMainImage(null);
 

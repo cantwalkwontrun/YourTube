@@ -83,6 +83,11 @@ public class VideoStateService implements ProfileChangeListener {
     }
 
     public void save(State state) {
+        State previous = getByVideoId(state.video.videoId);
+        if (previous != null && state.watchedAt == 0) {
+            state.watchedAt = previous.watchedAt;
+            state.watchedBy = previous.watchedBy;
+        }
         mStates.add(state);
         persistState();
     }
@@ -140,6 +145,18 @@ public class VideoStateService implements ProfileChangeListener {
         public final long durationMs;
         public final float speed;
         public final long timestamp = System.currentTimeMillis();
+        // Unlike timestamp, these survive restoration. Never infer a watch date from a resume point.
+        private long watchedAt;
+        private String watchedBy;
+
+        public void markWatched(String account, long time) {
+            watchedBy = account;
+            watchedAt = time;
+        }
+
+        public long watchTime(String account) {
+            return account != null && account.equals(watchedBy) ? watchedAt : 0;
+        }
 
         public State(Video video, long positionMs) {
             this(video, positionMs, -1);
@@ -184,12 +201,16 @@ public class VideoStateService implements ProfileChangeListener {
                 video.percentWatched = (positionMs * 100f) / durationMs;
             }
 
-            return new State(video, positionMs, durationMs, speed);
+            State state = new State(video, positionMs, durationMs, speed);
+            if (split != null && split.length >= 6) state.markWatched(Helpers.parseStr(split, 5), Helpers.parseLong(split, 4));
+            return state;
         }
 
         @NonNull
         @Override
         public String toString() {
+            if (watchedAt > 0 && watchedBy != null)
+                return Helpers.merge(DELIM, video, positionMs, durationMs, speed, watchedAt, watchedBy);
             return Helpers.merge(DELIM, video, positionMs, durationMs, speed);
         }
 

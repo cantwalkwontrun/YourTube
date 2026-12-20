@@ -181,6 +181,11 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
+        if (getVideo()!=null && getVideo().playDownload) {
+            getPlayer().setPlayWhenReady(false);
+            getPlayer().finishReally();
+            return;
+        }
         // Stop the playback if the user is browsing options or reading comments
         int playbackMode = getPlaybackMode();
         if (getAppDialogPresenter().isDialogShown() && !getAppDialogPresenter().isOverlay() && playbackMode != PlayerConstants.PLAYBACK_MODE_ONE) {
@@ -306,6 +311,17 @@ public class VideoLoaderController extends BasePlayerController {
         // Fix no progress on next video (the engine may still buffering a bit)
         //getPlayer().showProgressBar(true);
         disposeActions();
+        if (android.os.Build.VERSION.SDK_INT>=21 && video.playDownload && video.videoId!=null && video.videoId.matches("[a-zA-Z0-9_-]{11}")) {
+            java.io.File file=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.playable(getContext(),video);
+            if(file!=null && file.isFile()) {
+                getPlayer().openUrlList(java.util.Collections.singletonList(android.net.Uri.fromFile(file).toString()));
+                getPlayer().showBackground(null);
+                getPlayer().showProgressBar(false);
+                return;
+            }
+            android.widget.Toast.makeText(getContext(),"Download unavailable",android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         long generation = mLoadGeneration;
         Utils.post(mShowProgressBar);
 

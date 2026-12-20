@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.PRESS_FILL;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
 import android.graphics.Color;
@@ -86,6 +87,7 @@ final class YourTubeSurface extends LinearLayout {
         revealing=false;
         body.animate().cancel();
         body.setVisibility(INVISIBLE);
+        updateRefreshEdges();
         body.setAlpha(0f);
         if (queue!=null) queue.setVisibility(GONE);
         casting=false;
@@ -107,6 +109,8 @@ final class YourTubeSurface extends LinearLayout {
         } else body.setAlpha(1f);
     }
     private ErrorFragmentData homeError;
+    private View offline;
+
     void ensureSection() {
         if (getVisibility()==VISIBLE || presenter.getCurrentSection()==null || presenter.isSettingsSection() ||
                 !AccountsData.instance(host).isPasswordAccepted()) return;
@@ -134,6 +138,15 @@ final class YourTubeSurface extends LinearLayout {
         }
     }
     private void updateEmptyAction() {
+        boolean disconnected=!waitingForHome && source.isEmpty() && cards.isEmpty() &&
+                homeError instanceof com.liskovsoft.smartyoutubetv2.common.app.models.errors.CategoryEmptyError &&
+                ((com.liskovsoft.smartyoutubetv2.common.app.models.errors.CategoryEmptyError)homeError).isNetworkFailure();
+        offline.setVisibility(disconnected ? VISIBLE : GONE);
+        if (disconnected) {
+            empty.setText(R.string.yt_offline_retry);
+            empty.setOnClickListener(v -> presenter.refresh(false));
+            return;
+        }
         if (waitingForHome && source.isEmpty()) {
             empty.setText("Loading videos…");
             empty.setOnClickListener(v -> presenter.refresh(false));
@@ -175,6 +188,7 @@ final class YourTubeSurface extends LinearLayout {
     private TextView currentNav, empty, position;
     private ImageButton play,next;
     private CastIcon castLabel;
+    private ImageView voiceButton;
     private TextClock clock,date;
 
     void updateClockFormat() {
@@ -277,6 +291,7 @@ final class YourTubeSurface extends LinearLayout {
     }
     void filledFocus(View item, int normal) {
         StateListDrawable fill = new StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_pressed},box(PRESS_FILL,11,0));
         fill.addState(new int[]{android.R.attr.state_focused},box(FOCUS_FILL,11,0));
         fill.addState(new int[]{},box(normal,11,0));
         item.setBackground(fill);
@@ -367,6 +382,10 @@ final class YourTubeSurface extends LinearLayout {
     }
     void leave() { leave(false); }
     private void leave(boolean keepFeed) {
+        removeCallbacks(refreshEdges);
+        exposure.update(android.os.SystemClock.uptimeMillis(),false);
+        if (!keepFeed) exposure.reset();
+        refreshTop=refreshEnd=null;
         changingSection=false;
         access.invalidate();
         if (panel!=null) panel.pages.dispose();
@@ -388,6 +407,7 @@ final class YourTubeSurface extends LinearLayout {
         queue = body = null;
         currentNav = empty = null;
         castLabel = null;
+        voiceButton = null;
         nowImage = null;
         nowTitle = queueButton = position = upcomingHeading = null;
         play=next=null;
@@ -407,12 +427,16 @@ final class YourTubeSurface extends LinearLayout {
     }
     void pause() {
         paused = true;
+        updateRefreshEdges();
         backDown=false;
         removeCallbacks(redraw);
         redrawPending=false;
         access.invalidate();
         if (settings && settingsGroup!=null && !authorisedSettings()) lock();
         removeCallbacks(tick);
+    }
+    private boolean showVoiceButton() {
+        return options.voice && host.canSpeak();
     }
     void resume() {
         paused = false;
@@ -426,11 +450,11 @@ final class YourTubeSurface extends LinearLayout {
             return;
         }
         int oldGridSize=options.gridSize, oldPanel=options.panel, oldText=options.text, oldMargin=options.margin;
-        boolean oldVoice=options.voice, oldContrast=options.highContrast, oldMotion=options.reduceMotion;
+        boolean oldContrast=options.highContrast, oldMotion=options.reduceMotion;
         options.read();
         applySidebar();
         if (!settings && (oldGridSize!=options.gridSize || oldPanel!=options.panel || oldText!=options.text || oldMargin!=options.margin ||
-                oldVoice!=options.voice || oldContrast!=options.highContrast || oldMotion!=options.reduceMotion ||
+                (voiceButton!=null)!=showVoiceButton() || oldContrast!=options.highContrast || oldMotion!=options.reduceMotion ||
                 scale!=options.factor(host))) {
             build(false,true);
             makeGrid();
@@ -635,6 +659,7 @@ final class YourTubeSurface extends LinearLayout {
         if (grid==null && (group.getAction()==VideoGroup.ACTION_SYNC ||
                 group.getAction()==VideoGroup.ACTION_REMOVE || group.getAction()==VideoGroup.ACTION_REMOVE_AUTHOR)) return;
         if (grid==null || group.getAction() == VideoGroup.ACTION_REPLACE) {
+            exposure.reset();
             clearPages();
             source.clear();
             homeError=null;
@@ -801,10 +826,19 @@ final class YourTubeSurface extends LinearLayout {
             LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(47),.5f);
             searchSize.rightMargin = px(8);
             top.addView(search,searchSize);
-            if (options.voice && host.canSpeak()) {
-                TextView mic=button("Voice",host::voiceSearch);
-                mic.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_btn_speak_now,0,0,0);
-                top.addView(mic,WRAP_CONTENT,px(47));
+            if (showVoiceButton()) {
+                ImageView mic=voiceButton=new ImageView(host);
+                mic.setImageResource(R.drawable.yt_pref_mic);
+                mic.setContentDescription("Voice search");
+                mic.setPadding(px(12),px(9),px(12),px(9));
+                mic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                mic.setOnClickListener(v->host.voiceSearch());
+                focusStyle(mic,PANEL);
+                top.addView(mic,px(58),px(52));
+                search.setId(View.generateViewId());
+                mic.setId(View.generateViewId());
+                search.setNextFocusRightId(mic.getId());
+                mic.setNextFocusLeftId(search.getId());
             }
             castLabel = new CastIcon(host);
             focusStyle(castLabel,Color.TRANSPARENT);
@@ -838,6 +872,72 @@ final class YourTubeSurface extends LinearLayout {
         currentNav.requestFocus();
         if (prefs) YourTubeMotion.enter(body,px(5));
     }
+    private final FeedExposure exposure=new FeedExposure();
+    private TextView refreshTop, refreshEnd;
+    private final Runnable refreshEdges=this::updateRefreshEdges;
+
+    private TextView refreshButton(LinearLayout feed, boolean top) {
+        TextView chip=button("refresh feed",()->{
+            if (paused || changingSection || waitingForHome || !presenter.isHomeSection() || grid==null) return;
+            grid.requestFocus();
+            selectedId=null;
+            lastSelection=0;
+            grid.setSelection(0);
+            exposure.reset();
+            updateRefreshEdges();
+            presenter.refresh(false);
+        });
+        android.graphics.drawable.Drawable icon=androidx.core.content.ContextCompat.getDrawable(host,R.drawable.ic_refresh_white);
+        int size=px(20);
+        icon.setBounds(0,0,size,size);
+        chip.setCompoundDrawablesRelative(icon,null,null,null);
+        chip.setCompoundDrawablePadding(px(8));
+        chip.setGravity(Gravity.CENTER);
+        chip.setVisibility(GONE);
+        chip.setOnKeyListener((v,key,event)->{
+            if (key!=(top ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP) || grid==null) return false;
+            if (event.getAction()==KeyEvent.ACTION_DOWN) {
+                grid.requestFocus();
+                grid.setSelection(Math.min(lastSelection,cards.size()-1));
+            }
+            return true;
+        });
+        LayoutParams lp=new LayoutParams(WRAP_CONTENT,px(Math.round(42*Math.max(1f,options.font()))));
+        lp.gravity=Gravity.CENTER_HORIZONTAL;
+        feed.addView(chip,lp);
+        return chip;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (refreshTop!=null) updateRefreshEdges();
+    }
+
+    private void updateRefreshEdges() {
+        removeCallbacks(refreshEdges);
+        if (refreshTop==null || grid==null) return;
+        boolean visible=!paused && !changingSection && !waitingForHome && !cards.isEmpty()
+                && grid.isShown() && hasWindowFocus() && presenter.isHomeSection();
+        long delay=exposure.update(android.os.SystemClock.uptimeMillis(),visible);
+        if (!visible) return;
+        if (delay>0) postDelayed(refreshEdges,delay);
+        boolean top=delay==0 && !grid.canScrollVertically(-1);
+        if (top!=(refreshTop.getVisibility()==VISIBLE)) {
+            refreshTop.animate().cancel();
+            refreshTop.setVisibility(top ? VISIBLE : GONE);
+            boolean animate=top && YourTubeMotion.enabled(refreshTop);
+            refreshTop.setTranslationY(animate ? -px(32) : 0);
+            refreshTop.setAlpha(animate ? 0f : 1f);
+            if (animate) refreshTop.animate().translationY(0).alpha(1f).setDuration(280)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+        boolean last=HomeLayoutPolicy.down(grid.getSelectedItemPosition(),grid.getNumColumns(),cards.size())==cards.size();
+        boolean end=last || (grid.getLastVisiblePosition()==cards.size()-1 &&
+                (!grid.canScrollVertically(1) || refreshEnd.getVisibility()==VISIBLE));
+        if (!end && refreshEnd.hasFocus()) grid.requestFocus();
+        refreshEnd.setVisibility(end ? VISIBLE : GONE);
+    }
+
     private void makeGrid() {
         stageFeed();
         LinearLayout feed = line(true);
@@ -847,7 +947,11 @@ final class YourTubeSurface extends LinearLayout {
         empty.setSingleLine(false);
         empty.setMaxLines(2);
         empty.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        offline=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.OfflineView(host);
+        offline.setVisibility(GONE);
+        feed.addView(offline,new LayoutParams(MATCH_PARENT,0,1));
         feed.addView(empty, MATCH_PARENT, px(65));
+        if (presenter.isHomeSection()) refreshTop=refreshButton(feed,true);
         grid = new GridView(host);
         grid.setNumColumns(3);
         grid.setPadding(px(9),px(6),px(9),px(6));
@@ -861,11 +965,20 @@ final class YourTubeSurface extends LinearLayout {
             if (count!=grid.getNumColumns()) grid.setNumColumns(count);
         });
         grid.setOnKeyListener((view,key,event)->{
-            if (view!=grid || key!=KeyEvent.KEYCODE_DPAD_DOWN || event.getAction()!=KeyEvent.ACTION_DOWN)
-                return false;
+            if (view!=grid || event.getAction()!=KeyEvent.ACTION_DOWN) return false;
+            if (key==KeyEvent.KEYCODE_DPAD_UP && refreshTop!=null && refreshTop.isShown() &&
+                    grid.getSelectedItemPosition()<grid.getNumColumns()) return refreshTop.requestFocus();
+            if (key==KeyEvent.KEYCODE_DPAD_UP && voiceButton!=null && presenter.isHomeSection()
+                    && grid.getSelectedItemPosition()<grid.getNumColumns()
+                    && (queue==null || !queue.isShown())) return voiceButton.requestFocus();
+            if (key!=KeyEvent.KEYCODE_DPAD_DOWN) return false;
             int i=grid.getSelectedItemPosition();
             int target=HomeLayoutPolicy.down(i,grid.getNumColumns(),cards.size());
             if (target<0) return false;
+            if (target==cards.size() && refreshEnd!=null) {
+                refreshEnd.setVisibility(VISIBLE);
+                return refreshEnd.requestFocus();
+            }
             if (target==cards.size()) return event.getRepeatCount()==0 && requestPage(cards.get(i).getGroup());
             if (target==i+grid.getNumColumns()) return false;
             // A short last row still has a reachable item even if this column is empty.
@@ -897,14 +1010,29 @@ final class YourTubeSurface extends LinearLayout {
                 }
                 selectedId = v.videoId;
                 lastSelection = i;
+                if (refreshTop!=null) updateRefreshEdges();
                 presenter.onVideoItemSelected(v);
-                if (cards.size()>=6 && i>=cards.size()-4 && requestedAt!=cards.size()) {
+                if ((cards.size()>=6 && i>=cards.size()-4 ||
+                        refreshEnd!=null && HomeLayoutPolicy.down(i,grid.getNumColumns(),cards.size())==cards.size())
+                        && requestedAt!=cards.size()) {
                     requestedAt=cards.size();
                     requestPage(v.getGroup());
                 }
             }
         });
         feed.addView(grid, new LayoutParams(MATCH_PARENT,0,1));
+        if (refreshTop!=null) {
+            refreshEnd=refreshButton(feed,false);
+            grid.setOnScrollListener(new AbsListView.OnScrollListener() {
+                public void onScrollStateChanged(AbsListView v,int state) {}
+                public void onScroll(AbsListView v,int first,int count,int total) {
+                    if (grid==v) {
+                        removeCallbacks(refreshEdges);
+                        post(refreshEdges);
+                    }
+                }
+            });
+        }
         buildPanel(feed,0);
     }
     private void buildPanel(LinearLayout feed,int mode) {
@@ -938,6 +1066,11 @@ final class YourTubeSurface extends LinearLayout {
         return !card.isUnplayable && HomeLayoutPolicy.currentCard(card,source.get(card.videoId),
                 tile==null ? card : tile.getTag()) && (!redrawPending || matchesHome(card,System.currentTimeMillis()));
     }
+    void syncFilters() {
+        options.read();
+        if (!settings) filter();
+        else if (panel!=null && panel.active() && !panel.pages.opened()) panel.refresh();
+    }
     void filter() {
         if (paused || changingSection || grid==null || presenter.getCurrentSection()==null || sectionId!=presenter.getCurrentSection().getId()) return;
         boolean initial = (!previewSection && first==null && currentNav.hasFocus()) || empty.hasFocus() || grid.hasFocus();
@@ -963,12 +1096,17 @@ final class YourTubeSurface extends LinearLayout {
         }
         boolean none = cards.isEmpty();
         if (none && waitingForHome) stageFeed();
-        if (none) updateEmptyAction();
+        if (none) updateEmptyAction(); else offline.setVisibility(GONE);
         empty.setVisibility(none ? (waitingForHome ? INVISIBLE : VISIBLE) : GONE);
         grid.setVisibility(none ? GONE : VISIBLE);
         ((Videos) grid.getAdapter()).notifyDataSetChanged();
         first = none ? (waitingForHome?null:empty) : grid;
         if (first!=null) revealFeed();
+        if (none && refreshTop!=null) {
+            refreshTop.setVisibility(GONE);
+            refreshEnd.setVisibility(GONE);
+        }
+        updateRefreshEdges();
         if (initial && first!=null) first.requestFocus();
         if (!none) grid.setSelection(index >= 0 ? index : Math.min(lastSelection,cards.size()-1));
         if (!libraryPage() && !groups.isEmpty() && cards.size()<2*Math.max(3,grid.getNumColumns()) && fillBudget>0) {
@@ -979,9 +1117,11 @@ final class YourTubeSurface extends LinearLayout {
     private class Tile extends LinearLayout {
         final ProgressBar watched = new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
         final ImageView photo = image(10);
+        final ChannelPicture creator = new ChannelPicture(host);
         final TextView badge = label("",15,WHITE,true);
-        final TextView title = label("",18,WHITE,true);
-        final TextView sub = label("",15,MUTED,false);
+        final TextView title = label("",18,Color.WHITE,true);
+        final TextView channel = label("",15,options.highContrast ? Color.WHITE : CardMetadata.CHANNEL,false);
+        final TextView views = label("",15,CardMetadata.VIEWS,false);
         final FrameLayout frame = new FrameLayout(host);
         Tile() {
             super(host);
@@ -990,7 +1130,8 @@ final class YourTubeSurface extends LinearLayout {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             frame.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            sub.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            channel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            views.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             setPadding(px(5),px(5),px(5),0);
             StateListDrawable selection = new StateListDrawable();
             selection.addState(new int[]{android.R.attr.state_selected}, box(0xff24262c,13,WHITE));
@@ -1006,14 +1147,21 @@ final class YourTubeSurface extends LinearLayout {
             watched.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
             frame.addView(watched,new FrameLayout.LayoutParams(MATCH_PARENT,px(8),Gravity.BOTTOM));
             addView(frame,MATCH_PARENT,px(170));
-            title.setSingleLine(false);
-            title.setMaxLines(2);
-            title.setGravity(Gravity.TOP);
+            LinearLayout details=new LinearLayout(host);
+            LayoutParams portrait=new LayoutParams(px(36),px(36));
+            portrait.setMargins(px(4),px(8),px(6),0);
+            details.addView(creator,portrait);
+            LinearLayout lines=new LinearLayout(host);
+            lines.setOrientation(VERTICAL);
             title.setPadding(px(4),px(6),px(4),0);
-            addView(title,MATCH_PARENT,Math.max(px(Math.round(52*options.font())),
-                    title.getLineHeight()*2+title.getPaddingTop()));
-            sub.setPadding(px(4),0,px(4),0);
-            addView(sub,MATCH_PARENT,Math.max(px(28),sub.getLineHeight()));
+            lines.addView(title,MATCH_PARENT,title.getLineHeight()+px(8));
+            for (TextView line : new TextView[]{channel,views}) {
+                line.setPadding(px(4),0,px(4),0);
+                lines.addView(line,MATCH_PARENT,line.getLineHeight()+px(3));
+            }
+            details.addView(lines,new LayoutParams(0,WRAP_CONTENT,1));
+            addView(details,MATCH_PARENT,WRAP_CONTENT);
+            setPadding(px(5),px(5),px(5),px(5));
         }
         void bind(Video v, int width) {
             setTag(v);
@@ -1023,16 +1171,17 @@ final class YourTubeSurface extends LinearLayout {
             String replacement = da.isDeArrowEnabled() && da.isReplaceTitlesEnabled() ? v.deArrowTitle :
                     MainUIData.instance(host).isUnlocalizedTitlesEnabled() ? v.unlocalizedTitle : null;
             title.setText(TextUtils.isEmpty(replacement) ? v.title : replacement);
-            String age = FeedFilter.ageText(FeedOptions.uploadText(v));
-            String author = v.getAuthor();
-            sub.setText(age == null ? v.getSecondTitle() : TextUtils.isEmpty(author) ? age : age+"  ·  "+author);
+            CardMetadata meta = new CardMetadata(v);
+            creator.bind(v.hasVideo()?v:null,meta.channel);
+            channel.setText(v.hasVideo() ? meta.channel : v.getSecondTitle());
+            views.setText(v.hasVideo() ? meta.views : "");
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
                     HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);
             float progress = TextUtils.isEmpty(v.videoId)?0:options.progress(v);
             watched.setVisibility(options.markers && progress>0 ? VISIBLE : GONE);
             watched.setProgress(Math.round(progress));
-            setContentDescription(HomeLayoutPolicy.describe(title.getText(),sub.getText(),badge.getText(),
+            setContentDescription(HomeLayoutPolicy.describe(title.getText(),v.hasVideo() ? meta.description() : channel.getText(),badge.getText(),
                     options.markers ? Math.round(progress) : 0));
         }
     }

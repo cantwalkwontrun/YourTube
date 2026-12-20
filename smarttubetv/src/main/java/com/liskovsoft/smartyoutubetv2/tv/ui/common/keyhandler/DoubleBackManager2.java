@@ -36,7 +36,9 @@ public class DoubleBackManager2 {
 
     private void showMsg() {
         if (mRepeatCount == (DEFAULT_REPEAT_COUNT - 1)) {
-            MessageHelpers.showMessage(mContext, R.string.msg_press_again_to_exit);
+            if ("app.yourtube.mobile".equals(mContext.getPackageName()))
+                com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneNotice.show(mContext,mContext.getString(R.string.msg_press_again_to_exit));
+            else MessageHelpers.showMessage(mContext, R.string.msg_press_again_to_exit);
             mMsgShownTimeMs = System.currentTimeMillis();
         }
     }

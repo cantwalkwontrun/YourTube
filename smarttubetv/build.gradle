@@ -1,6 +1,8 @@
 apply from: gradle.ext.sharedModulesConstants
 
 apply plugin: 'com.android.application'
+def phoneBuild = project.hasProperty('yourtubeMobile')
+if (phoneBuild) buildDir = file('build/mobile')
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
@@ -26,8 +28,8 @@ android {
         applicationId "app.smarttube"
         minSdkVersion project.properties.minSdkVersion
         targetSdkVersion project.properties.targetSdkVersion
-        versionCode 2521
-        versionName "1.0"
+        versionCode 2526
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
 
@@ -92,7 +94,7 @@ android {
     // https://stackoverflow.com/questions/18332474/how-to-set-versionname-in-apk-filename-using-gradle
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            def project = "YourTube"
+            def project = phoneBuild ? "YourTubeMobile" : "YourTube"
             def flavor = variant.productFlavors[-1].name.substring(2) // remove st prefix
             def buildType = variant.buildType.name.take(1)
             def version = variant.versionName
@@ -128,13 +130,21 @@ android {
     flavorDimensions "default"
 
     // NOTE: The main goal of prefixing a flavor is to group flavors' folders together
+    sourceSets {
+        main.java.srcDir(phoneBuild ? 'src/phone/java' : 'src/television/java')
+        if (phoneBuild) {
+            main.res.srcDir('src/phone/res')
+            test.java.srcDir('src/phoneTest/java')
+        }
+
+    }
     productFlavors {
         stbeta {
             applicationId "org.smarttube.beta"
             targetSdkVersion project.properties.compileSdkVersion
         }
         ststable {
-            applicationId "app.yourtube.tv"
+            applicationId (phoneBuild ? "app.yourtube.mobile" : "app.yourtube.tv")
             minSdkVersion 21
             targetSdkVersion project.properties.compileSdkVersion
         }
@@ -150,6 +160,8 @@ android {
         }
     }
 }
+
+if (phoneBuild) android.sourceSets.main.manifest.srcFile 'src/phone/AndroidManifest.xml'
 
 dependencies {
     implementation 'com.google.zxing:core:3.5.3'

@@ -54,7 +54,10 @@ public class CommentsController extends BasePlayerController {
     }
 
     private void openCommentsDialog() {
-        fitVideoIntoDialog();
+        // The phone sheet already starts below the video. TV scales into a side panel.
+        if (getContext() == null || !"app.yourtube.mobile".equals(getContext().getPackageName())) {
+            fitVideoIntoDialog();
+        }
 
         disposeActions();
 
@@ -183,14 +186,24 @@ public class CommentsController extends BasePlayerController {
         appDialogPresenter.showDialog();
     }
 
+    private final java.util.Set<String> pendingVotes = new java.util.HashSet<>();
+
     private void toggleLike(CommentsReceiver receiver, CommentItem commentItem) {
-        MyCommentItem myCommentItem = MyCommentItem.from(commentItem);
-        myCommentItem.setLiked(!myCommentItem.isLiked());
-
-        receiver.sync(myCommentItem);
-
-        RxHelper.execute(
-                getCommentsService().toggleLikeObserve(commentItem.getNestedCommentsKey()), e -> MessageHelpers.showMessage(getContext(), e.getMessage()));
+        String key=commentItem.getNestedCommentsKey();
+        if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
+        String original=mCommentsKey;
+        getCommentsService().toggleLikeObserve(key)
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .doFinally(()->pendingVotes.remove(key))
+            .subscribe(ignored->{}, error->{
+                if (Helpers.equals(original,mCommentsKey) && getContext()!=null)
+                    MessageHelpers.showMessage(getContext(),"Could not update comment like");
+            },()->{
+                if (!Helpers.equals(original,mCommentsKey)) return;
+                MyCommentItem updated=MyCommentItem.from(commentItem);
+                updated.setLiked(!updated.isLiked());
+                receiver.sync(updated);
+            });
     }
 
     private static final class MyCommentItem implements CommentItem {

@@ -379,10 +379,9 @@ public class YouTubeMediaItemService implements MediaItemService {
         getPlaylistService().removePlaylist(playlistId);
     }
 
-    private void createPlaylist(String playlistName, String videoId) {
+    public String createPlaylist(String playlistName, String videoId) {
         checkSigned();
-
-        getPlaylistService().createPlaylist(playlistName, videoId);
+        return getPlaylistService().createPlaylist(playlistName, videoId);
     }
 
     private void createPlaylist(String playlistName, @Nullable MediaItem item) {
@@ -550,6 +549,10 @@ public class YouTubeMediaItemService implements MediaItemService {
     }
 
     @NonNull
+    public static String cardAvatar(String videoId,String channelId) {
+        return getWatchNextService().getCardAvatar(videoId,channelId);
+    }
+
     private static WatchNextService getWatchNextService() {
         return WatchNextServiceWrapper.INSTANCE;
     }

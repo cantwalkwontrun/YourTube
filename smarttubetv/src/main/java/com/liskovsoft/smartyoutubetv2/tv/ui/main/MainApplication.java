@@ -86,6 +86,8 @@ public class MainApplication extends MultiDexApplication implements Configuratio
 
         setupGlobalExceptionHandler();
         setupViewManager();
+        com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.setActionIcon(
+                com.liskovsoft.smartyoutubetv2.tv.ui.browse.MenuIcons::attach);
         // A live stream with only a SABR URL is asked its head over it, before the player exists (e.g. a prefetch)
         ExoMediaSourceFactory.installSabrLiveHead();
     }

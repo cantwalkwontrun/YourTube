@@ -1,0 +1,5 @@
+<resources>
+    <string name="yt_offline_tummy">My tummy is buffering.</string>
+    <string name="yt_offline_help">Cannot reach YouTube. Check your internet connection and try again.</string>
+    <string name="yt_offline_retry">Try again</string>
+</resources>

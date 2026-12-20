@@ -1,0 +1,84 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
+
+/** Keep the active decoder in the player until the browser takes over its output. */
+final class PhoneCollapse {
+    private final View surface,controls,details,backdrop;
+    private final Rect target;
+    private final Runnable commit,cleanup;
+    private ValueAnimator animator;
+    private float progress;
+    private boolean finished;
+
+    PhoneCollapse(View home,View surface,View controls,View details,Rect target,Runnable commit,Runnable cleanup){
+        this.surface=surface;
+        this.controls=controls;
+        this.details=details;
+        this.target=target;
+        this.commit=commit;
+        this.cleanup=cleanup;
+        backdrop=new View(surface.getContext()){
+            @Override protected void onDraw(Canvas canvas){
+                if(home.isAttachedToWindow())home.draw(canvas);
+            }
+        };
+        backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((ViewGroup)surface.getParent()).addView(backdrop,0,new ViewGroup.LayoutParams(-1,-1));
+        surface.setPivotX(0);
+        surface.setPivotY(0);
+    }
+
+    private void apply(float fraction){
+        progress=fraction;
+        float scale=1+(target.width()/(float)surface.getWidth()-1)*fraction;
+        surface.setScaleX(scale);
+        surface.setScaleY(scale);
+        surface.setTranslationX((target.left-surface.getLeft())*fraction);
+        surface.setTranslationY((target.top-surface.getTop())*fraction);
+        controls.setAlpha(Math.max(0,1-5*fraction));
+        details.setTranslationY(details.getHeight()*fraction);
+        details.setAlpha(Math.max(0,1-2*fraction));
+        backdrop.setAlpha(Math.min(1,4*fraction));
+    }
+    void drag(float distance){
+        if(animator==null && !finished)
+            apply(Math.max(0,Math.min(1,distance/Math.max(surface.getHeight(),target.top-surface.getTop()))));
+    }
+    void release(){finish(progress>=.22f);}
+    void finish(boolean minimise){
+        if(animator!=null || finished)return;
+        float end=minimise?1:0;
+        animator=ValueAnimator.ofFloat(progress,end);
+        animator.setInterpolator(new PathInterpolator(.2f,0,.15f,1));
+        animator.setDuration(Math.round(110+160*Math.abs(end-progress)));
+        animator.addUpdateListener(a->apply((float)a.getAnimatedValue()));
+        animator.addListener(new AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(Animator a){
+                if(minimise){
+                    finished=true;
+                    commit.run();
+                    surface.postDelayed(PhoneCollapse.this::reset,650);
+                }else reset();
+            }
+        });
+        animator.start();
+    }
+    void reset(){
+        if(backdrop.getParent()==null)return;
+        if(animator!=null){
+            animator.removeAllListeners();
+            animator.cancel();
+        }
+        apply(0);
+        ((ViewGroup)backdrop.getParent()).removeView(backdrop);
+        cleanup.run();
+    }
+}

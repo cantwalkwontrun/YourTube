@@ -20,7 +20,8 @@ internal object CommentsServiceInt {
         val commentsResult = getCommentsResult(key)
         val activeCommentItem = commentsResult?.getActiveCommentItem()
         val likeParam = activeCommentItem?.let { if (it.isLiked == true) it.getUnLikeParams() else it.getLikeParams() }
-        likeParam?.let { getActionResult(it) }
+        check(!likeParam.isNullOrBlank()) { "Comment action unavailable" }
+        RetrofitHelper.requireMutation(mApi.commentAction(CommentsApiParams.getActionQuery(likeParam)))
     }
 
     fun toggleDislike(key: String) {

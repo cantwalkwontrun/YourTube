@@ -378,7 +378,7 @@ public class MediaServiceData {
         }
 
         mGlobalPrefs.setMediaServiceData(
-                Helpers.mergeData(null, mScreenId, mDeviceId, mOldAppVersion,
+                Helpers.mergeData(null, mScreenId == null ? null : mScreenId.serialize(), mDeviceId, mOldAppVersion,
                         mClientType, null, null, null, null, null,
                         null, mEnabledFormats, null, null, mPoToken, mAppInfo,
                         null, mClientData, mHiddenContent, mIsMoreSubtitlesUnlocked,

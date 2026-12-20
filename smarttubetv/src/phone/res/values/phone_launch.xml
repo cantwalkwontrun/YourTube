@@ -1,0 +1,5 @@
+<resources>
+    <style name="YourTubePhoneLaunch" parent="App.Theme.Leanback.Browse">
+        <item name="android:windowBackground">#0B0C10</item>
+    </style>
+</resources>

@@ -4,6 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomeLayoutPolicyTest {
+    @Test public void separateMetadataLines() {
+        assertEquals("Channel\n1.4M views",new CardMetadata("Channel",null,"Channel • 1.4M views • yesterday").description());
+        assertEquals("1,243 views",new CardMetadata("1,243 views",null,"1,243 views · yesterday").description());
+        assertEquals("Studio 42",new CardMetadata("Studio 42",null,"Studio 42").description());
+        assertEquals("Channel\n12 watching",new CardMetadata("Channel","12 watching",null).description());
+    }
     @Test public void sidebarOpensOnlyAtGridEdge() {
         for (int columns=1; columns<=5; columns++) {
             for (int i=0;i<30;i++) assertEquals(i%columns==0,HomeLayoutPolicy.firstColumn(i,columns));

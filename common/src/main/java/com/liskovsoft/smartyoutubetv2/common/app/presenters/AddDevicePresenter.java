@@ -62,7 +62,7 @@ public class AddDevicePresenter extends BasePresenter<AddDeviceView> {
                         error -> {
                             Log.e(TAG, "Get pairing code error: %s", error.getMessage());
                             if (getView() != null) {
-                                getView().showCode(error.getMessage());
+                                getView().showCode(ConnectionFailure.message(error));
                             }
                         }
                 );

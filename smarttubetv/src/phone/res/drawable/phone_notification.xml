@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Monochrome folded frame. Transparent seams preserve the folds when Android tints it. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M5,2.5 H13.2 L17.5,6 H5.6 Q4.5,6 4.5,7.2 V20.9 Q1,20 1,16.5 V7.5 Q1,2.5 5,2.5 Z
+        M14.7,2.5 H18.5 Q23,2.5 23,7.5 V16.5 Q23,21.5 18.5,21.5 H10.8 L6.5,18 H18.4 Q19.5,18 19.5,16.8 V6.55 Z
+        M5.4,17.95 L9.35,21.5 H5.4 Z
+        M9.5,8.9 Q9.5,8.1 10.25,8.5 L15.8,11.55 Q16.55,12 15.8,12.45 L10.25,15.5 Q9.5,15.9 9.5,15.1 Z"/>
+</vector>

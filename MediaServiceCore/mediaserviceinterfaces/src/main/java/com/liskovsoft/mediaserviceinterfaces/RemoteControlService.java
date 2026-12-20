@@ -18,6 +18,9 @@ public interface RemoteControlService {
     // RxJava interfaces
     Observable<String> getPairingCodeObserve();
     Observable<Command> getCommandObserve();
+    default Observable<Command> getCommandObserve(long pausedPositionMs, long durationMs) {
+        return getCommandObserve();
+    }
     Observable<Void> postStartPlayingObserve(String videoId, long positionMs, long durationMs, int state);
     default Observable<Void> postStartPlayingObserve(String videoId, long positionMs, long durationMs, int state, int occurrence) {
         return postStartPlayingObserve(videoId, positionMs, durationMs, state);

@@ -263,7 +263,13 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         mRemoteControlData = RemoteControlData.instance(context);
         if (mResume.contains("saved")) mResume.edit().remove("saved").apply();
         mRemoteControlData.setOnChange(this);
-        tryListening();
+        if (mRemoteControlData.isRemoteListeningEnabled() && mRemoteControlData.isConnectedBefore()) {
+            // Only the first subscription after process creation may announce a
+            // saved pause. Five-minute renewals must report the live player.
+            startListeningInt(savedCast() != null);
+        } else {
+            tryListening();
+        }
     }
 
     @Override
@@ -650,6 +656,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void startListeningInt() {
+        startListeningInt(false);
+    }
+
+    private void startListeningInt(boolean restoring) {
         if (mListeningAction != null && !mListeningAction.isDisposed()) {
             return;
         }
@@ -658,7 +668,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         mBinding = true;
         mRetryAt = mBoundAt = 0;
         final int generation = mGeneration;
-        mListeningAction = mRemoteControlService.getCommandObserve().subscribe(
+        Observable<Command> commands = restoring
+                ? mRemoteControlService.getCommandObserve(mResume.getLong("position", -1), mResume.getLong("duration", -1))
+                : mRemoteControlService.getCommandObserve();
+        mListeningAction = commands.subscribe(
                 command -> {
                     if (generation == mGeneration) processCommand(command);
                 },

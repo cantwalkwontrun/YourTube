@@ -263,6 +263,7 @@ public class MotherActivity extends FragmentActivity {
     }
 
     private void initDpi() {
+        if ("app.yourtube.mobile".equals(getPackageName())) return;
         getResources().getDisplayMetrics().setTo(getDisplayMetrics(this));
     }
 

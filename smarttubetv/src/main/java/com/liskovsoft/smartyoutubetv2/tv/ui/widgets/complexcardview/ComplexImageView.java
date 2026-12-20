@@ -109,7 +109,8 @@ public class ComplexImageView extends RelativeLayout {
             return;
         }
 
-        mBadgeText.setBackgroundColor(color);
+        mBadgeText.setBackgroundResource(R.drawable.yt_thumbnail_badge);
+        ((android.graphics.drawable.GradientDrawable) mBadgeText.getBackground().mutate()).setColor(color);
     }
 
     /**

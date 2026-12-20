@@ -105,6 +105,8 @@ open class BaseMediaItem : MediaItem {
         _titleItem = title
     }
 
+    override fun getCardViews(): CharSequence? = viewCountText
+
     override fun getSecondTitle(): CharSequence? {
         return _secondTitleItem
     }

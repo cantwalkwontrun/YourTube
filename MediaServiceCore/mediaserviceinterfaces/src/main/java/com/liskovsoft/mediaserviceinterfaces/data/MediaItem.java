@@ -39,6 +39,7 @@ public interface MediaItem {
      * Additional video info such as user, published etc.
      */
     CharSequence getSecondTitle();
+    default CharSequence getCardViews() { return null; }
     String getVideoId();
     /**
      * Mime content type.<br/>

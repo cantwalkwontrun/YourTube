@@ -42,8 +42,13 @@ class YouTubeRemoteControlService implements RemoteControlService {
 
     @Override
     public Observable<Command> getCommandObserve() {
+        return getCommandObserve(-1, -1);
+    }
+
+    @Override
+    public Observable<Command> getCommandObserve(long pausedPositionMs, long durationMs) {
         return RxHelper.createLong(emitter -> {
-            LoungeService.Stream stream = new LoungeService.Stream();
+            LoungeService.Stream stream = new LoungeService.Stream(pausedPositionMs, durationMs);
             emitter.setCancellable(stream::cancel);
             getLoungeService().startListening(stream, info -> {
                 if (emitter.isDisposed()) return;

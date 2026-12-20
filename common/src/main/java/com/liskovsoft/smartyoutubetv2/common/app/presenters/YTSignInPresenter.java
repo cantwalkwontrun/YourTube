@@ -70,7 +70,7 @@ public class YTSignInPresenter extends SignInPresenter {
                         error -> {
                             Log.e(TAG, "Sign in error: %s", error.getMessage());
                             if (getView() != null) {
-                                getView().showCode(error.getMessage(), "");
+                                getView().showFailure(error);
                             }
                         },
                         () -> {

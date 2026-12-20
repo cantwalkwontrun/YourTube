@@ -46,6 +46,7 @@ public final class CastIcon extends View {
 
     public void updateReceiver(RemoteController receiver) {
         setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (NearbyLink.casting()) {update(true);return;}
         if (receiver!=null && receiver.isDisconnectingDevice()) display(true,"Pausing and disconnecting device");
         else if (receiver!=null && receiver.isReconnectingDevice()) display(false,"Reconnecting to phone");
         else update(receiver!=null && receiver.isCastConnected());
@@ -71,6 +72,12 @@ public final class CastIcon extends View {
 
     public void showOptions() {
         Context ctx = getContext();
+        if (NearbyLink.casting()) {
+            new YourTubeDialog.Builder(ctx).setTitle("YourTube Mobile")
+                .setPositiveButton("Disconnect device",(d,i)->NearbyLink.endCast())
+                .setNegativeButton("Cancel",null).show();
+            return;
+        }
         RemoteController receiver = PlaybackPresenter.instance(ctx).getController(RemoteController.class);
         if (receiver!=null && (receiver.isDisconnectingDevice() || receiver.isReconnectingDevice())) {
             updateReceiver(receiver);
@@ -83,6 +90,8 @@ public final class CastIcon extends View {
                     .setMessage("Open YouTube on your phone and choose Cast, then Link with TV code.");
             if (!com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled())
                 dialog.setPositiveButton("Link with TV code",(d,i)->link());
+            if(ctx instanceof android.app.Activity && !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled())
+                dialog.setNeutralButton("Nearby link",(d,i)->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment.requestUnlock((android.app.Activity)ctx,()->NearbyLink.choose((android.app.Activity)ctx)));
             dialog.setNegativeButton("Close",null).show();
             return;
         }

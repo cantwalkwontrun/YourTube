@@ -151,6 +151,8 @@ public class ViewManager {
                 try {
                     Log.d(TAG, "Launching parent activity: " + parentActivity.getSimpleName());
                     Intent intent = new Intent(activity, parentActivity);
+                    if ("app.yourtube.mobile".equals(activity.getPackageName()) && parentActivity==mRootActivity)
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
 
                     safeStartActivity(activity, intent);
                 } catch (ActivityNotFoundException e) {

@@ -19,7 +19,7 @@ public class PlaylistApiHelper {
             "\"actions\":[{\"playlistName\":%s,\"action\":\"ACTION_SET_PLAYLIST_NAME\"}]";
     private static final String SAVE_REMOVE_PLAYLIST_QUERY = "\"target\":{\"playlistId\":\"%s\"}";
     private static final String CREATE_PLAYLIST_QUERY = "\"title\":%s";
-    private static final String CREATE_PLAYLIST_AND_ADD_QUERY = "\"title\":%s,\"videoIds\":[\"%s\"]";
+    private static final String CREATE_PLAYLIST_AND_ADD_QUERY = "\"title\":%s,\"privacyStatus\":\"PRIVATE\",\"videoIds\":[\"%s\"]";
 
     public static String getPlaylistsInfoQuery(String videoId) {
         String queryTemplate = String.format(PLAYLISTS_INFO_QUERY, videoId);

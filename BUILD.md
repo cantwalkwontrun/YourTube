@@ -13,6 +13,8 @@ python prepare_sources.py
 ./gradlew :smarttubetv:assembleStstableRelease
 ~~~
 
+For Android phones, run `./gradlew -PyourtubeMobile :smarttubetv:assembleStstableRelease`. Mobile APKs go to `smarttubetv/build/mobile/outputs/apk/ststable/release`. Run the TV and mobile builds sequentially because they share build outputs.
+
 On Windows, run the last command with .\gradlew.bat. For an existing clone, run git submodule update --init SharedModules first.
 
 The Python step downloads nine unchanged Kotlin client files from a pinned MediaServiceCore commit and verifies each SHA-256 against [the manifest](upstream-sources.json). It refuses to overwrite an edited file. These files are ignored by Git and are required to compile. Upstream account test captures and developer-specific publishing configuration are excluded.

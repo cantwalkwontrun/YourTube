@@ -23,11 +23,28 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
 public class AppDialogActivity extends MotherActivity {
     private static final String TAG = AppDialogActivity.class.getSimpleName();
     private AppDialogFragment mFragment;
+    private com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView mobile;
+    private com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter presenter;
+    private boolean closed;
+    @Override protected void onDestroy() {
+        if (presenter!=null && presenter.getView()==mobile) presenter.onViewDestroyed();
+        super.onDestroy();
+    }
+    @Override public void onBackPressed() {
+        if(mobile!=null) mobile.goBack(); else super.onBackPressed();
+    }
     private GlobalKeyTranslator mGlobalKeyTranslator;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if ("app.yourtube.mobile".equals(getPackageName())) {
+            mobile=com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.dialog(this);
+            presenter=com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter.instance(this);
+            presenter.setView(mobile);
+            presenter.onViewInitialized();
+            return;
+        }
         setContentView(R.layout.fragment_app_settings);
         // Can't use getSupportFragmentManager because AppDialogFragment isn't subclass of androidx fragment
         mFragment = (AppDialogFragment) getFragmentManager().findFragmentById(R.id.app_settings_fragment);
@@ -61,6 +78,7 @@ public class AppDialogActivity extends MotherActivity {
         //}
 
         //return mGlobalKeyTranslator.translate(event) || super.dispatchKeyEvent(event);
+        if(mobile!=null) return super.dispatchKeyEvent(event);
         KeyEvent newEvent = mGlobalKeyTranslator.translate(event);
         return handleNavigation(newEvent) || super.dispatchKeyEvent(newEvent);
     }
@@ -99,6 +117,10 @@ public class AppDialogActivity extends MotherActivity {
     @Override
     public void finish() {
         // NOTE: Fragment's onDestroy/onDestroyView are not reliable way to catch dialog finish
+        if(mobile!=null && !closed) {
+            closed=true;
+            presenter.onFinish();
+        }
         Log.d(TAG, "Dialog finish");
         if (mFragment != null) { // fragment isn't created yet (expandable = true)
             // Fix touchscreen/mouse DPAD emulation on API 28+

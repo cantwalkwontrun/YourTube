@@ -1,0 +1,2620 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
+import android.app.*;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.*;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.*;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorPanel;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorAccount;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import android.text.TextUtils;
+import android.os.*;
+import com.bumptech.glide.Glide;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.*;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.prefs.*;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
+import io.reactivex.Observable;
+import io.reactivex.disposables.Disposable;
+import java.util.*;
+import org.json.*;
+
+public final class PhoneScreen extends LinearLayout {
+    private static final int BG=0xff0b0c10, INK=0xffdedfe4, RED=0xffff493a;
+    private static java.lang.ref.WeakReference<PhoneScreen> browser=new java.lang.ref.WeakReference<>(null);
+    private PhoneMini mini;
+    private boolean inPip;
+    private final Activity host;
+    private final PlaybackActivity playback;
+    private final PlaybackPresenter presenter;
+    private final FeedOptions options;
+    private final CastIcon cast;
+    private final ScrollView scroll;
+    private final HomePull pull;
+    private final LinearLayout feed, nav, transport;
+    private final LinearLayout dock,queueRows;
+    private final ScrollView queueScroll;
+    private boolean expanded;
+    private String queueKey="";
+    private Video queueCurrent;
+    private final Set<Video> queueItems=Collections.newSetFromMap(new IdentityHashMap<Video,Boolean>());
+    private final List<Video> videos=new ArrayList<>();
+    private final Set<String> ids=new HashSet<>();
+    private Disposable loading, branding, playlists, channelRequest;
+    private final LinearLayout channelPanel;
+    private HorizontalScrollView channelStrip;
+    private final List<MediaItem> subscriptions=new ArrayList<>();
+    private MediaItem chosenPlaylist;
+    private final ArrayDeque<Video> pendingCards=new ArrayDeque<>();
+    private boolean compactCards;
+    private final Map<String,Runnable> renderers=new HashMap<>();
+    private PhoneTabs navigation;
+    private long downloadsRevision;
+    private TextView transfer;
+    private PhonePages pages=new PhonePages();
+    private PhonePages.Position restore;
+    private String owner;
+    private int page=-1;
+    private String query="", signature="", filters="";
+    private boolean first;
+    private View videoSurface;
+    private PhonePlayerOverlay spacer;
+    private LinearLayout header, belowVideo;
+    private FrameLayout castSlot;
+    private ImageView fullButton, captionsButton;
+    private boolean fullScreen, remotePlayer;
+    private int previousOrientation, previousUi;
+    private final Rect bars=new Rect();
+    private TextView title, time;
+    private ImageView pause;
+    private SeekBar seek;
+
+    public static Runnable media(android.content.Context context,android.support.v4.media.session.MediaSessionCompat session) {
+        return new PhoneMedia(context,session)::close;
+    }
+    public static boolean open(Activity a) {
+        PhoneScreen screen=new PhoneScreen(a);
+        if(screen.playback==null){
+            browser=new java.lang.ref.WeakReference<>(screen);
+            FrameLayout root=new FrameLayout(a);
+            root.addView(screen,-1,-1);
+            screen.mini=new PhoneMini(a,()->com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(a).startView(PlaybackView.class));
+            root.addView(screen.mini,-1,-1);
+            a.setContentView(root);
+        }
+        else {
+            screen.videoSurface=((ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
+            a.addContentView(screen,new ViewGroup.LayoutParams(-1,-1));
+        }
+        if(screen.checkLock())return true;
+        Video opening=screen.presenter.getVideo();
+        if(screen.playback!=null && opening!=null && opening.playDownload) {
+            screen.show(PhoneTabs.DOWNLOADS,"");
+        } else screen.show(screen.navigation.page(0),"");
+        return true;
+    }
+    private static PhoneScreen find(Activity host){
+        View content=host.findViewById(android.R.id.content);
+        return content==null?null:content.findViewWithTag("mobileRoot");
+    }
+    public static boolean leave(Activity host){
+        PhoneScreen screen=find(host);
+        if(screen==null || Build.VERSION.SDK_INT<26 || screen.inPip || NearbyLink.casting()
+            || !host.getPackageManager().hasSystemFeature("android.software.picture_in_picture"))return false;
+        int mode=screen.options.player.getBackgroundMode();
+        if(mode!=PlayerData.BACKGROUND_MODE_PIP && (mode!=PlayerData.BACKGROUND_MODE_DEFAULT || screen.flag("noPip")))return false;
+        PlaybackView player=screen.presenter.getPlayer();
+        if(player==null || !player.isEngineInitialized() || !player.getPlayWhenReady()
+            || screen.mini!=null && screen.mini.getVisibility()!=VISIBLE)return false;
+        try{
+            android.app.PictureInPictureParams.Builder params=new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(16,9));
+            Rect bounds=new Rect();
+            View source=screen.mini!=null?screen.mini.pictureView():screen.videoSurface;
+            if(source!=null && source.getGlobalVisibleRect(bounds))params.setSourceRectHint(bounds);
+            boolean entered=host.enterPictureInPictureMode(params.build());
+            if(entered)pip(host,true);
+            return entered;
+        }catch(IllegalStateException|IllegalArgumentException ignored){return false;}
+    }
+    public static void pip(Activity host,boolean enabled){
+        PhoneScreen screen=find(host);
+        if(screen==null)return;
+        screen.inPip=enabled;
+        if(screen.mini!=null)screen.mini.pip(enabled);
+        else {
+            screen.applyPlayerInsets();
+            if(!enabled && screen.fullScreen)screen.immersive();
+            screen.requestLayout();
+        }
+        screen.setVisibility(enabled?INVISIBLE:VISIBLE);
+    }
+    public static boolean keepOnLock(Activity host){
+        if(host==null || host.isFinishing() || host.isChangingConfigurations() || NearbyLink.casting())return false;
+        PowerManager power=(PowerManager)host.getSystemService(Activity.POWER_SERVICE);
+        KeyguardManager guard=(KeyguardManager)host.getSystemService(Activity.KEYGUARD_SERVICE);
+        return power!=null && !power.isInteractive() || guard!=null && guard.isKeyguardLocked();
+    }
+    public static void stopped(Activity host){
+        PhoneScreen screen=find(host);
+        if(screen!=null && screen.mini!=null && screen.inPip && !host.isChangingConfigurations()){
+            if(keepOnLock(host))return;
+            screen.mini.stop();
+            pip(host,false);
+        }
+    }
+    private void browse(int target){
+        PhoneScreen parent=browser.get();
+        if(playback!=null && parent!=null && parent.isAttachedToWindow() && !parent.host.isFinishing() && !NearbyLink.casting()){
+            parent.show(target,"");
+            minimise();
+        }else show(target,"");
+    }
+    public static boolean back(Activity a) {
+        PhoneScreen screen=a.findViewById(android.R.id.content).findViewWithTag("mobileRoot");
+        if(screen==null)return false;
+        if(screen.lockPanel!=null)return false;
+        if(screen.fullScreen){screen.fullScreen(false);return true;}
+        if(screen.expanded){screen.expandQueue(false);return true;}
+        if(screen.chatOpen){screen.closeChat(true);return true;}
+        if(screen.searchPanel.getVisibility()==VISIBLE && !screen.searchPage()){
+            screen.closeSearch();
+            return true;
+        }
+        if(!screen.pages.hasParent()){
+            if(screen.playback!=null)return screen.collapse();
+            if(screen.page==screen.navigation.page(0) && screen.query.isEmpty())return false;
+        }
+        screen.rememberPage();
+        screen.display(screen.pages.back(screen.navigation.page(0)));
+        return true;
+    }
+    private int dp(int n) {return Math.round(n*getResources().getDisplayMetrics().density);}
+    private LinearLayout row() {
+        LinearLayout l=new LinearLayout(host);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBackgroundColor(BG);
+        return l;
+    }
+    private TextView label(CharSequence text,int sp,int color) {
+        TextView t=new TextView(host);
+        t.setText(text); t.setTextSize(sp+(options!=null && sp>11 && flag("large")?2:0)); t.setTextColor(options!=null && options.highContrast && color!=RED?-1:color);t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(10),dp(3),dp(10),dp(3));
+        t.setMaxLines(2);t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+    private ImageView icon(int id,String name,Runnable click) {
+        ImageView i=new ImageView(host);
+        i.setImageResource(id);i.setColorFilter(Color.WHITE);i.setContentDescription(name);
+        i.setPadding(dp(12),dp(12),dp(12),dp(12));PhoneMotion.responsive(i);i.setOnClickListener(v->click.run());
+        return i;
+    }
+    private void action(LinearLayout l,int id,String name,Runnable r) {l.addView(icon(id,name,r),dp(48),dp(48));}
+    private PhoneScreen(Activity a) {
+        super(a);host=a;playback=a instanceof PlaybackActivity?(PlaybackActivity)a:null;
+        presenter=PlaybackPresenter.instance(a);
+        options=new FeedOptions(a);
+        owner=sessionOwner();
+        PhoneDownloads.initialise(host);
+        navigation=new PhoneTabs(read("tabs",""));
+        setTag("mobileRoot");setOrientation(VERTICAL);
+        setOnApplyWindowInsetsListener((v,in)->{
+            bars.set(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());
+            applyPlayerInsets();
+            return in;
+        });
+        LinearLayout top=header=row();
+        ImageView logo=new ImageView(a);logo.setImageResource(R.mipmap.yourtube_wordmark);
+        logo.setScaleType(ImageView.ScaleType.FIT_START);logo.setPadding(dp(14),dp(10),0,dp(10));
+        logo.setContentDescription("YourTube Home");
+        // Enter can return keyboard focus to the first button. Keep the wordmark transparent.
+        if(Build.VERSION.SDK_INT>=26)logo.setDefaultFocusHighlightEnabled(false);
+        logo.setOnFocusChangeListener((v,focused)->{
+            if(YourTubeMotion.enabled(v))v.animate().scaleX(focused?1.045f:1f).scaleY(focused?1.045f:1f).setDuration(120).start();
+            else {v.setScaleX(1f);v.setScaleY(1f);}
+        });
+        PhoneMotion.responsive(logo);logo.setOnClickListener(v->browse(0));
+        top.addView(logo,new LayoutParams(0,dp(50),1));
+        action(top,R.drawable.phone_search,"Search",()->{
+            if(searchInput!=null && channelStrip!=null && searchInput.getTag()==channelStrip)closeSearch();
+            search();
+        });
+        cast=new CastIcon(a);
+        FrameLayout slot=castSlot=new FrameLayout(a);
+        slot.addView(cast,new FrameLayout.LayoutParams(dp(25),dp(20),Gravity.CENTER));
+        PhoneMotion.responsive(cast);cast.setOnClickListener(v->castMenu());PhoneMotion.responsive(slot);slot.setOnClickListener(v->castMenu());
+        top.addView(slot,dp(48),dp(48));
+        action(top,R.drawable.yt_settings,"Settings",this::settings);
+        addView(top,-1,dp(52));
+        LinearLayout content=this;
+        if(playback!=null) {
+            header.setVisibility(GONE);
+            spacer=new PhonePlayerOverlay(a);
+            addView(spacer,-1,0);
+            playerTouch();
+            belowVideo=content=row();
+            content.setOrientation(VERTICAL);
+            addView(content,new LayoutParams(-1,0,1));
+        } else setBackgroundColor(BG);
+        transport=row();transport.setOrientation(VERTICAL);
+        searchPanel=row();
+        searchPanel.setOrientation(VERTICAL);
+        searchPanel.setVisibility(GONE);
+        content.addView(searchPanel,-1,-2);
+        channelPanel=row();
+        channelPanel.setVisibility(GONE);
+        content.addView(channelPanel,-1,-2);
+        scroll=new ScrollView(a){
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                super.onLayout(changed,l,t,r,b);
+                if(restore!=null && !first){
+                    int y=restore.resolve(feed)+(restore.id==null?0:feed.getTop());
+                    restore=null;
+                    scrollTo(0,y);
+                }
+            }
+            @Override protected void onScrollChanged(int x,int y,int oldX,int oldY){
+                super.onScrollChanged(x,y,oldX,oldY);
+                if(y>oldY)prepareMoreCards();
+            }
+        };scroll.setBackgroundColor(BG);
+        feed=row();feed.setOrientation(VERTICAL);feed.setGravity(Gravity.TOP);
+        scroll.setFillViewport(true);
+        if(playback==null)scroll.addView(feed,-1,-2);
+        else {
+            // Keep the video fixed while the title and actions scroll with the recommendations.
+            LinearLayout watch=row();
+            watch.setOrientation(VERTICAL);
+            watch.addView(transport,-1,-2);
+            watch.addView(feed,-1,-2);
+            scroll.addView(watch,-1,-2);
+        }
+        feed.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->prepareMoreCards());
+        pull=playback==null?new HomePull(scroll,new HomePull.Home(){
+            public boolean visible(){return page==0 && query.isEmpty() && searchPanel.getVisibility()!=VISIBLE;}
+            public boolean loading(){return loading!=null && !loading.isDisposed();}
+            public void reload(){refreshHome();}
+            public int tab(){return query.isEmpty()?navigation.index(page):-1;}
+            public int tabCount(){return navigation.size();}
+            public void selectTab(int target){show(navigation.page(target),"");}
+        }):null;
+        content.addView(pull==null?scroll:pull,new LayoutParams(-1,0,1));
+        if(playback==null)content.addView(transport,-1,-2);
+        dock=row();dock.setOrientation(VERTICAL);dock.setGravity(Gravity.TOP);
+        dock.setVisibility(GONE);
+        queueRows=row();queueRows.setOrientation(VERTICAL);
+        queueScroll=new ScrollView(host);
+        queueScroll.addView(queueRows,-1,-2);
+        content.addView(dock,-1,-2);
+        nav=row();content.addView(nav,-1,dp(NAV_HEIGHT_DP));
+        post(tick);
+    }
+    // Reserve the video before measuring the weighted feed. A size change during layout
+    // is too late: the spacer can otherwise keep the previous picture-in-picture height.
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        if(videoSurface!=null && spacer!=null){
+            int width=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
+            int height=MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom();
+            int childWidth=MeasureSpec.makeMeasureSpec(Math.max(0,width),MeasureSpec.EXACTLY);
+            int top=header.getVisibility()==VISIBLE?dp(52):0;
+            int used=top+dp(NAV_HEIGHT_DP);
+            for(View panel:new View[]{searchPanel,channelPanel}){
+                if(panel.getVisibility()==GONE)continue;
+                panel.measure(childWidth,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                used+=panel.getMeasuredHeight();
+            }
+            boolean typing=searchPanel.getVisibility()==VISIBLE;
+            int room=videoHeight(width,height,used+dp(typing?120:136));
+            int videoHeight=fullScreen?height:remotePlayer?0:
+                    typing && room<dp(160)?0:Math.min(height,Math.max(room,Math.min(dp(176),height-used-dp(72))));
+            spacer.getLayoutParams().height=Math.max(0,videoHeight);
+            int inset=inPip || fullScreen?0:top+getPaddingTop();
+            int size=inPip || fullScreen?LayoutParams.MATCH_PARENT:Math.max(0,videoHeight);
+            FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)videoSurface.getLayoutParams();
+            if(params.height!=size || params.topMargin!=inset){
+                params.height=size;
+                params.topMargin=inset;
+                videoSurface.setLayoutParams(params);
+            }
+        }
+        super.onMeasure(widthSpec,heightSpec);
+    }
+    static int videoHeight(int width,int height,int bars){
+        return Math.max(0,Math.min(width*9/16,Math.max(0,height-bars)));
+    }
+    private static final int NAV_HEIGHT_DP=52;
+    private static final String[] TAB_NAMES={"Home","Subscriptions","Playlist","History","","","","Downloads"};
+    private void tabs() {
+        nav.removeAllViews();
+        int[] outline={R.drawable.phone_tab_home,R.drawable.phone_tab_subs,R.drawable.phone_tab_queue,
+            R.drawable.phone_tab_history,0,0,0,R.drawable.phone_tab_downloads};
+        int[] filled={R.drawable.phone_tab_home_active,R.drawable.phone_tab_subs_active,R.drawable.phone_tab_queue_active,
+            R.drawable.phone_tab_history_active,0,0,0,R.drawable.phone_tab_downloads_active};
+        for(int j=0;j<navigation.size();j++) {
+            int i=navigation.page(j);
+            LinearLayout item=row();item.setOrientation(VERTICAL);item.setGravity(Gravity.CENTER);
+            boolean selected=page==i && query.isEmpty() || page==HistorySearch.PAGE && i==3
+                    || i==2 && (page==PhonePages.PLAYLIST_RESULTS || page==6);
+            item.setSelected(selected);
+            ImageView icon=new ImageView(host);
+            icon.setImageResource(selected?filled[i]:outline[i]);
+            if(selected)YourTubeMotion.select(icon);
+            else icon.setAlpha(.85f);
+            item.addView(icon,dp(24),dp(24));
+            item.setContentDescription(TAB_NAMES[i]);
+            if(Build.VERSION.SDK_INT>=26)item.setTooltipText(TAB_NAMES[i]);
+            PhoneMotion.responsive(item);item.setOnClickListener(v->browse(i));nav.addView(item,new LayoutParams(0,-1,1));
+        }
+    }
+    private LinearLayout lockPanel;
+    private final com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener accountListener=
+        account->post(this::accountUpdated);
+    private void accountUpdated(){
+        if(!isAttachedToWindow())return;
+        boolean changed=ownerChanged();
+        if(!checkLock() && changed && playback==null)display(pages.visit(navigation.page(0),""));
+    }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().addAccountListener(accountListener);
+    }
+    private boolean checkLock(){
+        boolean locked=!AccountsData.instance(host).isPasswordAccepted();
+        if(!locked){
+            if(lockPanel==null)return false;
+            ((ViewGroup)lockPanel.getParent()).removeView(lockPanel);
+            lockPanel=null;
+            setVisibility(VISIBLE);
+            display(pages.visit(navigation.page(0),""));
+            return true;
+        }
+        if(lockPanel!=null)return true;
+        NearbyLink.stop();
+        if(playback!=null){playback.finish();return true;}
+        if(loading!=null)loading.dispose();
+        if(branding!=null)branding.dispose();
+        if(playlists!=null)playlists.dispose();
+        hideChannels();
+        closeSearch();
+        resetCards();
+        feed.removeAllViews();
+        videos.clear();
+        pages=new PhonePages();
+        if(mini!=null)mini.stop();
+        Playlist.instance().clear();
+        setVisibility(GONE);
+        lockPanel=row();
+        lockPanel.setOrientation(VERTICAL);
+        lockPanel.setGravity(Gravity.CENTER);
+        lockPanel.setPadding(dp(24),dp(40),dp(24),dp(40));
+        lockPanel.addView(label("Account locked",22,-1));
+        button(lockPanel,"Unlock account",()->AccountSettingsPresenter.instance(host).showCheckPasswordDialog());
+        button(lockPanel,"Switch account",()->com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter.instance(host).show(true));
+        ((ViewGroup)getParent()).addView(lockPanel,-1,-1);
+        return true;
+    }
+    private String sessionOwner(){
+        return options.prefs.activeScope()+":"+com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.accountKey(
+            com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount());
+    }
+    private boolean ownerChanged(){
+        String active=sessionOwner();
+        if(Objects.equals(owner,active))return false;
+        NearbyLink.stop();
+        subscriptions.clear();
+        PhoneDownloads.initialise(host);
+        if(mini!=null)mini.stop();
+        PlaybackView previous=presenter.getPlayer();
+        if(previous!=null && previous.isEngineInitialized()){
+            previous.setPlayWhenReady(false);
+            previous.finishReally();
+        }
+        Playlist.instance().clear();
+        signature="";
+        owner=active;
+        navigation=new PhoneTabs(read("tabs",""));
+        pages=new PhonePages();
+        chosenPlaylist=null;
+        restore=null;
+        return true;
+    }
+    private PhonePages.Position capturePosition(){
+        int y=scroll.getScrollY();
+        if(y<feed.getTop())return new PhonePages.Position(y,null,0);
+        PhonePages.Position anchor=PhonePages.Position.capture(feed,y-feed.getTop());
+        return new PhonePages.Position(y,anchor.id,anchor.offset);
+    }
+    private void rememberPage(){
+        if(ownerChanged() || pages.current==null || page!=pages.current.number || chatOpen)return;
+        if(page==1 && channelStrip!=null)pages.current.channelOffset=channelStrip.getScrollX();
+        if(!first || page==2){
+            pages.current.position=restore!=null?restore:capturePosition();
+            pages.current.items.clear();
+            if(page!=2 && page!=PhoneTabs.DOWNLOADS)pages.current.items.addAll(videos);
+        }
+    }
+    private void show(int target,String q) {
+        rememberPage();
+        display(pages.visit(target,q));
+    }
+    private void display(PhonePages.Page destination){
+        if(checkLock())return;
+        if(expanded)expandQueue(false);
+        int target=destination.number;
+        String q=destination.query;
+        restore=destination.position;
+        if(playlists!=null)playlists.dispose();
+        if(pull!=null)pull.reset();
+        closeSearch();
+        if(chatOpen)closeChat(false);
+        chatOpen=false;page=target;query=q;tabs();options.read();
+        if(searchPage())openSearch();
+        hideChannels();
+        if(page==1)showChannels(destination);
+        if(page==6)playlistNavigation();
+        if(loading!=null) loading.dispose();
+        if(branding!=null) branding.dispose();
+        resetCards();
+        feed.removeAllViews();scroll.scrollTo(0,0);videos.clear();ids.clear();first=true;
+        transfer=null;
+        if(page==2 || page==PhonePages.PLAYLIST_RESULTS){
+            // The loading logo cannot restore the saved list offset.
+            first=true;
+            feed.setGravity(Gravity.TOP);
+            playlistSearch(q);
+            return;
+        }
+        if(page==PhoneTabs.DOWNLOADS){downloadPage();return;}
+        if(historyPage()){
+            first=false;
+            feed.setGravity(Gravity.TOP);
+            for(Video v:destination.items)if(ids.add(v.videoId))videos.add(v);
+            renderHistory();
+            if(destination.searched)historyFooter(destination);
+            else loadHistory(destination);
+            if(page==3 && destination.searched)refreshRecentHistory(destination);
+            return;
+        }
+        boolean cached=!destination.items.isEmpty();
+        if(cached){
+            for(Video v:destination.items)if(ids.add(v.videoId))videos.add(v);
+            renderWindow();
+            if(!destination.tab() || SystemClock.elapsedRealtime()-destination.feed.fetchedAt<30000)return;
+        }else{
+            feed.setGravity(Gravity.CENTER);
+            feed.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),dp(64),dp(64));
+        }
+        com.liskovsoft.mediaserviceinterfaces.ContentService api=YouTubeServiceManager.instance().getContentService();
+        Observable<List<MediaGroup>> source=target==PhonePages.UPLOADS?api.getGroupObserve(q).map(Collections::singletonList):
+            target==6 && chosenPlaylist!=null?api.getChannelObserve(chosenPlaylist):target==4?channelSource(api,q):!q.isEmpty()?api.getSearchObserve(q):
+            target==1?api.getSubscriptionsObserve().map(Collections::singletonList):
+            homeSource(api);
+        loadFeed(source,cached,false);
+    }
+    private void loadFeed(Observable<List<MediaGroup>> source,boolean cached,boolean manual){
+        PhonePages.Page destination=pages.current;
+        boolean[] received={false};
+        loading=source.subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .doFinally(()->{if(manual && pull!=null)pull.complete();})
+            .subscribe(groups->{
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                if(!received[0]){
+                    // Channel sections arrive independently. Do not wait for the final section to render.
+                    updateFeed(groups,cached);
+                    received[0]=!videos.isEmpty();
+                    return;
+                }
+                int oldCount=videos.size();
+                for(MediaGroup group:groups){
+                    collect(group,videos,ids);
+                    destination.feed.offer(group);
+                }
+                if(oldCount!=videos.size() && visibleFeed.size()<destination.feed.start+PhoneFeed.SIZE){
+                    if(scroll.getScrollY()>0 && restore==null)restore=capturePosition();
+                    renderWindow();
+                }else{
+                    if(oldCount!=videos.size())for(int i=oldCount;i<videos.size();i++){
+                        Video v=videos.get(i);
+                        if(page!=0 || !query.isEmpty() || options.accept(v,System.currentTimeMillis()))visibleFeed.add(v);
+                    }
+                    addFooter();
+                }
+            },error->{
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                if(manual)PhoneNotice.show(host,"Could not refresh Home. Keeping your previous videos.");
+                else if(!cached && first && !received[0] && ConnectionFailure.isNetwork(error)) {
+                    restore=null;
+                    feed.removeAllViews();
+                    feed.setGravity(Gravity.CENTER);
+                    feed.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.OfflineView(host));
+                    button(feed,getResources().getString(R.string.yt_offline_retry),()->show(page,query));
+                } else if(!cached)empty();
+            },()->{if(!cached && !manual && !received[0])empty();});
+    }
+    private static void collect(MediaGroup group,List<Video> out,Set<String> seen){
+        if(group==null || group.getMediaItems()==null)return;
+        for(MediaItem item:group.getMediaItems()){
+            if(item==null || TextUtils.isEmpty(item.getVideoId()) || !seen.add(item.getVideoId()))continue;
+            Video video=Video.from(item);
+            if(video.hasVideo())out.add(video);
+        }
+    }
+    private void updateFeed(List<MediaGroup> groups,boolean preserve){
+        List<Video> replacement=new ArrayList<>();
+        Set<String> seen=new HashSet<>();
+        for(MediaGroup group:groups)collect(group,replacement,seen);
+        if(replacement.isEmpty() && !videos.isEmpty())return;
+        PhoneFeed window=pages.current.feed;
+        if(preserve){
+            if(scroll.getScrollY()>0 && restore==null)restore=capturePosition();
+            // Preserve already loaded continuations and the visible row while refreshing the head.
+            if(window.start>0 || restore!=null || window.extended){
+                for(Video old:videos)if(seen.add(old.videoId))replacement.add(old);
+            }else window.reset();
+        }else{
+            window.reset();
+            restore=null;
+            scroll.scrollTo(0,0);
+        }
+        for(MediaGroup group:groups)window.offer(group);
+        window.fetchedAt=SystemClock.elapsedRealtime();
+        videos.clear();videos.addAll(replacement);
+        ids.clear();ids.addAll(seen);
+        renderWindow();
+    }
+    private Observable<List<MediaGroup>> channelSource(com.liskovsoft.mediaserviceinterfaces.ContentService api,String id){
+        if(!id.startsWith("video:"))return api.getChannelObserve(id);
+        // Some feeds omit the creator ID. Resolve only the selected video, within the page subscription.
+        return YouTubeServiceManager.instance().getMediaItemService().getMetadataObserve(id.substring(6))
+            .filter(item->!TextUtils.isEmpty(item.getChannelId()))
+            .take(1).flatMap(item->api.getChannelObserve(item.getChannelId()));
+    }
+    private Observable<List<MediaGroup>> homeSource(com.liskovsoft.mediaserviceinterfaces.ContentService api){
+        Observable<List<MediaGroup>> fallback=Observable.concatArrayDelayError(
+            api.getTrendingObserve(),api.getNewsObserve(),api.getGamingObserve(),api.getMusicObserve())
+            .filter(this::containsVideo).take(1);
+        // An initial Home section may contain only a few cards without a continuation.
+        // Accept further sections until the service gives us a cursor we can page on demand.
+        return api.getHomeObserve().filter(this::containsVideo)
+            .takeUntil(groups->{
+                for(MediaGroup group:groups)if(group!=null && !TextUtils.isEmpty(group.getNextPageKey()))return true;
+                return false;
+            }).onErrorResumeNext((io.reactivex.functions.Function<Throwable,Observable<List<MediaGroup>>>)error ->
+                    ConnectionFailure.isNetwork(error) ? Observable.error(error) : Observable.empty())
+            .switchIfEmpty(fallback);
+    }
+    private boolean containsVideo(List<MediaGroup> groups){
+        for(MediaGroup g:groups)if(g!=null && g.getMediaItems()!=null)
+            for(MediaItem m:g.getMediaItems())if(m!=null && !TextUtils.isEmpty(m.getVideoId()))return true;
+        return false;
+    }
+    private void refreshHome(){
+        loadFeed(homeSource(YouTubeServiceManager.instance().getContentService()),false,true);
+    }
+    private void brand() {
+        DeArrowData da=DeArrowData.instance(host);
+        if(renderers.isEmpty() || !da.isDeArrowEnabled())return;
+        if(branding!=null) branding.dispose();
+        branding=YouTubeServiceManager.instance().getMediaItemService().getDeArrowDataObserve(new ArrayList<>(renderers.keySet()))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(data->{
+                if(!da.isDeArrowEnabled())return;
+                for(Video v:videos) if(v.videoId.equals(data.getVideoId())) {
+                    if(da.isReplaceTitlesEnabled()) v.deArrowTitle=data.getTitle();
+                    if(da.isReplaceThumbnailsEnabled()) v.altCardImageUrl=data.getThumbnailUrl();
+                    Runnable render=renderers.get(v.videoId);
+                    if(render!=null)render.run();
+                    break;
+                }
+            },error->{});
+    }
+    private void empty() {
+        if(!first)return;
+        restore=null;
+        feed.setGravity(Gravity.TOP);
+        feed.removeAllViews();
+        if(page==4 || page==PhonePages.UPLOADS){
+            feed.addView(label("Couldn’t load videos for this channel.",15,INK));
+            button(feed,"Retry",()->show(page,query));
+            return;
+        }
+        if(page==0 && query.isEmpty() && videos.isEmpty()) {
+            searchButton(feed,"Search",this::search);
+        } else button(feed,"Retry",()->show(page,query));
+        button(feed,"Sign in to YouTube",()->YTSignInPresenter.instance(host).start());
+        if(page==0 && query.isEmpty())button(feed,"Home filters",this::filtersMenu);
+    }
+    private final List<Video> visibleFeed=new ArrayList<>();
+    private View footer;
+    private void renderWindow(){
+        if(branding!=null)branding.dispose();
+        resetCards();
+        first=true;
+        feed.removeAllViews();
+        int anchor=-1;
+        long now=System.currentTimeMillis();
+        for(Video video:videos){
+            if(page==0 && query.isEmpty() && !options.accept(video,now))continue;
+            if(restore!=null && video.videoId.equals(restore.id))anchor=visibleFeed.size();
+            visibleFeed.add(video);
+        }
+        PhoneFeed window=pages.current.feed;
+        window.position(visibleFeed.size(),anchor);
+        if(visibleFeed.isEmpty())empty();
+        else{
+            first=false;
+            feed.setGravity(Gravity.TOP);
+            compactCards=flag("compact") || page!=0 || playback!=null || !query.isEmpty();
+            if(window.start>0)button(feed,"Previous videos",()->moveWindow(-1));
+            for(int i=window.start;i<Math.min(window.start+PhoneFeed.SIZE,visibleFeed.size());i++){
+                Video v=visibleFeed.get(i);
+                if(restore!=null && restore.y>0 || i-window.start<(compactCards?12:6))card(v,compactCards);
+                else{
+                    renderers.put(v.videoId,null);
+                    pendingCards.addLast(v);
+                }
+            }
+            if(restore==null)YourTubeMotion.enter(feed,dp(8));
+            brand();
+        }
+        addFooter();
+    }
+    private void addFooter(){
+        if(footer!=null || !pendingCards.isEmpty() || !pages.current.feed.more(visibleFeed.size()))return;
+        button(feed,"More videos",()->moveWindow(1));
+        footer=feed.getChildAt(feed.getChildCount()-1);
+    }
+    private void moveWindow(int direction){
+        PhonePages.Page current=pages.current;
+        PhoneFeed window=current.feed;
+        int target=window.start+direction*PhoneFeed.SIZE;
+        if(loading!=null)loading.dispose();
+        if(direction<0 || target<visibleFeed.size()){
+            window.start=target;
+            restore=null;
+            scroll.scrollTo(0,0);
+            renderWindow();
+            return;
+        }
+        MediaGroup cursor=window.cursors.peekFirst();
+        if(cursor==null)return;
+        feed.removeView(footer);
+        footer=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        feed.addView(footer,-1,dp(48));
+        loading=Observable.fromCallable(()->YouTubeServiceManager.instance().getContentService().continueGroup(cursor))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(next->{
+                if(current!=pages.current || !owner.equals(sessionOwner()))return;
+                window.cursors.removeFirst();
+                window.offer(next);
+                window.extended=true;
+                collect(next,videos,ids);
+                if(visibleFeed.size()<target){
+                    // A short network page can end in the middle of a window.
+                    // Fill the gap first or those intervening cards would be skipped.
+                    restore=capturePosition();
+                }else{
+                    window.start=target;
+                    restore=null;
+                    scroll.scrollTo(0,0);
+                }
+                renderWindow();
+            },error->{
+                feed.removeView(footer);
+                footer=null;
+                addFooter();
+                PhoneNotice.show(host,"Could not load more videos. Tap to retry.");
+            });
+    }
+    private final Runnable moreCards=()->{
+        for(int i=0;i<4 && !pendingCards.isEmpty();i++)card(pendingCards.removeFirst(),compactCards);
+        addFooter();
+    };
+    private void prepareMoreCards(){
+        if(pendingCards.isEmpty() || scroll.getHeight()==0)return;
+        if(feed.getBottom()-scroll.getScrollY()<3*scroll.getHeight()){
+            removeCallbacks(moreCards);
+            postOnAnimation(moreCards);
+        }
+    }
+    private void resetCards(){
+        removeCallbacks(moreCards);
+        pendingCards.clear();
+        visibleFeed.clear();
+        footer=null;
+        renderers.clear();
+    }
+    private void thumbnail(ImageView image,String url){thumbnail(image,url,null);}
+    private void thumbnail(ImageView image,String url,String original){
+        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request=Glide.with(host).load(url).centerCrop();
+        if(!TextUtils.isEmpty(original) && !TextUtils.equals(url,original))
+            request.error(Glide.with(host).load(original).centerCrop());
+        if(YourTubeMotion.enabled(image))
+            request.transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(145));
+        else request.dontAnimate();
+        if(image.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait) instanceof PhoneThumbnail)
+            ((PhoneThumbnail)image.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait)).finished();
+        PhoneThumbnail listener=new PhoneThumbnail(image);
+        image.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait,listener);
+        request.listener(listener).into(image);
+    }
+    private final class WatchProgress extends View implements Runnable {
+        private final Video video;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float percent;
+        private final Rect visible=new Rect();
+        WatchProgress(Video video){
+            super(host);
+            this.video=video;
+            percent=options.progress(video);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override protected void onDraw(Canvas canvas){
+            if(percent<=0)return;
+            canvas.drawColor(0x99696969);
+            paint.setColor(0xffff0033);
+            canvas.drawRect(0,0,Math.max(dp(8),getWidth()*percent/100f),getHeight(),paint);
+        }
+        @Override public void run(){
+            removeCallbacks(this);
+            if(!isAttachedToWindow() || getWindowVisibility()!=VISIBLE)return;
+            if(getLocalVisibleRect(visible)){
+                float next=options.progress(video);
+                PlaybackView player=presenter.getPlayer();
+                if(player!=null && player.getVideo()!=null && video.videoId.equals(player.getVideo().videoId)
+                        && player.isEngineInitialized() && player.getDurationMs()>0)
+                    next=FeedFilter.progress(next,player.getPositionMs(),player.getDurationMs(),0);
+                if(next!=percent){percent=next;invalidate();}
+            }
+            postDelayed(this,1500);
+        }
+        @Override protected void onWindowVisibilityChanged(int visibility){
+            super.onWindowVisibilityChanged(visibility);
+            removeCallbacks(this);
+            if(visibility==VISIBLE)post(this);
+        }
+        @Override protected void onDetachedFromWindow(){removeCallbacks(this);super.onDetachedFromWindow();}
+    }
+    private void card(Video v,boolean small) {card(v,small,false);}
+    private void card(Video v,boolean small,boolean queued) {
+        LinearLayout box=row();box.setTag(v.videoId);box.setOrientation(small?HORIZONTAL:VERTICAL);
+        int pad=dp(10);
+        box.setPadding(pad,dp(6),pad,dp(10));
+        FrameLayout frame=new FrameLayout(host);
+        ImageView image=new ImageView(host);image.setBackgroundColor(0xff21232a);
+        image.setOutlineProvider(new ViewOutlineProvider(){
+            public void getOutline(View view,Outline outline){outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(10));}
+        });
+        image.setClipToOutline(true);
+        frame.addView(image,-1,-1);
+        int width=small?dp(queued?100:120):getResources().getDisplayMetrics().widthPixels-2*pad;
+        box.addView(frame,small?width:-1,width*9/16);
+        DeArrowData da=DeArrowData.instance(host);
+        if(!da.isDeArrowEnabled() || !da.isReplaceTitlesEnabled())v.deArrowTitle=null;
+        if(!da.isDeArrowEnabled() || !da.isReplaceThumbnailsEnabled())v.altCardImageUrl=null;
+        String original=TextUtils.isEmpty(v.cardImageUrl)?"https://i.ytimg.com/vi/"+v.videoId+"/hqdefault.jpg":v.cardImageUrl;
+        String fallback=com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover.updateThumbnail(
+            v,original,MainUIData.instance(host).getThumbQuality(),false);
+        thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original);
+        if(!flag("hideProgress") && !v.isLive && !v.isUpcoming && !TextUtils.isEmpty(v.videoId)){
+            frame.setOutlineProvider(image.getOutlineProvider());
+            frame.setClipToOutline(true);
+            frame.addView(new WatchProgress(v),new FrameLayout.LayoutParams(-1,dp(3),Gravity.BOTTOM));
+        }
+        String badge=HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs());
+        if(!TextUtils.isEmpty(badge)) {
+            TextView t=label(badge,11,-1);
+            t.setBackgroundResource(R.drawable.yt_thumbnail_badge);
+            t.setPadding(dp(5),dp(2),dp(5),dp(2));
+            t.setMaxLines(1);
+            t.setIncludeFontPadding(false);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
+            lp.setMargins(0,0,dp(6),dp(6));frame.addView(t,lp);
+        }
+        if(queued) {
+            ImageView handle=icon(R.drawable.yt_action_move,"Reorder "+v.title,()->more(v));
+            final boolean cast=NearbyLink.casting();
+            final long revision=Playlist.instance().orderRevision();
+            handle.setOnTouchListener(new QueueDrag(queueScroll,queueRows,box,delta->move(v,delta,cast,revision)));
+            box.setPadding(0,dp(4),0,dp(4));
+            box.addView(handle,0,new LayoutParams(dp(48),dp(56)));
+        }
+        LinearLayout details=row(), info=row();info.setOrientation(VERTICAL);
+        TextView text=label(TextUtils.isEmpty(v.title)?v.videoId:v.title,small?14:16,-1);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        if(queued)text.setTextSize(flag("large")?15:13);
+        info.addView(text);
+        if(!queued) {
+            if(!TextUtils.isEmpty(v.getTitle()))text.setText(v.getTitle());
+            renderers.put(v.videoId,()->{
+                text.setText(TextUtils.isEmpty(v.getTitle())?v.videoId:v.getTitle());
+                thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original);
+            });
+        }
+        CardMetadata meta=new CardMetadata(v);
+        ChannelPicture avatar=new ChannelPicture(host);
+        avatar.bind(v,meta.channel);
+        if(small){
+            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.START|Gravity.BOTTOM);
+            position.setMargins(dp(5),0,0,dp(6));
+            frame.addView(avatar,position);
+        }else{
+            avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            avatar.setContentDescription("Open channel "+meta.channel);
+            avatar.setOnClickListener(view->showChannel(v));
+            LayoutParams position=new LayoutParams(dp(34),dp(34));
+            position.gravity=Gravity.TOP;
+            position.topMargin=dp(9);
+            position.leftMargin=dp(2);
+            details.addView(avatar,position);
+        }
+        if(small && !meta.channel.isEmpty()){
+            TextView creator=label(meta.channel,12,CardMetadata.CHANNEL);
+            creator.setMaxLines(1);
+            creator.setPadding(dp(10),dp(2),dp(10),0);
+            info.addView(creator);
+        }
+        String detailsText=PhoneCardInfo.describe(v,meta,small);
+        if(!detailsText.isEmpty())info.addView(label(detailsText,12,0xffacafb9));
+        details.addView(info,new LayoutParams(0,-2,1));
+        TextView more=label("⋮",24,-1);more.setGravity(Gravity.CENTER);more.setContentDescription("Options for "+v.title);
+        if(!small && !flag("hide.Add to queue") && !TextUtils.isEmpty(v.videoId))
+            action(details,R.drawable.yt_action_append,"Add to queue",()->schedule(v,false));
+        PhoneMotion.responsive(more);more.setOnClickListener(z->more(v));details.addView(more,dp(48),dp(48));
+        box.addView(details,small?new LayoutParams(0,-2,1):new LayoutParams(-1,-2));
+        PhoneMotion.responsive(box);box.setOnClickListener(z->{if(NearbyLink.casting()) NearbyLink.command("open",v.videoId,0,v.getTitle());else presenter.openVideo(v);});
+        box.setOnLongClickListener(z->{more(v);return true;});
+        (queued?queueRows:feed).addView(box,-1,-2);
+    }
+
+    private void button(LinearLayout l,String name,Runnable click) {
+        TextView text=label(name,16,-1);text.setMinHeight(dp(52));
+        PhoneMotion.responsive(text);text.setOnClickListener(v->click.run());l.addView(text,-1,-2);
+    }
+    private interface Choice {void accept(int index);}
+    private void menu(String title,String[] names,Choice callback) {
+        Dialog d=new Dialog(host,android.R.style.Theme_Material_Dialog_NoActionBar);
+        ScrollView view=new ScrollView(host);
+        LinearLayout list=row();list.setOrientation(VERTICAL);list.setPadding(dp(12),dp(12),dp(12),dp(20));
+        android.graphics.drawable.GradientDrawable sheet=new android.graphics.drawable.GradientDrawable();
+        sheet.setColor(0xff191a21);sheet.setCornerRadius(dp(20));list.setBackground(sheet);
+        TextView brand=label("YourTube",12,RED);brand.setTypeface(Typeface.DEFAULT_BOLD);
+        list.addView(brand);
+        TextView heading=label(title,20,-1);heading.setTypeface(Typeface.DEFAULT_BOLD);list.addView(heading);
+        for(int j=0;j<names.length;j++) {
+            int i=j;button(list,names[i],()->{d.dismiss();callback.accept(i);});
+            TextView item=(TextView)list.getChildAt(list.getChildCount()-1);
+            MenuIcons.attach(item,names[i],dp(21),dp(12));
+            if(item.getCompoundDrawablesRelative()[0]==null && ("Home filters".equals(title) || "Appearance".equals(title) || "SponsorBlock".equals(title)
+                    || "Playlist and autoplay".equals(title) || "Import and export".equals(title)
+                    || "Player controls".equals(title) || "Search".equals(title) || "Now playing".equals(title)
+                    || "Comments and live chat".equals(title) || "Video menu".equals(title)))
+                SettingsIcons.attach(item,names[i],dp(21),dp(12));
+        }
+        view.addView(list);d.setContentView(view);d.getWindow().setWindowAnimations(0);
+        d.show();
+        YourTubeMotion.enter(list,dp(16));
+        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        d.getWindow().setGravity(Gravity.BOTTOM);
+        d.getWindow().setLayout(-1,-2);
+    }
+    private void magnifier(TextView field){
+        android.graphics.drawable.Drawable icon=host.getDrawable(R.drawable.phone_search);
+        icon.setBounds(0,0,dp(21),dp(21));
+        field.setCompoundDrawablesRelative(icon,null,null,null);
+        field.setCompoundDrawablePadding(dp(10));
+    }
+    private TextView searchButton(LinearLayout list,String title,Runnable click){
+        TextView button=label(title,16,-1);
+        button.setSingleLine();
+        button.setMinHeight(dp(54));
+        button.setPadding(dp(14),dp(8),dp(14),dp(8));
+        magnifier(button);
+        PhoneMotion.responsive(button);
+        button.setOnClickListener(v->click.run());
+        list.addView(button,-1,-2);
+        return button;
+    }
+    private void refreshRecentHistory(PhonePages.Page destination){
+        if(loading!=null)loading.dispose();
+        loading=Observable.fromCallable(()->HistorySearch.read(YouTubeServiceManager.instance().getContentService(),null,""))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(batch->{
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                List<Video> recent=new ArrayList<>();
+                Set<String> latest=new HashSet<>();
+                for(MediaItem item:batch.results){
+                    Video v=Video.from(item);
+                    if(v.hasVideo() && latest.add(v.videoId))recent.add(v);
+                }
+                // Rewatches move back to the front in the order supplied by YouTube.
+                // Keep the older pages and their scroll anchor.
+                for(Video v:videos)if(latest.add(v.videoId))recent.add(v);
+                ids.clear();
+                ids.addAll(latest);
+                videos.clear();
+                videos.addAll(recent);
+                renderHistory();
+                historyFooter(destination);
+            },error->{ /* Keep the last successful page while offline. */ });
+    }
+    private void renderHistory(){
+        if(restore==null && scroll.getScrollY()>0)restore=capturePosition();
+        feed.removeAllViews();
+        for(Video video:videos)card(video,true);
+    }
+    private void loadHistory(PhonePages.Page destination){
+        View wait=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        feed.addView(wait,-1,dp(64));
+        loading=Observable.fromCallable(()->HistorySearch.read(YouTubeServiceManager.instance().getContentService(),
+                destination.historyCursor,destination.query))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(batch->{
+                feed.removeView(wait);
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                destination.historyCursor=batch.cursor;
+                destination.searched=true;
+                for(MediaItem item:batch.results){
+                    Video v=Video.from(item);
+                    if(v.hasVideo() && ids.add(v.videoId))videos.add(v);
+                }
+                renderHistory();
+                historyFooter(destination);
+            },error->{
+                feed.removeView(wait);
+                olderButton(destination,"Retry history search");
+            });
+    }
+    private void olderButton(PhonePages.Page destination,String label){
+        TextView button=searchButton(feed,label,()->{});
+        button.setOnClickListener(v->{feed.removeView(v);loadHistory(destination);});
+    }
+    private void historyFooter(PhonePages.Page destination){
+        if(destination.historyCursor!=null)olderButton(destination,query.isEmpty()?"Load older history":"Search older history");
+        else if(videos.isEmpty())feed.addView(label(query.isEmpty()?"No watch history":"No matching videos in your history",15,INK));
+    }
+    private void hideChannels(){
+        if(channelRequest!=null)channelRequest.dispose();
+        channelPanel.setVisibility(GONE);
+        channelPanel.removeAllViews();
+        channelPanel.setPadding(0,0,0,0);
+        channelStrip=null;
+    }
+    private void showChannels(PhonePages.Page destination){
+        if(!subscriptions.isEmpty()){renderChannels(destination);return;}
+        channelPanel.setVisibility(VISIBLE);
+        channelPanel.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),-1,dp(48));
+        channelRequest=YouTubeServiceManager.instance().getContentService().getSubscribedChannelsByNameObserve()
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(group->{
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                if(group.getMediaItems()!=null)for(MediaItem item:group.getMediaItems()){
+                    if(item!=null && !TextUtils.isEmpty(item.getTitle()) &&
+                        (!TextUtils.isEmpty(item.getReloadPageKey()) || !TextUtils.isEmpty(item.getChannelId())))subscriptions.add(item);
+                }
+                renderChannels(destination);
+            },error->{
+                channelPanel.removeAllViews();
+                button(channelPanel,"Retry channels",()->{hideChannels();showChannels(destination);});
+            });
+    }
+    private void renderChannels(PhonePages.Page destination){
+        channelPanel.removeAllViews();
+        channelPanel.setVisibility(subscriptions.isEmpty()?GONE:VISIBLE);
+        HorizontalScrollView strip=new HorizontalScrollView(host);
+        channelStrip=strip;
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout names=row();
+        names.setPadding(dp(10),0,dp(10),0);
+        for(MediaItem channel:subscriptions){
+            TextView chip=label(channel.getTitle(),14,-1);
+            chip.setSingleLine();
+            chip.setMaxWidth(dp(184));
+            chip.setGravity(Gravity.CENTER);
+            chip.setContentDescription(channel.getTitle());
+            android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+            shape.setColor(0xff22252c);
+            shape.setCornerRadius(dp(14));
+            chip.setBackground(shape);
+            PhoneMotion.responsive(chip);
+            chip.setOnClickListener(v->{
+                if(!TextUtils.isEmpty(channel.getReloadPageKey()))show(PhonePages.UPLOADS,channel.getReloadPageKey());
+                else show(4,channel.getChannelId());
+            });
+            LayoutParams lp=new LayoutParams(-2,dp(48));
+            lp.setMargins(dp(3),0,dp(3),0);
+            names.addView(chip,lp);
+        }
+        strip.addView(names,-2,-2);
+        TextView noChannel=label("No matching channels",14,INK);
+        noChannel.setVisibility(GONE);
+        action(channelPanel,R.drawable.phone_search,"Find a subscribed channel",()->{
+            if(searchInput!=null){closeSearch();return;}
+            EditText input=searchField("Search channels");
+            searchInput=input;
+            input.setTag(strip);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            input.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+                public void onTextChanged(CharSequence s,int a,int b,int c){}
+                public void afterTextChanged(android.text.Editable s){
+                    String term=s.toString().trim().toLowerCase(Locale.ROOT);
+                    int count=0;
+                    for(int i=0;i<names.getChildCount();i++){
+                        View chip=names.getChildAt(i);
+                        boolean match=chip.getContentDescription().toString().toLowerCase(Locale.ROOT).contains(term);
+                        chip.setVisibility(match?VISIBLE:GONE);
+                        if(match)count++;
+                    }
+                    noChannel.setVisibility(count==0?VISIBLE:GONE);
+                    strip.setVisibility(count==0?GONE:VISIBLE);
+                    strip.scrollTo(0,0);
+                }
+            });
+            searchPanel.addView(input,searchParams());
+            searchPanel.setVisibility(VISIBLE);
+            search();
+        });
+        channelPanel.addView(noChannel,new LayoutParams(0,dp(54),1));
+        channelPanel.addView(strip,new LayoutParams(0,dp(54),1));
+        strip.post(()->strip.scrollTo(destination.channelOffset,0));
+    }
+    private void playlistNavigation(){
+        channelPanel.setVisibility(VISIBLE);
+        channelPanel.setPadding(dp(10),dp(6),dp(10),dp(6));
+        if(page==6 && chosenPlaylist!=null){
+            action(channelPanel,R.drawable.yt_action_back,"Back to playlists",()->{
+                if(pages.hasParent())display(pages.back(2));else show(PhonePages.PLAYLIST_RESULTS,"");
+            });
+            TextView title=label(chosenPlaylist.getTitle(),18,-1);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            channelPanel.addView(title,new LayoutParams(0,-2,1));
+            return;
+        }
+    }
+
+    private void playlistRow(MediaItem item){
+        LinearLayout entry=row();
+        entry.setPadding(dp(12),dp(9),dp(12),dp(9));
+        entry.setTag(item.getTitle());
+        FrameLayout cover=new FrameLayout(host);
+        cover.setBackgroundColor(0xff252525);
+        cover.setOutlineProvider(new ViewOutlineProvider(){
+            @Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(9));}
+        });
+        cover.setClipToOutline(true);
+        ImageView art=new ImageView(host);
+        cover.addView(art,-1,-1);
+        if(!TextUtils.isEmpty(item.getCardImageUrl()))thumbnail(art,item.getCardImageUrl());
+        else {art.setImageResource(R.drawable.yt_pref_list);art.setScaleType(ImageView.ScaleType.CENTER);}
+        TextView badge=label(item.getBadgeText(),11,Color.WHITE);
+        badge.setBackgroundResource(R.drawable.yt_thumbnail_badge);
+        badge.setPadding(dp(5),dp(3),dp(5),dp(3));
+        MenuIcons.attach(badge,"Open playlist",dp(15),dp(3));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
+        pos.setMargins(0,0,dp(5),dp(5));cover.addView(badge,pos);
+        entry.addView(cover,dp(122),dp(72));
+        LinearLayout info=row();info.setOrientation(VERTICAL);
+        TextView name=label(item.getTitle(),16,Color.WHITE);name.setTypeface(Typeface.DEFAULT_BOLD);
+        info.addView(name,-1,-2);
+        CharSequence detail=item.getSecondTitle();
+        if(TextUtils.isEmpty(detail))detail=item.getAuthor();
+        if(!TextUtils.isEmpty(detail) && !item.getTitle().contentEquals(detail))info.addView(label(detail,13,INK),-1,-2);
+        entry.addView(info,new LayoutParams(0,-2,1));
+        PhoneMotion.responsive(entry);
+        entry.setOnClickListener(v->{chosenPlaylist=item;show(6,"");});
+        feed.addView(entry,-1,-2);
+    }
+
+    private void playlistSearch(String text){
+        if(playlists!=null)playlists.dispose();
+        View wait=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        feed.addView(wait,0,new LayoutParams(-1,dp(48)));
+        String term=text.trim().toLowerCase(Locale.ROOT);
+        com.liskovsoft.mediaserviceinterfaces.ContentService api=YouTubeServiceManager.instance().getContentService();
+        PhonePages.Page destination=pages.current;
+        playlists=api.getPlaylistsObserve()
+            .map(group->PhoneFeed.playlists(api,group,term))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .doFinally(()->feed.removeView(wait))
+            .subscribe(items->{
+                if(destination!=pages.current || !owner.equals(sessionOwner()))return;
+                for(MediaItem item:items)playlistRow(item);
+                if(items.isEmpty())feed.addView(label("No matching playlists",15,INK));
+                first=false;
+                feed.requestLayout();
+            },error->button(feed,"Retry loading playlists",()->show(PhonePages.PLAYLIST_RESULTS,text)));
+    }
+    private void notice(String message){
+        if(isAttachedToWindow())new YourTubeDialog.Builder(host).setTitle("YourTube").setMessage(message).setNegativeButton("Close",null).show();
+    }
+    private void downloadPage(){
+        downloadsRevision=PhoneDownloads.revision;
+        feed.setGravity(Gravity.CENTER);
+        feed.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),dp(64),dp(64));
+        String scope=owner;
+        loading=Observable.fromCallable(()->PhoneDownloads.list(host.getApplicationContext()))
+            .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .subscribe(items->{
+                if(!scope.equals(sessionOwner()))return;
+                first=false;
+                feed.removeAllViews();
+                transfer=label("",15,RED);
+                transfer.setGravity(Gravity.CENTER);
+                transfer.setVisibility(GONE);
+                feed.addView(transfer,-1,dp(48));
+                if(items.isEmpty()){
+                    TextView heading=label("No downloads yet",19,-1);
+                    heading.setTypeface(Typeface.DEFAULT_BOLD);
+                    heading.setGravity(Gravity.CENTER);
+                    feed.addView(heading);
+                    TextView help=label("Long-press a video and choose Download to watch offline.",15,INK);
+                    help.setGravity(Gravity.CENTER);
+                    feed.addView(help);
+                }else{
+                    feed.setGravity(Gravity.TOP);
+                    for(Video v:items)downloadRow(v);
+                }
+                YourTubeMotion.enter(feed,dp(8));
+            },error->{
+                feed.removeAllViews();
+                button(feed,"Retry loading downloads",()->show(PhoneTabs.DOWNLOADS,""));
+            });
+    }
+    private void downloadRow(Video v){
+        LinearLayout row=row();
+        row.setTag(v.videoId);
+        row.setPadding(dp(6),dp(10),dp(6),dp(10));
+        ChannelPicture creator=new ChannelPicture(host);
+        creator.bind(v,v.author);
+        row.addView(creator,dp(36),dp(36));
+        LinearLayout labels=row();
+        labels.setOrientation(VERTICAL);
+        TextView label=label(v.title,16,-1);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(label);
+        if(!TextUtils.isEmpty(v.author))labels.addView(label(v.author,13,INK));
+        row.addView(labels,new LayoutParams(0,-2,1));
+        TextView more=label("⋮",24,-1);
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription("Options for "+v.title);
+        PhoneMotion.responsive(more);
+        more.setOnClickListener(z->downloadOptions(v));
+        row.addView(more,dp(48),dp(48));
+        PhoneMotion.responsive(row);
+        row.setOnClickListener(z->playOffline(v));
+        row.setOnLongClickListener(z->{downloadOptions(v);return true;});
+        feed.addView(row,-1,-2);
+    }
+    private void playOffline(Video v){
+        if(!com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.allowed(host,v)){
+            notice("Download unavailable for this account");return;
+        }
+        if(NearbyLink.casting()){menu("Disconnect first",new String[]{"Cast options"},k->castMenu());return;}
+        presenter.openVideo(v);
+    }
+    private void downloadOptions(Video v){
+        String skips=v.offlineSkipsAvailable?v.offlineSegments.size()+" SponsorBlock segments":"No saved SponsorBlock data";
+        menu(v.title,new String[]{"Play offline - "+skips,"Refresh offline SponsorBlock segments","Remove download"},j->{
+            if(j==0)playOffline(v);
+            else if(j==1)PhoneDownloads.refresh(host,v);
+            else menu("Remove download?",new String[]{"Cancel","Remove from phone"},k->{
+                if(k==1)PhoneDownloads.remove(host,v);
+            });
+        });
+    }
+    private void editTabs(){
+        PhoneTabs draft=new PhoneTabs(navigation.save());
+        LinearLayout panel=row();
+        panel.setOrientation(VERTICAL);
+        panel.setBackgroundColor(0x00000000);
+        Runnable render=new Runnable(){
+            public void run(){
+                panel.removeAllViews();
+                TextView hint=label("Swipe follows this order. The first tab opens at launch.",14,INK);
+                hint.setMaxLines(4);
+                panel.addView(hint);
+                List<Integer> order=new ArrayList<>();
+                for(int i=0;i<draft.size();i++)order.add(draft.page(i));
+                for(int id:PhoneTabs.DEFAULTS)if(draft.index(id)<0)order.add(id);
+                for(int id:order){
+                    int at=draft.index(id);
+                    LinearLayout line=row();
+                    line.setBackgroundColor(0x00000000);
+                    String name=TAB_NAMES[id];
+                    TextView caption=label(at<0?name:(at+1)+"  "+name,14,at<0?0xff9699a4:-1);
+                    line.addView(caption,new LayoutParams(0,-2,1));
+                    if(at>=0){
+                        for(int direction:new int[]{-1,1}){
+                            boolean enabled=at+direction>=0 && at+direction<draft.size();
+                            TextView move=label(direction<0?"↑":"↓",22,enabled?-1:0xff50525b);
+                            move.setGravity(Gravity.CENTER);
+                            move.setContentDescription("Move "+name+(direction<0?" earlier":" later"));
+                            if(enabled){
+                                PhoneMotion.responsive(move);
+                                move.setOnClickListener(v->{draft.move(id,direction);run();});
+                            }else move.setEnabled(false);
+                            line.addView(move,dp(48),dp(48));
+                        }
+                    }
+                    boolean enabled=at<0 || draft.size()>1;
+                    TextView toggle=label(at<0?"Show":"Hide",14,enabled?RED:0xff757782);
+                    toggle.setContentDescription((at<0?"Show ":"Hide ")+name);
+                    toggle.setGravity(Gravity.CENTER);
+                    toggle.setPadding(0,0,0,0);
+                    if(enabled){
+                        PhoneMotion.responsive(toggle);
+                        toggle.setOnClickListener(v->{draft.toggle(id);run();});
+                    }else toggle.setEnabled(false);
+                    line.addView(toggle,dp(56),dp(48));
+                    panel.addView(line,-1,-2);
+                }
+            }
+        };
+        render.run();
+        new YourTubeDialog.Builder(host).setTitle("Bottom navigation").setView(panel)
+            .setNegativeButton("Cancel",null)
+            .setNeutralButton("Reset",(d,i)->applyTabs(new PhoneTabs("")))
+            .setPositiveButton("Save",(d,i)->applyTabs(draft)).show();
+    }
+    private void applyTabs(PhoneTabs next){
+        navigation=next;
+        write("tabs",next.save());
+        if(PhoneTabs.DEFAULTS.contains(page) && query.isEmpty() && next.index(page)<0)show(next.page(0),"");
+        else tabs();
+    }
+    private final LinearLayout searchPanel;
+    private EditText searchInput;
+
+    private EditText searchField(String hint){
+        EditText field=new EditText(host);
+        field.setSingleLine();
+        field.setHint(hint);
+        magnifier(field);
+        field.setTextColor(-1);
+        field.setTextSize(16);
+        field.setHintTextColor(0xffb7bcc8);
+        field.setPadding(dp(16),0,dp(16),0);
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xff22252c);
+        shape.setCornerRadius(dp(14));
+        field.setBackground(shape);
+        return field;
+    }
+    private LayoutParams searchParams(){
+        LayoutParams params=new LayoutParams(-1,dp(48));
+        params.setMargins(dp(12),0,dp(12),dp(10));
+        return params;
+    }
+    private boolean historyPage(){return page==3 || page==HistorySearch.PAGE;}
+    private boolean searchPage(){
+        return historyPage() || page==2 || page==PhonePages.PLAYLIST_RESULTS || (page==0 && !query.isEmpty());
+    }
+    private void closeSearch(){
+        if(searchInput==null)return;
+        android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)host.getSystemService(Activity.INPUT_METHOD_SERVICE);
+        if(keyboard!=null && searchInput.hasFocus())keyboard.hideSoftInputFromWindow(searchInput.getWindowToken(),0);
+        if(channelStrip!=null && searchInput.getTag()==channelStrip)searchInput.setText("");
+        searchInput.clearFocus();
+        searchPanel.setVisibility(GONE);
+        searchPanel.removeAllViews();
+        searchInput=null;
+    }
+    private void search(){
+        if(searchInput==null){
+            openSearch();
+            YourTubeMotion.enter(searchPanel,dp(6));
+        }
+        EditText input=searchInput;
+        input.requestFocus();
+        input.selectAll();
+        if(!flag("keyboardOff"))input.post(()->{
+            if(input!=searchInput || !input.hasFocus())return;
+            android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)host.getSystemService(Activity.INPUT_METHOD_SERVICE);
+            if(keyboard!=null)keyboard.showSoftInput(input,0);
+        });
+    }
+    private void openSearch(){
+        boolean history=historyPage();
+        boolean saved=page==2 || page==PhonePages.PLAYLIST_RESULTS;
+        EditText input=searchField(history?"Search history":saved?"Search saved playlists":"Search YouTube");
+        searchInput=input;
+        if(SearchData.instance(host).isTypingCorrectionDisabled())
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        if(searchPage())input.setText(query);
+        input.setOnEditorActionListener((v,id,event)->{
+            if(event!=null && event.getAction()!=android.view.KeyEvent.ACTION_DOWN)return true;
+            String term=input.getText().toString().trim();
+            if(history)show(term.isEmpty()?3:HistorySearch.PAGE,term);
+            else if(saved || !term.isEmpty())show(saved?PhonePages.PLAYLIST_RESULTS:0,term);
+            else if(searchPage())show(0,"");
+            else closeSearch();
+            return true;
+        });
+        searchPanel.addView(input,searchParams());
+        if(!history){
+            LinearLayout actions=row();
+            actions.setPadding(dp(12),0,dp(12),0);
+            searchAction(actions,saved?"Search YouTube":"Saved playlists",()->{
+                String term=input.getText().toString().trim();
+                if(saved && term.isEmpty()){show(0,"");search();}
+                else show(saved?0:PhonePages.PLAYLIST_RESULTS,term);
+            });
+            if(options.voice && !saved)searchAction(actions,"Voice",this::voice);
+            searchPanel.addView(actions,-1,-2);
+            actions.setVisibility(GONE);
+            input.setOnFocusChangeListener((v,focused)->{
+                if(focused)actions.setVisibility(VISIBLE);
+            });
+        }
+        searchPanel.setVisibility(VISIBLE);
+    }
+    private void searchAction(LinearLayout actions,String name,Runnable run){
+        TextView item=label(name,14,INK);
+        item.setGravity(Gravity.CENTER);
+        PhoneMotion.responsive(item);
+        item.setOnClickListener(v->run.run());
+        actions.addView(item,new LayoutParams(0,dp(48),1));
+    }
+    private void castMenu() {
+        if(!NearbyLink.online()) {NearbyLink.choose(host);return;}
+        boolean active=NearbyLink.casting();
+        String tv=NearbyLink.linkedTvName();
+        menu(tv==null?"YourTube":tv,new String[]{active?"Disconnect device":tv==null?"Cast to linked TV":"Cast to "+tv,"Nearby link"},i->{
+            if(i==1) NearbyLink.choose(host);
+            else {
+                if(!active && presenter.getPlayer()!=null) presenter.getPlayer().setPlayWhenReady(false);
+                NearbyLink.command(active?"disconnect":"connect",null,0);
+            }
+        });
+    }
+    private String flag(boolean b) {return b?"  ·  On":"  ·  Off";}
+    public static com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView dialog(Activity host) {
+        return new PhoneOptions(host);
+    }
+    private String key(String name) {return "mobile.v1."+name;}
+    private String read(String name,String fallback) {
+        String value=options.prefs.getProfileData(key(name));
+        return value==null?fallback:value;
+    }
+    private boolean flag(String name) {return "1".equals(read(name,"0"));}
+    private void write(String name,String value) {options.prefs.setProfileData(key(name),value);}
+    private void flip(String name) {write(name,flag(name)?"0":"1");}
+    private Map<String,String> availableChannels(){
+        Map<String,String> channels=new LinkedHashMap<>();
+        List<Video> available=new ArrayList<>(pages.homeItems());
+        available.addAll(videos);
+        for(Video video:available){
+            if(!TextUtils.isEmpty(video.channelId) && !TextUtils.isEmpty(video.getAuthor()))
+                channels.put(video.channelId,video.getAuthor());
+        }
+        return channels;
+    }
+    private void settings() {
+        options.read();
+        LinkedHashMap<String,Runnable> actions=new LinkedHashMap<>();
+        actions.put("Accounts and sign-in",()->AccountSettingsPresenter.instance(host).show());
+        actions.put("Language and region",()->LanguageSettingsPresenter.instance(host).show());
+        actions.put("Home filters",this::filtersMenu);
+        actions.put("Channel rules",()->options.manage(host,this::isAttachedToWindow,this::redraw,availableChannels()));
+        actions.put("Appearance and accessibility",this::appearance);
+        actions.put("Search and voice",this::searchOptions);
+        actions.put("Bottom navigation",this::editTabs);
+        actions.put("Video menu",this::customise);
+        actions.put("Playback speed",this::speed);
+        actions.put("Player, quality and audio",()->PlayerSettingsPresenter.instance(host).showMobile());
+        actions.put("Touch controls and miniplayer",this::gestures);
+        actions.put("Captions",()->SubtitleSettingsPresenter.instance(host).show());
+        actions.put("Playlist and autoplay",this::queueSettings);
+        actions.put("Comments and live chat",this::chatSettings);
+        actions.put("SponsorBlock",this::sponsorSettings);
+        actions.put("DeArrow",()->DeArrowSettingsPresenter.instance(host).show(()->{if(isAttachedToWindow())show(page,query);}));
+        Dialog dialog=new Dialog(host,android.R.style.Theme_Material_NoActionBar);
+        actions.put("Downloads",()->{dialog.dismiss();show(PhoneTabs.DOWNLOADS,"");});
+        actions.put("Nearby link",()->NearbyLink.choose(host));
+        actions.put("History, network and background play",()->GeneralSettingsPresenter.instance(host).showMobile());
+        actions.put("Import and export",this::files);
+        String[] hints={"Choose a profile or add a YouTube account","App language and content country",
+            "Watched percentage, Shorts, live, films, views, mixes and members only","Upload age or hide a channel on Home",
+            "Compact feed, text size, contrast and motion","Keyboard, speech and search history",
+            "Show, hide or reorder Home, Subscriptions, Playlist, History and Downloads. Swipe in the same order.",
+            "Reorder or hide Play next, Download and Share","Default speed, from 0.25× to 3×",
+            "Video presets, buffer, zoom, audio language, volume, delay and sleep timer","Double tap, mirror video and timeline marker",
+            "Subtitle size, position, colour and style","Repeat mode, duplicate prevention and playlist behaviour",
+            "Show the discussion button and simplify comments","Skip categories, markers, minimum duration, channel profiles and contributor ID",
+            "Community titles, thumbnails and fallback images","Manage saved videos and offline skips",
+            "Bluetooth casting and two-way Home filter sync","Watch history, network preferences and background audio",
+            "YouTube Master Suite channel rules and Home preferences"};
+        LinearLayout body=row();body.setOrientation(VERTICAL);body.setGravity(Gravity.TOP);body.setFitsSystemWindows(true);
+        LinearLayout bar=row();action(bar,R.drawable.yt_previous,"Back",dialog::dismiss);
+        TextView heading=label("YourTube   /   Settings",20,-1);heading.setTypeface(Typeface.DEFAULT_BOLD);bar.addView(heading);
+        body.addView(bar,-1,dp(58));
+        EditText field=searchField("Search settings");
+        body.addView(field,searchParams());
+        ScrollView view=new ScrollView(host);LinearLayout rows=row();rows.setOrientation(VERTICAL);view.addView(rows);body.addView(view,-1,-1);
+        String[] groups={"Profile","","Home","","","","","","Playback","","","","","","Extensions","","Devices and data","","",""};
+        int i=0;
+        PhoneSettingIndex index=new PhoneSettingIndex();
+        HorizontalScrollView suggestions=new HorizontalScrollView(host);
+        suggestions.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips=row();
+        suggestions.addView(chips,-2,-2);
+        suggestions.setVisibility(GONE);
+        rows.addView(suggestions,-1,dp(48));
+        for(Map.Entry<String,Runnable> entry:actions.entrySet()) {
+            if(!groups[i].isEmpty())rows.addView(label(groups[i],14,RED));
+            LinearLayout tile=row();tile.setOrientation(VERTICAL);tile.setPadding(dp(7),dp(7),dp(7),dp(7));
+            TextView setting=label(entry.getKey(),17,-1);
+            SettingsIcons.attach(setting,entry.getKey(),dp(21),dp(11));
+            tile.addView(setting,-1,-2);
+            TextView help=label(hints[i],13,0xffb9bdc8);help.setMaxLines(4);tile.addView(help,-1,-2);
+            index.add(entry.getKey(),hints[i++]);
+            tile.setTag(entry.getKey());
+            PhoneMotion.responsive(tile);tile.setOnClickListener(v->{
+                android.view.inputmethod.InputMethodManager input=(android.view.inputmethod.InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                if(input!=null)input.hideSoftInputFromWindow(field.getWindowToken(),0);
+                field.clearFocus();entry.getValue().run();
+            });rows.addView(tile,-1,-2);
+        }
+        TextView none=label("No matching settings",15,INK);none.setVisibility(GONE);rows.addView(none);
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){
+                String term=s.toString().trim().toLowerCase(Locale.ROOT);
+                int matches=0;
+                chips.removeAllViews();
+                for(String completion:index.complete(term)){
+                    TextView choice=label(completion,14,-1);
+                    choice.setSingleLine();
+                    choice.setContentDescription("Fill in "+completion);
+                    PhoneMotion.responsive(choice);
+                    choice.setOnClickListener(v->{
+                        field.setText(completion);
+                        field.setSelection(completion.length());
+                    });
+                    chips.addView(choice,-2,dp(48));
+                }
+                suggestions.scrollTo(0,0);
+                suggestions.setVisibility(chips.getChildCount()>0?VISIBLE:GONE);
+                for(int j=1;j<rows.getChildCount()-1;j++) {
+                    View child=rows.getChildAt(j);
+                    boolean match=term.isEmpty() || child.getTag()!=null && index.matches(child.getTag().toString(),term);
+                    child.setVisibility(match?VISIBLE:GONE);if(match)matches++;
+                }
+                none.setVisibility(matches==0?VISIBLE:GONE);view.scrollTo(0,0);
+            }
+        });
+        dialog.setContentView(body);
+        dialog.getWindow().setWindowAnimations(0);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.show();
+        YourTubeMotion.enter(body,dp(12));
+    }
+    private void sponsorSettings(){
+        menu("SponsorBlock",new String[]{"Skip actions and repeats","Markers, minimum length and server","Channel profiles","Contributor account"},i->{
+            switch(i){
+                case 0:sponsor();break;
+                case 1:SponsorBlockSettingsPresenter.instance(host).show(this::refreshSponsor);break;
+                case 2:SponsorPanel.manage(host,this::isAttachedToWindow);break;
+                case 3:SponsorAccount.open(host,this::isAttachedToWindow);break;
+            }
+        });
+    }
+    private void appearance(){
+        menu("Appearance",new String[]{"Compact feed"+flag(flag("compact")),"Larger text"+flag(flag("large")),
+            "High contrast"+flag(options.highContrast),"Reduce motion"+flag(options.reduceMotion),
+            "Show watch progress"+flag(!flag("hideProgress"))},i->{
+            if(i==0)flip("compact");
+            if(i==1)flip("large");
+            if(i==2)options.highContrast=!options.highContrast;
+            if(i==3)options.reduceMotion=!options.reduceMotion;
+            if(i==4)flip("hideProgress");
+            if(i==2 || i==3)options.save(host);
+            show(page,query);appearance();
+        });
+    }
+    private void searchOptions(){
+        SearchData data=SearchData.instance(host);
+        menu("Search",new String[]{"Voice search"+flag(options.voice),"Show keyboard automatically"+flag(!flag("keyboardOff")),
+            "Typing suggestions"+flag(!data.isTypingCorrectionDisabled()),"Save search history"+flag(!data.isSearchHistoryDisabled())},i->{
+            if(i==0){options.voice=!options.voice;options.save(host);}
+            if(i==1)flip("keyboardOff");
+            if(i==2)data.setTypingCorrectionDisabled(!data.isTypingCorrectionDisabled());
+            if(i==3)data.setSearchHistoryDisabled(!data.isSearchHistoryDisabled());
+            searchOptions();
+        });
+    }
+    private void voice(){
+        android.content.Intent intent=new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        ((com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity)host).addOnResult((code,result,data)->{
+            if(code!=725 || result!=Activity.RESULT_OK || data==null || !isAttachedToWindow())return;
+            List<String> matches=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if(matches!=null && !matches.isEmpty())show(0,matches.get(0));
+        });
+        try{host.startActivityForResult(intent,725);}
+        catch(android.content.ActivityNotFoundException e){PhoneNotice.show(host,"No speech recogniser installed");}
+    }
+    private void chooseMarker(){
+        android.content.Intent picker=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        String scope=options.prefs.activeScope();
+        ((com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity)host).addOnResult((request,result,data)->{
+            if(request!=812 || result!=Activity.RESULT_OK || data==null || data.getData()==null)return;
+            android.net.Uri uri=data.getData();
+            if(!"content".equals(uri.getScheme()))return;
+            new Thread(()->{
+                try{
+                    BitmapFactory.Options decode=new BitmapFactory.Options();
+                    decode.inJustDecodeBounds=true;
+                    try(java.io.InputStream stream=host.getContentResolver().openInputStream(uri)){
+                        BitmapFactory.decodeStream(stream,null,decode);
+                    }
+                    if(decode.outWidth<1 || decode.outHeight<1 || decode.outWidth>16384 || decode.outHeight>16384 ||
+                        !Arrays.asList("image/png","image/jpeg","image/webp").contains(decode.outMimeType))throw new java.io.IOException();
+                    decode.inJustDecodeBounds=false;decode.inSampleSize=1;
+                    while(Math.max(decode.outWidth,decode.outHeight)/decode.inSampleSize>192)decode.inSampleSize*=2;
+                    Bitmap loaded;
+                    try(java.io.InputStream stream=host.getContentResolver().openInputStream(uri)){
+                        loaded=BitmapFactory.decodeStream(stream,null,decode);
+                    }
+                    if(loaded==null)throw new java.io.IOException();
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                    Bitmap.createScaledBitmap(loaded,64,64,true).compress(Bitmap.CompressFormat.PNG,100,out);
+                    String png=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+                    post(()->{
+                        if(!isAttachedToWindow() || !scope.equals(options.prefs.activeScope()))return;
+                        write("markerImage",png);write("marker","Custom");signature="";gestures();
+                    });
+                }catch(Exception e){post(()->notice("Choose a PNG, JPEG or WebP image."));}
+            },"YourTube marker").start();
+        });
+        try{host.startActivityForResult(picker,812);}
+        catch(android.content.ActivityNotFoundException e){notice("No Android image picker available.");}
+    }
+    private void gestures(){
+        menu("Player controls",new String[]{"Double tap to seek"+flag(!flag("noTap")),"Seek interval · "+read("jump","10")+" seconds",
+            "Mirror video"+flag(options.player.isVideoFlipEnabled()),"Compact controls"+flag(flag("compactPlayer")),
+            "Timeline marker · "+read("marker","Red"),"Previous button"+flag(flag("prev")),"Pause on return to Home"+flag(options.homePlayback==1),"Show miniplayer"+flag(!flag("hideMini")),"Timeline markers"+flag(options.markers),
+            "Picture-in-picture on Home"+flag(options.player.getBackgroundMode()==PlayerData.BACKGROUND_MODE_PIP ||
+                options.player.getBackgroundMode()==PlayerData.BACKGROUND_MODE_DEFAULT && !flag("noPip"))},i->{
+            if(i==0)flip("noTap");
+            if(i==1){String[] values={"5","10","15","20","30","60"};menu("Seek interval in seconds",values,j->{write("jump",values[j]);gestures();});return;}
+            if(i==2){options.player.setVideoFlipEnabled(!options.player.isVideoFlipEnabled());
+                if(playback!=null && presenter.getPlayer()!=null)presenter.getPlayer().setVideoFlipEnabled(options.player.isVideoFlipEnabled());}
+            if(i==3)flip("compactPlayer");
+            if(i==4){String[] values={"Red","White","YourTube","Choose an image"};menu("Timeline marker",values,j->{if(j==3){chooseMarker();return;}write("markerImage","");write("marker",values[j]);signature="";gestures();});return;}
+            if(i==5)flip("prev");
+            if(i==6){options.homePlayback=options.homePlayback==1?0:1;options.save(host);}
+            if(i==7)flip("hideMini");
+            if(i==8){options.markers=!options.markers;options.save(host);}
+            if(i==9){
+                boolean enabled=options.player.getBackgroundMode()==PlayerData.BACKGROUND_MODE_PIP ||
+                    options.player.getBackgroundMode()==PlayerData.BACKGROUND_MODE_DEFAULT && !flag("noPip");
+                options.player.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);
+                write("noPip",enabled?"1":"0");
+            }
+            signature="";gestures();
+        });
+    }
+    private void queueSettings(){
+        PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
+        menu("Playlist and autoplay",new String[]{"Playback and repeat mode","Respect playback mode for playlist"+flag(tweaks.isQueueRespectsPlaybackMode()),
+            "Skip Shorts during playback"+flag(options.player.isSkipShortsEnabled()),"Clear upcoming videos on phone","Save upcoming videos to this profile","Restore saved playlist","Remove saved playlist"},i->{
+            if(i==0){PlayerSettingsPresenter.instance(host).showMobile();return;}
+            if(i==1)tweaks.setQueueRespectsPlaybackMode(!tweaks.isQueueRespectsPlaybackMode());
+            if(i==2)options.player.setSkipShortsEnabled(!options.player.isSkipShortsEnabled());
+            if(i>=4){savedQueue(i);return;}
+            if(i==3){menu("Clear upcoming videos on this phone?",new String[]{"Cancel","Clear playlist"},j->{if(j==1){Playlist.instance().removeAllAfterCurrent();queue();}});return;}
+            queueSettings();
+        });
+    }
+    private void savedQueue(int action){
+        String scope=sessionOwner();
+        String account=AppPrefs.accountKey(com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount());
+        String saved="saved."+(account==null?"guest":account);
+        Playlist list=Playlist.instance();
+        if(action==6){menu("Forget the saved playlist?",new String[]{"Cancel","Forget"},i->{if(i==1 && scope.equals(sessionOwner()))write(saved,"[]");});return;}
+        try{
+            if(action==4){
+                JSONArray items=new JSONArray();
+                if(NearbyLink.casting()){
+                    JSONArray remote=NearbyLink.state().optJSONArray("queue");
+                    if(remote!=null)items=remote;
+                }else{
+                    List<Video> next=list.getAllAfterCurrent();
+                    if(next!=null)for(Video v:next)if(v!=null && v.videoId!=null)
+                        items.put(new JSONObject().put("id",v.videoId).put("title",v.getTitle()));
+                }
+                if(items.length()==0){notice("There are no upcoming videos to save.");return;}
+                String data=items.toString();
+                menu("Save "+items.length()+" videos on this phone?",new String[]{"Cancel","Replace saved playlist"},i->{
+                    if(i==1 && scope.equals(sessionOwner()))notice(options.prefs.setProfileData(key(saved),data)?"Playlist saved":"Couldn’t save playlist");
+                });
+                return;
+            }
+            JSONArray data=new JSONArray(read(saved,"[]"));
+            if(data.length()==0){notice("No playlist saved on this profile.");return;}
+            if(NearbyLink.casting()){notice("Disconnect casting to restore the phone playlist.");return;}
+            List<Video> next=new ArrayList<>();
+            for(int j=0;j<data.length();j++)next.add(unpack(data.getJSONObject(j)));
+            menu("Replace upcoming videos on this phone?",new String[]{"Cancel","Restore "+next.size()+" videos"},i->{
+                if(i!=1)return;
+                if(!scope.equals(sessionOwner()) || NearbyLink.casting())return;
+                if(!list.restoreTail(next)){notice("Saved playlist is incomplete");return;}
+                queue();
+            });
+        }catch(JSONException e){notice("Couldn’t read the saved playlist.");}
+    }
+    private void chatSettings(){
+        menu("Comments and live chat",new String[]{"Discussion button"+flag(!flag("hideChat")),"Open live chat automatically"+flag(options.player.isLiveChatEnabled()),
+            "Compact comments"+flag(flag("compactComments"))},i->{
+            if(i==0)flip("hideChat");
+            if(i==1)options.player.setLiveChatEnabled(!options.player.isLiveChatEnabled());
+            if(i==2)flip("compactComments");
+            signature="";chatSettings();
+        });
+    }
+    private boolean chatOpen;
+    private com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver chatReceiver;
+    public static void chat(Activity host,com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver receiver){
+        PhoneScreen screen=host.findViewById(android.R.id.content).findViewWithTag("mobileRoot");
+        if(screen==null)return;
+        if(screen.chatReceiver!=null)screen.chatReceiver.setCallback(null);
+        screen.chatReceiver=receiver;
+        if(receiver!=null)screen.openChat();
+        else if(screen.chatOpen)screen.closeChat(true);
+    }
+    private void closeChat(boolean restorePrevious){
+        chatOpen=false;
+        if(chatReceiver!=null){
+            chatReceiver.setCallback(null);
+            chatReceiver=null;
+            ChatController live=presenter.getController(ChatController.class);
+            if(live!=null)live.closeTemporaryChat();
+        }
+        if(restorePrevious && pages.current!=null && isAttachedToWindow() && !host.isFinishing())display(pages.current);
+    }
+    private void openChat(){
+        if(loading!=null)loading.dispose();
+        if(branding!=null)branding.dispose();
+        if(playlists!=null)playlists.dispose();
+        closeSearch();
+        rememberPage();restore=null;feed.setGravity(Gravity.TOP);
+        hideChannels();
+        resetCards();chatOpen=true;page=5;query="";tabs();feed.removeAllViews();videos.clear();
+        button(feed,"Live chat - Close",()->closeChat(true));
+        com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver activeChat=chatReceiver;
+        activeChat.setCallback(item->post(()->{
+            if(!chatOpen || item==null || chatReceiver!=activeChat || !isAttachedToWindow())return;
+            boolean follow=!scroll.canScrollVertically(1);
+            if(feed.getChildCount()>120)feed.removeViewAt(1);
+            TextView line=label(item.getAuthorName()+"  ·  "+item.getMessage(),15,INK);
+            line.setMaxLines(8);feed.addView(line,-1,-2);
+            if(follow)scroll.post(()->scroll.fullScroll(FOCUS_DOWN));
+        }));
+    }
+    private void discuss(){
+        if(chatOpen){closeChat(true);return;}
+        if(chatReceiver!=null){openChat();return;}
+        int chat=com.liskovsoft.smartyoutubetv2.common.R.id.action_chat;
+        ChatController live=presenter.getController(ChatController.class);
+        CommentsController comments=presenter.getController(CommentsController.class);
+        if(live!=null && live.openTemporaryChat())return;
+        if(comments!=null)comments.onButtonClicked(chat,0);
+    }
+    private void files(){
+        menu("Import and export",new String[]{"Export Master Suite channel rules","Merge channel rules","Replace channel rules",
+            "Export Home preferences","Restore Home preferences"},i->new PhoneFiles(host,options,this::redraw).choose(i));
+    }
+    private void sponsor() {
+        SponsorBlockData sb=SponsorBlockData.instance(host);
+        List<String> cats=new ArrayList<>(sb.getAllCategories());
+        String[] actions={"Skip","Skip with notice","Ask first","Do nothing"};
+        List<String> rows=new ArrayList<>();
+        rows.add("SponsorBlock"+flag(sb.isSponsorBlockEnabled()));
+        rows.add("Skip only once"+flag(sb.isDontSkipSegmentAgainEnabled()));
+        for(String key:cats) {
+            int action=sb.getAction(key);
+            Integer res=sb.getLocalizedRes(key);
+            rows.add((res==null?key:host.getString(res))+" · "+(action>=0 && action<4?actions[action]:"Default"));
+        }
+        menu("SponsorBlock",rows.toArray(new String[0]),i->{
+            if(i==0) sb.setSponsorBlockEnabled(!sb.isSponsorBlockEnabled());
+            else if(i==1) sb.setDontSkipSegmentAgainEnabled(!sb.isDontSkipSegmentAgainEnabled());
+            else {
+                menu(rows.get(i),actions,j->{sb.setAction(cats.get(i-2),j);refreshSponsor();sponsor();});
+                return;
+            }
+            refreshSponsor();sponsor();
+        });
+    }
+    private void refreshSponsor() {
+        com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController ctrl=
+            presenter.getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.class);
+        if(playback!=null && ctrl!=null) ctrl.refresh();
+    }
+    private void redraw() {
+        options.read();
+        if(page==0 && query.isEmpty()) {
+            if(restore==null && scroll.getScrollY()>0)restore=capturePosition();
+            renderWindow();
+        }
+    }
+    private void filtersMenu() {
+        options.read();
+        FeedFilter f=options.f;
+        List<String> labels=new ArrayList<>(Arrays.asList("Hide watched"+flag(f.hideWatched || f.freshOnly),
+            PhoneFeed.threshold(f.freshOnly,f.hideWatched,f.threshold),
+            "Only unwatched"+flag(f.freshOnly),"Hide Shorts"+flag(f.shorts),"Hide live"+flag(f.live),"Hide upcoming"+flag(f.upcoming),
+            "Films · "+HomeFilters.FILMS[options.home.films],"Minimum views · "+HomeFilters.VIEWS[options.home.views]));
+        for(HomeFilters.Rule r:HomeFilters.Rule.values()) labels.add(r.title+flag(options.home.hides(r)));
+        menu("Home filters",labels.toArray(new String[0]),i->{
+            switch(i) {
+                case 0:f.hideWatched=!(f.hideWatched || f.freshOnly);f.freshOnly=false;break;
+                case 1:menu("Count as watched",new String[]{"50%","75%","80%","90%","95%","100%"},j->{f.hideWatched=true;f.freshOnly=false;f.threshold=new int[]{50,75,80,90,95,100}[j];save();});return;
+                case 2:f.freshOnly=!f.freshOnly;break;
+                case 3:f.shorts=!f.shorts;break;
+                case 4:f.live=!f.live;break;
+                case 5:f.upcoming=!f.upcoming;break;
+                case 6:menu("Films",HomeFilters.FILMS,j->{options.home.films=j;save();});return;
+                case 7:menu("Minimum views",HomeFilters.VIEWS,j->{options.home.views=j;save();});return;
+                default:HomeFilters.Rule rule=HomeFilters.Rule.values()[i-8];options.home.set(rule,!options.home.hides(rule));
+            }
+            save();
+        });
+    }
+    private void save() {options.save(host);redraw();filtersMenu();}
+    private void speed() {
+        String[] rates=new String[12];for(int j=0;j<12;j++)rates[j]=(.25f+j*.25f)+"×";
+        menu("Playback speed",rates,i->{
+            float rate=.25f+i*.25f;options.player.setSpeed(rate);
+            if(presenter.getPlayer()!=null) presenter.getPlayer().setSpeed(rate);
+            signature="";
+        });
+    }
+    private static final String[] ACTIONS={"Play next","Add to queue","Channel rule","Download","SponsorBlock channel profile","Share","Open channel","Compare DeArrow","Save to playlist"};
+    private static String actionLabel(String key){
+        return key.equals("Open channel")?"Go to channel":key;
+    }
+    private List<String> order(){
+        List<String> list=new ArrayList<>();
+        for(String s:read("order","").split(","))if(Arrays.asList(ACTIONS).contains(s) && !list.contains(s))list.add(s);
+        if(list.isEmpty())Collections.addAll(list,"Play next","Add to queue","Open channel");
+        if(!list.contains("Save to playlist"))list.add(list.indexOf("Add to queue")+1,"Save to playlist");
+        for(String s:ACTIONS)if(!list.contains(s))list.add(s);
+        return list;
+    }
+    private void customise(){
+        List<String> names=order();List<String> labels=new ArrayList<>();
+        for(String name:names)labels.add(actionLabel(name)+flag(!flag("hide."+name))+(read("group."+name,"").isEmpty()?"":" · "+read("group."+name,"")));
+        labels.add("Reset video menu");
+        menu("Video menu",labels.toArray(new String[0]),i->{
+            if(i==names.size()){write("order","");for(String s:names){write("hide."+s,"0");write("group."+s,"");}customise();return;}
+            String name=names.get(i);
+            menu(actionLabel(name),new String[]{flag("hide."+name)?"Show":"Hide","Move up","Move down","Move to top","Choose submenu"},j->{
+                if(j==4){groupEditor(name);return;}
+                if(j==0)flip("hide."+name);
+                else{names.remove(i);names.add(j==3?0:Math.max(0,Math.min(names.size(),i+(j==1?-1:1))),name);write("order",TextUtils.join(",",names));}
+                customise();
+            });
+        });
+    }
+    private void groupEditor(String name){
+        EditText field=new EditText(host);field.setSingleLine();field.setText(read("group."+name,""));
+        field.setHint("For example, Save / Later");
+        new YourTubeDialog.Builder(host).setTitle("Submenu for "+actionLabel(name))
+            .setMessage("Use / between levels, up to three. Leave blank for the main menu.")
+            .setView(field).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,i)->{
+                String value=field.getText().toString().trim();
+                String[] levels=value.split("/",-1);
+                if(levels.length>3){notice("Choose up to three levels");return;}
+                for(int j=0;j<levels.length;j++){
+                    levels[j]=levels[j].trim();
+                    if(levels[j].length()>30 || !value.isEmpty() && levels[j].isEmpty()){notice("Use 1–30 characters for each level");return;}
+                }
+                write("group."+name,TextUtils.join("/",levels));customise();
+            }).show();
+    }
+    private void more(Video v){more(v,"",false);}
+    private void more(Video v,String path,boolean nowPlaying) {
+        boolean remote=NearbyLink.casting();
+        Playlist list=Playlist.instance();
+        boolean edit=!nowPlaying && queueItems.contains(v) && (remote || list.containsAfterCurrent(v));
+        List<String> actions=new ArrayList<>();
+        long revision=list.orderRevision();
+        int count=queueRows.getChildCount();
+        int index=remote?NearbyLink.rowIndex(v):list.upcomingIndex(v);
+        Map<String,Integer> moves=new LinkedHashMap<>();
+        if(edit && path.isEmpty() && index>=0){
+            moves.put("Remove from queue",0);
+            actions.add("Remove from queue");
+            if(index>0)moves.put("Move up",-1);
+            if(index<count-1)moves.put("Move down",1);
+            if(index>1)moves.put("Move to top",-index);
+            if(index<count-2)moves.put("Move to bottom",count-index-1);
+        }
+        Map<String,String> submenus=new HashMap<>();
+        for(String name:order()) {
+            if(flag("hide."+name) || (edit || nowPlaying) && (name.equals(ACTIONS[0]) || name.equals(ACTIONS[1])))continue;
+            if(TextUtils.isEmpty(v.channelId) && (name.equals(ACTIONS[2]) || name.equals(ACTIONS[4])))continue;
+            if(name.equals("Download") && (v.isLive || v.isUpcoming))continue;
+            if(name.equals("Save to playlist") && GeneralData.instance(host).isChildModeEnabled())continue;
+            if(name.equals(ACTIONS[7]) && v.deArrowTitle==null && v.altCardImageUrl==null)continue;
+            String group=read("group."+name,"");
+            if(!group.isEmpty())group+="/";
+            if(!group.startsWith(path))continue;
+            if(!group.equals(path)){
+                String part=group.substring(path.length()).split("/")[0], label=part+"  ›";
+                if(!submenus.containsKey(label)){actions.add(label);submenus.put(label,path+part+"/");}
+            }else actions.add(actionLabel(name));
+        }
+        for(String action:moves.keySet())if(!actions.contains(action))actions.add(action);
+        if(!path.isEmpty())actions.add("Back");
+        if(actions.isEmpty()){customise();return;}
+        menu(TextUtils.isEmpty(v.getTitle())?"Video options":v.getTitle(),actions.toArray(new String[0]),i->{
+            if(submenus.containsKey(actions.get(i))){more(v,submenus.get(actions.get(i)),nowPlaying);return;}
+            Integer delta=moves.get(actions.get(i));
+            if(delta!=null){
+                move(v,delta,remote,revision);
+                return;
+            }
+            if(actions.get(i).equals("Back")){more(v,path.substring(0,path.lastIndexOf('/',path.length()-2)+1),nowPlaying);return;}
+            switch(actions.get(i)){
+                case "Save to playlist":savePlaylist(v,false);break;
+                case "Download":if(v.playDownload)downloadOptions(v);else PhoneDownloads.start(host,v);break;
+                case "Channel rule":options.editChannel(host,v,this::isAttachedToWindow,this::redraw);break;
+                case "SponsorBlock channel profile":SponsorPanel.forChannel(host,v);break;
+                case "Share":shareVideo(v);break;
+                case "Go to channel":show(4,TextUtils.isEmpty(v.channelId)?"video:"+v.videoId:v.channelId);break;
+                case "Compare DeArrow":
+                    LinearLayout comparison=row();comparison.setOrientation(VERTICAL);
+                    for(int j=0;j<2;j++){
+                        FrameLayout preview=new FrameLayout(host);
+                        ImageView img=new ImageView(host);preview.addView(img,-1,-1);
+                        thumbnail(img,j==0?v.cardImageUrl:v.getCardImageUrl());
+                        comparison.addView(preview,-1,dp(112));comparison.addView(label(j==0?v.title:v.getTitle(),14,-1));
+                    }
+                    new YourTubeDialog.Builder(host).setTitle("Original and DeArrow").setView(comparison).setNegativeButton("Close",null).show();break;
+                case "Play next":case "Add to queue":
+                    if(remote!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
+                    schedule(v,actions.get(i).equals("Play next"));break;
+            }
+        });
+    }
+    private void playerTools(Video v){
+        menu("Now playing",new String[]{"Video quality","Audio track","Captions","Volume","Playback settings","Video options"},i->{
+            PlaybackView p=presenter.getPlayer();if(p==null)return;
+            if(i==5){more(v);return;}
+            if(i==4){gestures();return;}
+            if(i==3){menu("Player volume",new String[]{"Mute","25%","50%","75%","100%"},j->{p.setVolume(j*.25f);options.player.setPlayerVolume(j*.25f);});return;}
+            chooseTrack(v,i);
+        });
+    }
+    private void chooseTrack(Video v,int i){
+        PlaybackView p=presenter.getPlayer();
+        if(p==null)return;
+        List<FormatItem> formats=i==0?p.getVideoFormats():i==1?p.getAudioFormats():p.getSubtitleFormats();
+        if(formats==null || formats.isEmpty()){PhoneNotice.show(host,"No tracks available");return;}
+        String[] names=new String[formats.size()];
+        for(int j=0;j<names.length;j++){
+            FormatItem track=formats.get(j);
+            CharSequence label=track.getTitle();
+            names[j]=(TextUtils.isEmpty(label)?(i==2?"Captions off":i==1?"Audio off":"Video off"):label.toString())+(track.isSelected()?"  ✓":"");
+        }
+        menu("Choose track",names,j->{if(p==presenter.getPlayer() && p.getVideo()==v)p.setFormat(formats.get(j));});
+    }
+    private void applyPlayerInsets(){
+        if(inPip || fullScreen)setPadding(0,0,0,0);
+        else setPadding(bars.left,bars.top,bars.right,bars.bottom);
+    }
+
+    private void immersive(){
+        host.getWindow().getDecorView().setSystemUiVisibility(
+                SYSTEM_UI_FLAG_IMMERSIVE_STICKY | SYSTEM_UI_FLAG_FULLSCREEN | SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    private void fullScreen(boolean enter){
+        if(playback==null || fullScreen==enter || inPip || (enter && remotePlayer))return;
+        View decor=host.getWindow().getDecorView();
+        fullScreen=enter;
+        belowVideo.setVisibility(enter?GONE:VISIBLE);
+        if(enter){
+            previousUi=decor.getSystemUiVisibility();
+            previousOrientation=host.getRequestedOrientation();
+            immersive();
+            if(Build.VERSION.SDK_INT<24 || !host.isInMultiWindowMode())
+                host.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }else{
+            decor.setSystemUiVisibility(previousUi);
+            if(host.getRequestedOrientation()!=previousOrientation)host.setRequestedOrientation(previousOrientation);
+        }
+        applyPlayerInsets();
+        requestApplyInsets();
+        if(fullButton!=null){
+            fullButton.setImageResource(enter?R.drawable.phone_watch_exit_full:R.drawable.phone_watch_full);
+            fullButton.setContentDescription(enter?"Exit full screen":"Full screen");
+        }
+        spacer.reveal(true);
+        requestLayout();
+    }
+
+    private PhoneCollapse transition;
+    private boolean prepareCollapse(){
+        if(transition!=null)return true;
+        PhoneScreen home=browser.get();
+        if(playback==null || fullScreen || inPip || remotePlayer || flag("hideMini")
+                || home==null || home.mini==null || home.host.isFinishing() || !home.isAttachedToWindow()
+                || home.getWidth()!=getWidth() || home.getHeight()!=getHeight() || home.lockPanel!=null
+                || !Objects.equals(owner,home.owner) || !YourTubeMotion.enabled(this)
+                || videoSurface==null || videoSurface.getWidth()==0 || videoSurface.getHeight()==0
+                || !com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(host).returnsTo(host,BrowseActivity.class))return false;
+        Rect target=home.mini.destination(home.getWidth(),home.getHeight(),
+                home.getPaddingTop()+dp(52),home.getPaddingBottom()+dp(NAV_HEIGHT_DP));
+        transition=new PhoneCollapse(home,videoSurface,spacer,belowVideo,target,()->{
+            playback.minimizeFromPhone();
+            playback.overridePendingTransition(0,0);
+        },()->transition=null);
+        return true;
+    }
+    private boolean collapse(){
+        if(!prepareCollapse())return false;
+        transition.finish(true);
+        return true;
+    }
+    private void minimise(){
+        if(fullScreen)fullScreen(false);
+        else if(!collapse())playback.minimizeFromPhone();
+    }
+    @Override protected void onWindowVisibilityChanged(int visibility){
+        super.onWindowVisibilityChanged(visibility);
+        if(transition!=null)transition.reset();
+    }
+    private void playerTouch(){
+        GestureDetector detector=new GestureDetector(host,new GestureDetector.SimpleOnGestureListener(){
+            public boolean onDown(MotionEvent e){return true;}
+            public boolean onScroll(MotionEvent start,MotionEvent now,float dx,float dy){
+                if(start==null)return false;
+                float distance=now.getRawY()-start.getRawY();
+                if(transition==null && (distance<dp(9) || distance<Math.abs(now.getRawX()-start.getRawX())*1.3f))return false;
+                if(!prepareCollapse())return false;
+                transition.drag(distance);
+                return true;
+            }
+            public boolean onFling(MotionEvent start,MotionEvent end,float vx,float vy){
+                if(start==null || vy<dp(550) || vy<Math.abs(vx)*1.4f || end.getRawY()-start.getRawY()<dp(38))return false;
+                minimise();
+                return true;
+            }
+            public boolean onSingleTapConfirmed(android.view.MotionEvent e){return spacer.performClick();}
+            public boolean onDoubleTap(android.view.MotionEvent e){
+                PlaybackView p=presenter.getPlayer();
+                if(p==null || flag("noTap") || p.getDurationMs()<=0)return false;
+                spacer.reveal(true);
+                int seconds=Integer.parseInt(read("jump","10"))*(e.getX()<spacer.getWidth()/2?-1:1);
+                p.setPositionMs(Math.max(0,Math.min(p.getDurationMs(),p.getPositionMs()+seconds*1000L)));
+                return true;
+            }
+        });
+        spacer.setOnTouchListener((v,e)->{
+            boolean handled=detector.onTouchEvent(e);
+            if(transition==null)return handled;
+            if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)transition.finish(false);
+            else if(e.getActionMasked()==MotionEvent.ACTION_UP)transition.release();
+            return true;
+        });
+    }
+    private Video unpack(JSONObject item) {
+        Video v=Video.from(item.optString("id"));v.title=item.optString("title");return v;
+    }
+    private void savePlaylist(Video video,boolean quick){
+        PlaylistSave.open(host,video,quick);
+    }
+    private void schedule(Video v,boolean first){
+        if(NearbyLink.casting())NearbyLink.command(first?"first":"add",v.videoId,0,v.getTitle());
+        else {
+            boolean added=Playlist.instance().schedule(v,first);
+            SuggestionsController controller=presenter.getController(SuggestionsController.class);
+            if(added && controller!=null)controller.refreshPlaybackQueue();
+            PhoneNotice.show(host,added?(first?"Playing next":"Added to queue"):"Already playing");
+        }
+    }
+    private void move(Video video,int delta,boolean remote,long revision){
+        if(remote!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
+        if(remote){NearbyLink.edit(video,delta);return;}
+        Playlist list=Playlist.instance();
+        if(!list.editOccurrence(revision,list.upcomingIndex(video),video.videoId,delta)){
+            notice("Queue changed or item cannot move");return;
+        }
+        SuggestionsController sc=presenter.getController(SuggestionsController.class);
+        if(sc!=null && presenter.getPlayer()!=null && presenter.isEngineInitialized())sc.refreshPlaybackQueue();
+        queue();
+    }
+    private void expandQueue(boolean open){
+        expanded=open;
+        queue();
+        if(open && expanded)YourTubeMotion.enter(queueScroll,dp(18));
+    }
+
+    private void queue(){
+        boolean remote=NearbyLink.casting();
+        long revision=remote?NearbyLink.state().optLong("revision",-1):Playlist.instance().orderRevision();
+        List<Video> items=new ArrayList<>();
+        if(remote){
+            if(expanded)NearbyLink.resetRows();
+            JSONArray data=NearbyLink.state().optJSONArray("queue");
+            if(data!=null)for(int i=0;i<data.length();i++){
+                JSONObject entry=data.optJSONObject(i);
+                if(entry!=null){
+                    Video video=unpack(entry);
+                    if(expanded)NearbyLink.bind(video,entry);
+                    items.add(video);
+                }
+            }
+        }else{
+            List<Video> local=Playlist.instance().getAllAfterCurrent();
+            if(local!=null)items.addAll(local);
+        }
+        int offset=queueScroll.getScrollY();
+        dock.removeAllViews();
+        queueRows.removeAllViews();
+        queueItems.clear();
+        Video playing=queueCurrent;
+        boolean watching=playback!=null && !remote;
+        if(playback!=null){
+            if(scroll.getVisibility()==GONE)scroll.setVisibility(VISIBLE);
+            dock.setLayoutParams(new LayoutParams(-1,-2));
+        }
+        nav.setVisibility(watching && playing!=null?GONE:VISIBLE);
+        if(items.isEmpty() && playing==null){
+            expanded=false;
+            dock.setVisibility(GONE);
+            return;
+        }
+        dock.setVisibility(VISIBLE);
+        LinearLayout summary=row();
+        summary.setPadding(dp(10),0,0,0);
+        summary.setBackgroundColor(0xff101010);
+        View rule=new View(host);
+        rule.setBackgroundColor(0xff343434);
+        dock.addView(rule,-1,dp(1));
+        Video next=items.isEmpty()?playing:items.get(0);
+        if(!watching && (!remote || playing==null)){
+            ImageView thumb=new ImageView(host);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbnail(thumb,"https://i.ytimg.com/vi/"+next.videoId+"/mqdefault.jpg");
+            summary.addView(thumb,dp(76),dp(43));
+        }
+        LinearLayout info=row();info.setOrientation(VERTICAL);info.setBackgroundColor(Color.TRANSPARENT);
+        String prefix=items.isEmpty()?"Last video: ":"Next: ";
+        String name=remote?"TV queue":"Queue";
+        int position=playing==null?0:Math.max(1,remote?NearbyLink.state().optInt("queuePosition"):Playlist.instance().currentPosition());
+        int total=items.size()+position;
+        String count=playing==null?total+(total==1?" video":" videos"):position+"/"+total;
+        android.text.SpannableString caption=new android.text.SpannableString(expanded?name:prefix+next.getTitle());
+        caption.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,expanded?name.length():prefix.length(),0);
+        TextView title=label(caption,expanded?17:14,Color.WHITE);
+        title.setMaxLines(1);
+        if(expanded)info.setOrientation(HORIZONTAL);
+        info.addView(title,expanded?-2:-1,-2);
+        info.addView(label(expanded?count:name+"  \u00b7  "+count,12,INK),expanded?-2:-1,-2);
+        summary.addView(info,new LayoutParams(0,-2,1));
+        summary.setOnClickListener(v->expandQueue(!expanded));
+        summary.setContentDescription((expanded?"Collapse":"Expand")+" queue, "+next.getTitle());
+        PhoneMotion.responsive(summary);
+        if(expanded && !items.isEmpty())action(summary,R.drawable.phone_mini_close,"Clear queue",()->{
+            new YourTubeDialog.Builder(host).setTitle("Clear queue?").setMessage("Remove all upcoming videos?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Clear",(dialog,index)->{
+                    if(remote!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
+                    if(remote)NearbyLink.clearUpcoming(revision);
+                    else if(revision==Playlist.instance().orderRevision()){
+                        Playlist.instance().removeAllAfterCurrent();
+                        SuggestionsController sc=presenter.getController(SuggestionsController.class);
+                        if(sc!=null)sc.refreshPlaybackQueue();
+                        queue();
+                    }else notice("Queue changed. Please try again.");
+                }).show();
+        });
+        ImageView arrow=icon(R.drawable.yt_queue_expand,expanded?"Collapse queue":"Expand queue",()->expandQueue(!expanded));
+        arrow.setRotation(expanded?180:0);
+        summary.addView(arrow,dp(48),dp(48));
+        dock.addView(summary,-1,dp(60));
+        if(!expanded)return;
+        if(watching){
+            scroll.setVisibility(GONE);
+            dock.setLayoutParams(new LayoutParams(-1,0,1));
+        }
+        if(playing!=null){
+            LinearLayout now=row();
+            now.setPadding(dp(12),dp(6),dp(12),dp(6));
+            ImageView cover=new ImageView(host);
+            thumbnail(cover,"https://i.ytimg.com/vi/"+playing.videoId+"/mqdefault.jpg");
+            FrameLayout preview=new FrameLayout(host);
+            preview.addView(cover,-1,-1);
+            ChannelPicture creator=new ChannelPicture(host);
+            creator.bind(playing,playing.getAuthor());
+            preview.addView(creator,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.BOTTOM|Gravity.START));
+            now.addView(preview,dp(100),dp(56));
+            TextView label=label(playing.getTitle(),14,Color.WHITE);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            now.addView(label,new LayoutParams(0,-2,1));
+            TextView options=label("\u22ee",24,Color.WHITE);
+            options.setGravity(Gravity.CENTER);
+            options.setContentDescription("Options for current video");
+            options.setOnClickListener(v->more(playing,"",true));
+            now.setOnLongClickListener(v->{more(playing,"",true);return true;});
+            PhoneMotion.responsive(options);
+            now.addView(options,dp(48),dp(48));
+            dock.addView(now,-1,dp(68));
+            if(items.isEmpty())return;
+        }
+        for(int i=0;i<items.size();i++){
+            Video video=items.get(i);
+
+            queueItems.add(video);
+            card(video,true,true);
+        }
+        int height=Math.max(dp(76),Math.min(getHeight()/2,getHeight()-getPaddingTop()-getPaddingBottom()
+                -dp((watching?0:NAV_HEIGHT_DP)+72+(playing==null?0:68))-(header.isShown()?header.getHeight():0)
+                -(watching?0:transport.getHeight())-(spacer==null?0:spacer.getHeight())));
+        if(watching)dock.addView(queueScroll,new LayoutParams(-1,0,1));
+        else dock.addView(queueScroll,-1,Math.min(height,dp(72)*Math.min(items.size(),10)));
+        queueScroll.post(()->queueScroll.scrollTo(0,offset));
+    }
+    private String clock(long ms) {return String.format(Locale.UK,"%d:%02d",ms/60000,ms/1000%60);}
+    private ImageView compactToggle;
+    private boolean compactTransport(){
+        PlaybackView active=presenter.getPlayer();
+        return playback==null && flag("hideMini") && active!=null && active.isEngineBlocked() && active.isEngineInitialized();
+    }
+    private void shareVideo(Video video){
+        if(TextUtils.isEmpty(video.videoId))return;
+        host.startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,"https://youtu.be/"+video.videoId),"Share video"));
+    }
+
+    private ImageView like, dislike, subscription;
+    private ImageView watchAction(LinearLayout actions,int drawable,String text,Runnable click){
+        ImageView button=new ImageView(host);
+        button.setImageResource(drawable);
+        button.setColorFilter(Color.WHITE);
+        button.setContentDescription(text);
+        if(Build.VERSION.SDK_INT>=26)button.setTooltipText(text);
+        button.setOnClickListener(v->click.run());
+        button.setPadding(dp(14),dp(14),dp(14),dp(14));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        PhoneMotion.responsive(button);
+        actions.addView(button,new LayoutParams(dp(48),dp(48)));
+        return button;
+    }
+
+    private void rate(Video current,int id){
+        PlaybackView player=presenter.getPlayer();
+        if(player==null || player.getVideo()==null || !TextUtils.equals(current.videoId,player.getVideo().videoId))return;
+        int state=player.getButtonState(id);
+        if(state==0 || state==1)presenter.onButtonClicked(id,state);
+    }
+
+    private void updateRating(ImageView button,boolean active){
+        if(button==null || button.isSelected()==active)return;
+        button.setSelected(active);
+        button.setImageResource(active?R.drawable.phone_thumb_filled:
+                button==like?R.drawable.phone_watch_like:R.drawable.phone_watch_dislike);
+        button.setRotation(active && button==dislike?180f:0f);
+    }
+
+    private FrameLayout channelAvatar(Video current,String author){
+        FrameLayout avatar=new FrameLayout(host);
+        android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(0xff363942);
+        avatar.setBackground(circle);
+        avatar.setClipToOutline(true);
+        avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        String name=author==null?"":author.trim().replaceFirst("^@","");
+        TextView initial=label(name.isEmpty()?"?":name.substring(0,name.offsetByCodePoints(0,1)),14,Color.WHITE);
+        initial.setGravity(Gravity.CENTER);
+        initial.setPadding(0,0,0,0);
+        avatar.addView(initial,-1,-1);
+        if(!TextUtils.isEmpty(current.authorImageUrl)){
+            ImageView picture=new ImageView(host);
+            avatar.addView(picture,-1,-1);
+            Glide.with(host).load(current.authorImageUrl).circleCrop().into(picture);
+        }
+        return avatar;
+    }
+
+    private void watchDetails(Video current){
+        title=label(current.getTitle(),17,Color.WHITE);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(dp(14),dp(10),dp(14),dp(2));
+        title.setOnClickListener(v->more(current));
+        PhoneMotion.responsive(title);
+        transport.addView(title,-1,-2);
+        String author=current.getAuthor();
+        String meta=PhoneCardInfo.describe(current,new CardMetadata(current),true);
+        String description=TextUtils.isEmpty(author)?meta:author+(TextUtils.isEmpty(meta)?"":"  \u00b7  "+meta);
+        if(!TextUtils.isEmpty(description)){
+            TextView detail=label(description,12,INK);
+            detail.setPadding(dp(14),dp(2),dp(14),dp(5));
+            detail.setSingleLine(true);
+            detail.setOnClickListener(v->showChannel(current));
+            transport.addView(detail,-1,-2);
+        }
+        LinearLayout actions=row();
+        actions.setPadding(dp(6),0,dp(4),dp(5));
+        FrameLayout avatar=channelAvatar(current,author);
+        avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        avatar.setContentDescription("Open channel "+(author==null?"":author));
+        avatar.setOnClickListener(v->showChannel(current));
+        PhoneMotion.responsive(avatar);
+        LayoutParams avatarSize=new LayoutParams(dp(34),dp(34));
+        avatarSize.setMargins(dp(8),0,dp(6),0);
+        actions.addView(avatar,avatarSize);
+        boolean normal=!GeneralData.instance(host).isChildModeEnabled() && !TextUtils.isEmpty(current.videoId);
+        if(!current.playDownload && normal){
+            subscription=watchAction(actions,R.drawable.yt_action_subscribe,"Subscribe",()->subscribe(current));
+            actions.addView(new View(host),new LayoutParams(0,1,3));
+            like=watchAction(actions,R.drawable.phone_watch_like,"Like",()->rate(current,R.id.action_thumbs_up));
+            dislike=watchAction(actions,R.drawable.phone_watch_dislike,"Dislike",()->rate(current,R.id.action_thumbs_down));
+        }
+        if(!TextUtils.isEmpty(current.videoId)){
+            watchAction(actions,R.drawable.phone_watch_share,"Share",()->shareVideo(current));
+            View more=watchAction(actions,R.drawable.yt_action_more,"More options",()->watchMenu(current));
+            if(normal)more.setOnLongClickListener(v->{savePlaylist(current,true);return true;});
+        }
+        transport.addView(actions,-1,-2);
+        if(!current.playDownload && !flag("hideChat")){
+            TextView comments=label(current.isLive?"Live chat":"Comments",14,Color.WHITE);
+            comments.setTypeface(Typeface.DEFAULT_BOLD);
+            MenuIcons.attach(comments,"Open comments",dp(19),dp(10));
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(12));bg.setColor(0xff242424);comments.setBackground(bg);
+            comments.setOnClickListener(v->discuss());
+            PhoneMotion.responsive(comments);
+            LayoutParams lp=new LayoutParams(-1,dp(48));lp.setMargins(dp(12),dp(4),dp(12),dp(12));
+            transport.addView(comments,lp);
+        }
+    }
+
+    private void showChannel(Video video){
+        show(4,TextUtils.isEmpty(video.channelId)?"video:"+video.videoId:video.channelId);
+    }
+
+    private void subscribe(Video video){
+        PlaybackView player=presenter.getPlayer();
+        if(player==null || GeneralData.instance(host).isChildModeEnabled())return;
+        int state=player.getButtonState(R.id.action_subscribe);
+        if(state==1){
+            new YourTubeDialog.Builder(host).setTitle("Unsubscribe from "+video.getAuthor()+"?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Unsubscribe",(d,i)->{
+                    if(player==presenter.getPlayer() && player.getButtonState(R.id.action_subscribe)==1)
+                        rate(video,R.id.action_subscribe);
+                }).show();
+        }else if(state==0)rate(video,R.id.action_subscribe);
+    }
+
+    private void watchMenu(Video video){
+        List<String> actions=new ArrayList<>();
+        if(!GeneralData.instance(host).isChildModeEnabled())actions.add("Save to playlist");
+        if(video.playDownload)actions.add("Downloaded");
+        else if(!video.isLive && !video.isUpcoming)actions.add("Download");
+        actions.add("Report");
+        menu(video.getTitle(),actions.toArray(new String[0]),i->{
+            switch(actions.get(i)){
+                case "Save to playlist":savePlaylist(video,false);break;
+                case "Download":PhoneDownloads.start(host,video);break;
+                case "Downloaded":downloadOptions(video);break;
+                case "Report":
+                    new YourTubeDialog.Builder(host).setTitle("Report on YouTube")
+                        .setMessage("Open the video in YouTube, then select More and Report to choose a reason.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Open YouTube",(dialog,which)->{
+                            android.content.Intent open=new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://www.youtube.com/watch?v="+android.net.Uri.encode(video.videoId)));
+                            try{host.startActivity(open.setPackage("com.google.android.youtube"));}
+                            catch(android.content.ActivityNotFoundException unavailable){
+                                try{host.startActivity(open.setPackage(null));}
+                                catch(android.content.ActivityNotFoundException missing){notice("YouTube is unavailable");}
+                            }
+                        }).show();
+                    break;
+            }
+        });
+    }
+
+    private LinearLayout transparentRow(){
+        LinearLayout row=row();
+        row.setBackgroundColor(Color.TRANSPARENT);
+        return row;
+    }
+
+    private void watchControls(Video current){
+        LinearLayout tools=transparentRow();
+        action(tools,R.drawable.phone_watch_collapse,"Collapse player",this::minimise);
+        tools.addView(new Space(host),new LayoutParams(0,1,1));
+        if(castSlot.getParent()!=null)((ViewGroup)castSlot.getParent()).removeView(castSlot);
+        tools.addView(castSlot,dp(48),dp(48));
+        captionsButton=icon(R.drawable.yt_cc,"Closed captions",()->playback.phoneAction(3));
+        captionsButton.setOnLongClickListener(v->{chooseTrack(current,2);return true;});
+        tools.addView(captionsButton,dp(48),dp(48));
+        action(tools,R.drawable.yt_sponsor,"SponsorBlock",()->{if(current.playDownload)sponsor();else playback.phoneAction(4);});
+        action(tools,R.drawable.yt_settings,"Player settings",()->playerTools(current));
+        LinearLayout centre=transparentRow();
+        if(!current.playDownload){
+            if(flag("prev"))action(centre,R.drawable.yt_previous,"Previous",()->playback.phoneAction(0));
+            else centre.addView(new Space(host),dp(48),dp(48));
+            centre.addView(new Space(host),dp(24),1);
+        }
+        int size=dp(flag("compactPlayer")?48:56);
+        android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(0x88000000);
+        pause.setBackground(circle);
+        centre.addView(pause,size,size);
+        if(!current.playDownload){
+            centre.addView(new Space(host),dp(24),1);
+            action(centre,R.drawable.yt_next,"Next",()->playback.phoneAction(2));
+        }
+        LinearLayout bottom=transparentRow();
+        bottom.setOrientation(VERTICAL);
+        LinearLayout line=transparentRow();
+        time.setSingleLine(true);
+        line.addView(time,new LayoutParams(0,-2,1));
+        TextView speed=label(options.player.getSpeed()+"\u00d7",14,Color.WHITE);
+        speed.setGravity(Gravity.CENTER);
+        speed.setMinWidth(dp(48));
+        speed.setContentDescription("Playback speed "+options.player.getSpeed());
+        speed.setOnClickListener(v->speed());
+        PhoneMotion.responsive(speed);
+        line.addView(speed,-2,dp(44));
+        fullButton=icon(fullScreen?R.drawable.phone_watch_exit_full:R.drawable.phone_watch_full,
+                fullScreen?"Exit full screen":"Full screen",()->fullScreen(!fullScreen));
+        line.addView(fullButton,dp(48),dp(44));
+        bottom.addView(line,-1,-2);
+        bottom.addView(seek,-1,dp(flag("compactPlayer")?22:32));
+        spacer.bind(tools,centre,bottom);
+    }
+
+    private void controls(boolean remote,Video current) {
+        if(playback!=null){
+            if(remote && fullScreen)fullScreen(false);
+            remotePlayer=remote;
+            header.setVisibility(remote?VISIBLE:GONE);
+            spacer.setVisibility(remote?GONE:VISIBLE);
+            if(remote && castSlot.getParent()!=header){
+                if(castSlot.getParent()!=null)((ViewGroup)castSlot.getParent()).removeView(castSlot);
+                header.addView(castSlot,header.getChildCount()-1,new LayoutParams(dp(48),dp(48)));
+            }
+        }
+        like=dislike=subscription=null;
+        compactToggle=null;
+        boolean appearing=transport.getChildCount()==0;
+        transport.removeAllViews();pause=null;
+        if(!remote && playback==null){
+            if(!compactTransport() || current==null)return;
+            LinearLayout bar=row();
+            TextView restorePlayer=label(current.getTitle(),14,-1);
+            restorePlayer.setContentDescription("Open player: "+current.getTitle());
+            restorePlayer.setOnClickListener(v->com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(host).startView(PlaybackView.class));
+            PhoneMotion.responsive(restorePlayer);
+            bar.addView(restorePlayer,new LayoutParams(0,dp(52),1));
+            ImageView toggle=icon(R.drawable.yt_pause,"Pause",()->{
+                PlaybackView active=presenter.getPlayer();
+                if(active!=null)active.setPlayWhenReady(!active.getPlayWhenReady());
+            });
+            compactToggle=toggle;
+            bar.addView(toggle,dp(48),dp(48));
+            action(bar,R.drawable.phone_mini_close,"Close player",()->{
+                PlaybackView active=presenter.getPlayer();
+                if(active!=null){active.setPlayWhenReady(false);active.finishReally();}
+                transport.removeAllViews();
+                signature="";
+            });
+            transport.addView(bar,-1,-2);
+            return;
+        }
+        if(current==null){
+            if(spacer!=null)spacer.clearControls();
+            return;
+        }
+        if(remote){
+            if(spacer!=null)spacer.clearControls();
+            title=label(current.getTitle(),14,-1);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setMaxLines(1);
+        }else watchDetails(current);
+        pause=icon(R.drawable.yt_pause,"Pause",()->{
+            if(remote) NearbyLink.command(NearbyLink.state().optBoolean("playing")?"pause":"play",null,0);
+            else playback.phoneAction(1);
+        });
+        time=label("",12,remote?INK:Color.WHITE);
+        seek=new androidx.appcompat.widget.AppCompatSeekBar(host,null,android.R.attr.seekBarStyle){
+            final Paint paint=new Paint();
+            @Override protected synchronized void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                if(remote || playback==null || !options.markers)return;
+                int left=getPaddingLeft(), span=getWidth()-left-getPaddingRight();
+                for(com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment mark:playback.phoneMarks()){
+                    paint.setColor(mark.color);
+                    float x=left+span*mark.startProgress;
+                    canvas.drawRect(x,getHeight()/2f+dp(4),Math.max(x+dp(2),left+span*mark.endProgress),getHeight()/2f+dp(7),paint);
+                }
+            }
+        };seek.setMax(10000);seek.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
+        seek.setContentDescription("Playback position");
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private boolean dragging;
+            public void onStartTrackingTouch(SeekBar s){dragging=true;}
+            public void onProgressChanged(SeekBar s,int p,boolean user){
+                if(user && !dragging)commit(s);
+            }
+            public void onStopTrackingTouch(SeekBar s){dragging=false;commit(s);}
+            private void commit(SeekBar s){
+                if(s!=seek || remote!=NearbyLink.casting())return;
+                if(remote) NearbyLink.command("seek",null,NearbyLink.state().optLong("duration")*s.getProgress()/10000);
+                else if(presenter.getPlayer()!=null && presenter.getPlayer().getDurationMs()>0) presenter.getPlayer().setPositionMs(presenter.getPlayer().getDurationMs()*s.getProgress()/10000);
+            }
+        });
+        String marker=read("marker","Red");
+        if(marker.equals("Custom")){
+            byte[] data=android.util.Base64.decode(read("markerImage",""),android.util.Base64.DEFAULT);
+            Bitmap thumb=BitmapFactory.decodeByteArray(data,0,data.length);
+            if(thumb!=null)seek.setThumb(new android.graphics.drawable.BitmapDrawable(getResources(),Bitmap.createScaledBitmap(thumb,dp(22),dp(22),true)));
+        }else if(marker.equals("YourTube")){
+            android.graphics.drawable.Drawable icon=host.getPackageManager().getApplicationIcon(host.getApplicationInfo()).mutate();
+            Bitmap bmp=Bitmap.createBitmap(dp(22),dp(22),Bitmap.Config.ARGB_8888);icon.setBounds(0,0,bmp.getWidth(),bmp.getHeight());icon.draw(new Canvas(bmp));
+            seek.setThumb(new android.graphics.drawable.BitmapDrawable(getResources(),bmp));
+        } else seek.setThumbTintList(android.content.res.ColorStateList.valueOf(marker.equals("White")?-1:RED));
+        if(remote){
+            LinearLayout line=row();
+            line.setPadding(dp(10),0,dp(4),0);
+            ImageView thumb=new ImageView(host);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbnail(thumb,"https://i.ytimg.com/vi/"+current.videoId+"/mqdefault.jpg");
+            line.addView(thumb,dp(72),dp(41));
+            LinearLayout info=row();
+            info.setOrientation(VERTICAL);
+            info.addView(title,-1,-2);
+            info.addView(time,-1,-2);
+            info.setOnClickListener(v->{if(dock.getVisibility()==VISIBLE)expandQueue(!expanded);else browse(2);});
+            info.setContentDescription("Open queue, "+current.getTitle());
+            PhoneMotion.responsive(info);
+            line.addView(info,new LayoutParams(0,-2,1));
+            line.addView(pause,dp(48),dp(48));
+            action(line,R.drawable.yt_next,"Next",()->NearbyLink.command("next",null,0));
+            transport.addView(line,-1,dp(54));
+            transport.addView(seek,-1,dp(flag("compactPlayer")?22:28));
+        }else watchControls(current);
+        if(appearing)YourTubeMotion.enter(transport,dp(10));
+    }
+    private final Runnable tick=new Runnable() {
+        public void run() {
+            if(!isAttachedToWindow()) return;
+            postDelayed(this,500);
+            if(!isShown() && !inPip)return;
+            if(page==PhoneTabs.DOWNLOADS){
+                if(downloadsRevision!=PhoneDownloads.revision)show(page,"");
+                if(transfer!=null){
+                    String progress=PhoneDownloads.progress();
+                    transfer.setVisibility(progress.isEmpty()?GONE:VISIBLE);
+                    if(!progress.isEmpty())transfer.setText("Downloading"+progress);
+                }
+            }
+            String raw=options.prefs.getProfileData(FeedOptions.KEY);
+            if(!Objects.equals(filters,raw)) {filters=raw;if(!videos.isEmpty()) redraw();}
+            boolean remote=NearbyLink.casting();
+            cast.update(remote);
+            cast.setContentDescription(remote?"Disconnect device":"Cast to YourTube");
+            JSONObject state=NearbyLink.state(), item=state.optJSONObject("current");
+            Video current=remote?(item==null?null:unpack(item)):presenter.getPlayer()!=null && presenter.getPlayer().getVideo()!=null?presenter.getPlayer().getVideo():presenter.getVideo();
+            String key=remote+":"+compactTransport()+":"+page+":"+(current==null?"":current.videoId+current.getTitle()+current.getAuthor()+current.authorImageUrl+current.playDownload);
+            String order=remote?"tv:"+state.optLong("revision",-1)+":"+state.optString("queue"):"local:"+Playlist.instance().orderRevision();
+            queueCurrent=(remote || playback!=null) && current!=null && !TextUtils.isEmpty(current.videoId)?current:null;
+            if(queueCurrent!=null)order+=":"+queueCurrent.videoId+":"+queueCurrent.getTitle();
+            if(!order.equals(queueKey)){queueKey=order;queue();}
+            if(mini!=null){
+                PlaybackView active=presenter.getPlayer();
+                if(!remote && !flag("hideMini") && active instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)
+                    mini.sync((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)active,current,getPaddingTop()+dp(52),getPaddingBottom()+dp(NAV_HEIGHT_DP)+dock.getHeight());
+                else mini.hide();
+            }
+            if(!signature.equals(key)) {signature=key;controls(remote,current);}
+            PlaybackView player=presenter.getPlayer();
+            if(compactToggle!=null && player!=null){
+                String action=player.getPlayWhenReady()?"Pause":"Play";
+                if(!action.contentEquals(compactToggle.getContentDescription())){
+                    compactToggle.setImageResource(player.getPlayWhenReady()?R.drawable.yt_pause:R.drawable.yt_play);
+                    compactToggle.setContentDescription(action);
+                }
+            }
+            if(pause==null || !remote && player==null) return;
+            boolean playing=remote?state.optBoolean("playing"):player.getPlayWhenReady();
+            long pos=Math.max(0,remote?state.optLong("position"):player.getPositionMs());
+            long total=Math.max(0,remote?state.optLong("duration"):player.getDurationMs());
+            String action=playing?"Pause":"Play";
+            if(!action.contentEquals(pause.getContentDescription())){
+                pause.setImageResource(playing?R.drawable.yt_pause:R.drawable.yt_play);
+                pause.setContentDescription(action);
+                YourTubeMotion.enter(pause,0);
+            }
+            if(!remote && spacer!=null){
+                spacer.playing(playing);
+                if(subscription!=null){
+                    boolean subscribed=player.getButtonState(R.id.action_subscribe)==1;
+                    if(subscription.isSelected()!=subscribed){
+                        subscription.setSelected(subscribed);
+                        subscription.setImageResource(subscribed?R.drawable.yt_action_bell:R.drawable.yt_action_subscribe);
+                        String label=subscribed?"Subscribed, unsubscribe":"Subscribe";
+                        subscription.setContentDescription(label);
+                        if(Build.VERSION.SDK_INT>=26)subscription.setTooltipText(label);
+                    }
+                }
+                if(like!=null){
+                    updateRating(like,player.getButtonState(R.id.action_thumbs_up)==1);
+                    updateRating(dislike,player.getButtonState(R.id.action_thumbs_down)==1);
+                }
+                boolean cc=player.getButtonState(R.id.lb_control_closed_captioning)==1;
+                if(captionsButton!=null && !Boolean.valueOf(cc).equals(captionsButton.getTag())){
+                    captionsButton.setTag(cc);
+                    captionsButton.setImageResource(cc?R.drawable.yt_cc_on:R.drawable.yt_cc);
+                    captionsButton.setContentDescription(cc?"Closed captions on":"Closed captions off");
+                }
+            }
+            time.setText(clock(pos)+" / "+clock(total));
+            if(playback!=null && options.markers)seek.invalidate();
+            if(!seek.isPressed()){
+                int progress=total==0?0:(int)(10000*pos/total);
+                int step=progress-seek.getProgress();
+                if(android.os.Build.VERSION.SDK_INT>=24 && playing && step>0 && step<200 && YourTubeMotion.enabled(seek))
+                    seek.setProgress(progress,true);
+                else seek.setProgress(progress);
+            }
+        }
+    };
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused){
+            if(transition!=null)transition.reset();
+            if(fullScreen && !inPip)immersive();
+            PhoneNotice.foreground(host);
+            if(checkLock())return;
+            if(mini!=null){removeCallbacks(tick);post(tick);}
+            if(options!=null && ownerChanged())display(pages.visit(navigation.page(0),""));
+            else if(historyPage() && pages.current!=null && pages.current.searched && (loading==null || loading.isDisposed())){
+                renderHistory();
+                historyFooter(pages.current);
+                if(page==3)refreshRecentHistory(pages.current);
+            }
+            else if(navigation!=null && !navigation.save().equals(new PhoneTabs(read("tabs","")).save())){
+                navigation=new PhoneTabs(read("tabs",""));
+                tabs();
+            }
+        }
+    }
+    @Override protected void onDetachedFromWindow() {
+        if(transition!=null)transition.reset();
+        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().removeAccountListener(accountListener);
+        hideChannels();
+        removeCallbacks(moreCards);removeCallbacks(tick);if(playlists!=null)playlists.dispose();if(branding!=null)branding.dispose();if(loading!=null) loading.dispose();super.onDetachedFromWindow();
+    }
+}

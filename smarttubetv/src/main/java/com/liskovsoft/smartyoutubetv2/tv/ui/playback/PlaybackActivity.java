@@ -52,6 +52,12 @@ public class PlaybackActivity extends LeanbackActivity {
         }
     };
 
+    public void minimizeFromPhone(){super.onBackPressed();}
+
+    @Override public void onBackPressed() {
+        if (!com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.back(this)) super.onBackPressed();
+    }
+
     @Override protected void onDestroy() {
         unregisterReceiver(dreamReceiver);
         super.onDestroy();
@@ -68,8 +74,24 @@ public class PlaybackActivity extends LeanbackActivity {
                 getSupportFragmentManager().findFragmentByTag(getString(R.string.playback_tag));
         if (fragment instanceof PlaybackFragment) {
             mPlaybackFragment = (PlaybackFragment) fragment;
+            if (com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.open(this)) return;
             cinema=new CinemaControls(this,mPlaybackFragment);
             addContentView(cinema,new android.view.ViewGroup.LayoutParams(-1,-1));
+        }
+    }
+
+    public java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment> phoneMarks() {
+        return mPlaybackFragment==null?java.util.Collections.emptyList():mPlaybackFragment.marks;
+    }
+    public void phoneAction(int action) {
+        if (mPlaybackFragment==null) return;
+        switch(action) {
+            case 0: mPlaybackFragment.skipToPrevious(); break;
+            case 1: mPlaybackFragment.setPlayWhenReady(!mPlaybackFragment.getPlayWhenReady()); break;
+            case 2: mPlaybackFragment.skipToNext(); break;
+            case 3: mPlaybackFragment.captions(false); break;
+            case 4: if (!GeneralData.instance(this).isChildModeEnabled()) SponsorPanel.open(this,mPlaybackFragment); break;
+            case 5: mPlaybackFragment.showControls(true); break;
         }
     }
 
@@ -120,7 +142,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!cinemaVisible() && mPlaybackFragment != null) {
+        if (cinema!=null && !cinemaVisible() && mPlaybackFragment != null) {
             mPlaybackFragment.onDispatchTouchEvent(event);
         }
 
@@ -317,7 +339,8 @@ public class PlaybackActivity extends LeanbackActivity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode);
 
-        mPlaybackFragment.onPIPChanged(isInPictureInPictureMode);
+        if(mPlaybackFragment!=null)mPlaybackFragment.onPIPChanged(isInPictureInPictureMode);
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.pip(this,isInPictureInPictureMode);
     }
 
     /**
@@ -331,6 +354,7 @@ public class PlaybackActivity extends LeanbackActivity {
             return;
         }
 
+        if(studio==null && com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.leave(this))return;
         switch (getPlayerData().getBackgroundMode()) {
             case PlayerData.BACKGROUND_MODE_PLAY_BEHIND:
                 enterBackgroundPlayMode();

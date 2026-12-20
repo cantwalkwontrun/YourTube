@@ -54,8 +54,9 @@ public class SettingsSurfaceTest {
     private YourTubeSurface surface;
     private SettingsPanel panel;
 
+    private org.robolectric.android.controller.ActivityController<BrowseActivity> controller;
     @org.junit.Before public void setup() throws Exception {
-        org.robolectric.android.controller.ActivityController<BrowseActivity> controller=Robolectric.buildActivity(BrowseActivity.class);
+        controller=Robolectric.buildActivity(BrowseActivity.class);
         BrowseActivity host=controller.get();
         host.getWindow().setContentView(new FrameLayout(host));
         controller.visible();
@@ -75,6 +76,70 @@ public class SettingsSurfaceTest {
         panel=(SettingsPanel)field.get(surface);
         assertTrue(panel.active());
     }
+    @Test public void offlineHomeShowsHippoAndClearsItWhenVideosReturn() throws Exception {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        current.set(surface.presenter,home);
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup empty=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(home);
+        empty.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        surface.update(empty);
+        surface.homeLoadFinished(new com.liskovsoft.smartyoutubetv2.common.app.models.errors.CategoryEmptyError(
+            surface.host,new java.net.UnknownHostException("private.example")));
+        layout(surface);
+        Field field=YourTubeSurface.class.getDeclaredField("offline");
+        field.setAccessible(true);
+        android.widget.LinearLayout offline=(android.widget.LinearLayout)field.get(surface);
+        assertTrue(offline.isShown());
+        assertNotNull(((android.widget.ImageView)offline.getChildAt(0)).getDrawable());
+        assertEquals("My tummy is buffering.",((android.widget.TextView)offline.getChildAt(1)).getText());
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup loaded=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(Collections.singletonList(
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("sample")),home);
+        loaded.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        layout(surface);
+        assertFalse(offline.isShown());
+    }
+
+    @Test public void homeRefreshIsReachableAtBothEdges() throws Exception {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        current.set(surface.presenter,home);
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup loaded=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(Collections.singletonList(
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("sample")),home);
+        loaded.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        layout(surface);
+        controller.windowFocusChanged(true);
+        surface.onWindowFocusChanged(true);
+        layout(surface);
+        assertEquals(1,surface.cards.size());
+        Field top=YourTubeSurface.class.getDeclaredField("refreshTop");
+        Field end=YourTubeSurface.class.getDeclaredField("refreshEnd");
+        Field grid=YourTubeSurface.class.getDeclaredField("grid");
+        top.setAccessible(true);
+        end.setAccessible(true);
+        grid.setAccessible(true);
+        View list=(View)grid.get(surface);
+        list.requestFocus();
+        assertEquals(View.GONE,((View)top.get(surface)).getVisibility());
+        assertTrue(((View)end.get(surface)).isShown());
+        list.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN));
+        assertTrue(((View)end.get(surface)).hasFocus());
+        list.requestFocus();
+        android.os.SystemClock.sleep(30000);
+        surface.onWindowFocusChanged(true);
+        layout(surface);
+        assertTrue(((View)top.get(surface)).isShown());
+        assertTrue(list.hasFocus());
+        list.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_UP));
+        assertTrue(((View)top.get(surface)).hasFocus());
+    }
+
     @org.junit.After public void dispose() {
         if (surface!=null) surface.dispose();
     }

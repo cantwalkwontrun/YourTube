@@ -176,7 +176,8 @@ public class SponsorBlockController extends BasePlayerController {
         if (categories.isEmpty()) return;
         final int token=generation;
         fetching=true;
-        request=mMediaItemService.getSponsorSegmentsObserve(videoId,categories)
+        request=(v.playDownload && v.offlineSegments!=null ?
+                io.reactivex.Observable.just(v.offlineSegments) : mMediaItemService.getSponsorSegmentsObserve(videoId,categories))
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(items -> {
                 if (token!=generation || !current()) return;

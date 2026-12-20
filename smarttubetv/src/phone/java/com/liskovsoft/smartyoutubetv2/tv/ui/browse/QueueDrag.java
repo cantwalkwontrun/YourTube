@@ -1,0 +1,99 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.view.*;
+import android.widget.*;
+
+/** Preview a drag locally, then commit a single relative move on release. */
+final class QueueDrag implements View.OnTouchListener, Runnable {
+    interface Move { void by(int delta); }
+    private final ScrollView scroll;
+    private final LinearLayout feed;
+    private final View row;
+    private final Move move;
+    private final int slop,edge;
+    private final int[] location=new int[2];
+    private float down,y;
+    private int start,from,to;
+    private boolean dragging;
+    private android.graphics.drawable.Drawable original;
+
+    QueueDrag(ScrollView scroll,LinearLayout feed,View row,Move move){
+        this.scroll=scroll;
+        this.feed=feed;
+        this.row=row;
+        this.move=move;
+        slop=ViewConfiguration.get(row.getContext()).getScaledTouchSlop();
+        edge=Math.round(56*row.getResources().getDisplayMetrics().density);
+    }
+
+    @Override public boolean onTouch(View handle,MotionEvent event){
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                from=to=feed.indexOfChild(row);
+                if(from<0)return false;
+                handle.getParent().requestDisallowInterceptTouchEvent(true);
+                start=scroll.getScrollY();
+                down=y=event.getRawY();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                y=event.getRawY();
+                if(!dragging && Math.abs(y-down)>slop){
+                    dragging=true;
+                    row.setTranslationZ(edge/8f);
+                    original=row.getBackground();
+                    row.setBackground(new android.graphics.drawable.ColorDrawable(0xff303030));
+                    row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    scroll.postOnAnimation(this);
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_UP:
+                boolean drop=event.getActionMasked()==MotionEvent.ACTION_UP && row.getParent()==feed;
+                if(dragging && drop){y=event.getRawY();preview();}
+                boolean tap=!dragging;
+                reset();
+                if(drop && tap)handle.performClick();
+                else if(drop && to!=from)move.by(to-from);
+                return true;
+            default:return true;
+        }
+    }
+
+    @Override public void run(){
+        if(!dragging)return;
+        if(row.getParent()!=feed || !row.isAttachedToWindow()){reset();return;}
+        scroll.getLocationOnScreen(location);
+        float local=y-location[1];
+        float speed=local<edge?local-edge:Math.max(0,local-scroll.getHeight()+edge);
+        scroll.scrollBy(0,Math.round(Math.max(-edge,Math.min(edge,speed))/6f));
+        preview();
+        scroll.postOnAnimation(this);
+    }
+
+    private void preview(){
+        float shift=y-down+scroll.getScrollY()-start;
+        row.setTranslationY(shift);
+        float centre=row.getTop()+row.getHeight()/2f+shift;
+        to=from;
+        for(int i=0;i<feed.getChildCount();i++){
+            View other=feed.getChildAt(i);
+            if(other==row)continue;
+            float middle=other.getTop()+other.getHeight()/2f;
+            boolean before=i<from && centre<middle,after=i>from && centre>middle;
+            if(before)to=Math.min(to,i);
+            if(after)to=i;
+            other.setTranslationY(before?row.getHeight():after?-row.getHeight():0);
+        }
+    }
+
+    private void reset(){
+        scroll.removeCallbacks(this);
+        scroll.requestDisallowInterceptTouchEvent(false);
+        if(!dragging)return;
+        dragging=false;
+        row.setTranslationZ(0);
+        row.setBackground(original);
+        row.setTranslationY(0);
+        for(int i=0;i<feed.getChildCount();i++)feed.getChildAt(i).setTranslationY(0);
+    }
+}

@@ -232,6 +232,8 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
         // Also check that current dialog almost closed (new view start is pending from a menu item)
         // Hmm. Maybe current dialog is pending. Check that view is null.
         // Also check that we aren't started the same view (nested dialog).
+        if (getView() instanceof android.view.View)
+            return ((android.view.View)getView()).getWindowToken()!=null && getView().isShown();
         return (getViewManager().isVisible(getView()) && getView() != null && !getView().isPaused()) ||
                 getViewManager().isViewPending(AppDialogView.class);
     }

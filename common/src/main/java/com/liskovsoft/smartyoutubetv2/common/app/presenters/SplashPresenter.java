@@ -95,6 +95,12 @@ public class SplashPresenter extends BasePresenter<SplashView> {
             RxHelper.setupGlobalErrorHandler();
             initGlobalPrefs();
             initProxy();
+            // A paired sender may still be ticking after process death. Bind in
+            // parallel with history restoration, after network policy is in place.
+            com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData remote =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData.instance(getContext());
+            if (remote.isRemoteListeningEnabled() && remote.isConnectedBefore())
+                PlaybackPresenter.instance(getContext());
             initVideoStateService();
             initStreamReminderService();
         }

@@ -1,0 +1,77 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.view.View;
+import android.widget.LinearLayout;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One browsing session. No activity, view or account history is persisted. */
+final class PhonePages {
+    static final int PLAYLIST_RESULTS=9, UPLOADS=10;
+
+    static final class Position {
+        final int y,offset;
+        final String id;
+        Position(int y,String id,int offset){this.y=y;this.id=id;this.offset=offset;}
+
+        static Position capture(LinearLayout feed,int y){
+            for(int i=0;i<feed.getChildCount();i++){
+                View row=feed.getChildAt(i);
+                if(row.getBottom()>y){
+                    if(row.getTag() instanceof String)
+                        return new Position(y,(String)row.getTag(),y-row.getTop());
+                    break;
+                }
+            }
+            return new Position(y,null,0);
+        }
+        int resolve(LinearLayout feed){
+            if(id!=null)for(int i=0;i<feed.getChildCount();i++){
+                View row=feed.getChildAt(i);
+                if(id.equals(row.getTag()))return row.getTop()+Math.min(offset,Math.max(0,row.getHeight()-1));
+            }
+            return y;
+        }
+    }
+
+    static final class Page {
+        final int number;
+        final String query;
+        final List<Video> items=new ArrayList<>();
+        Position position;
+        com.liskovsoft.mediaserviceinterfaces.data.MediaGroup historyCursor;
+        int channelOffset;
+        final PhoneFeed feed=new PhoneFeed();
+        boolean searched;
+        Page(int number,String query){this.number=number;this.query=query;}
+        boolean tab(){return PhoneTabs.DEFAULTS.contains(number) && query.isEmpty();}
+    }
+
+    private final Page[] tabs=new Page[PhoneTabs.DOWNLOADS+1];
+    private final ArrayDeque<Page> parents=new ArrayDeque<>();
+    Page current;
+
+    Page visit(int number,String query){
+        Page next=new Page(number,query);
+        if(next.tab()){
+            parents.clear();
+            if(tabs[number]==null)tabs[number]=next;
+            return current=tabs[number];
+        }
+        if(current!=null){
+            if(current.number==number && current.query.equals(query) && number!=6)return current;
+            // Refining an inline search should keep Back one step from the original feed.
+            if(current.number==number && (number==HistorySearch.PAGE || number==PLAYLIST_RESULTS ||
+                    (number==0 && !current.query.isEmpty())))return current=next;
+            // Bound nested channel/search history while keeping the originating tab.
+            if(parents.size()>=12)parents.pop();
+            parents.push(current);
+        }
+        return current=next;
+    }
+    List<Video> homeItems(){return tabs[0]==null?java.util.Collections.emptyList():tabs[0].items;}
+    boolean hasParent(){return !parents.isEmpty();}
+    Page back(int fallback){return parents.isEmpty()?visit(fallback,""): (current=parents.pop());}
+}

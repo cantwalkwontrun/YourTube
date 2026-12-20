@@ -1,0 +1,8 @@
+<resources>
+    <style name="YourTubePhoneLaunch" parent="App.Theme.Leanback.Browse">
+        <item name="android:windowBackground">#0B0C10</item>
+        <item name="android:windowSplashScreenBackground">#0B0C10</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/phone_launch_mark</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

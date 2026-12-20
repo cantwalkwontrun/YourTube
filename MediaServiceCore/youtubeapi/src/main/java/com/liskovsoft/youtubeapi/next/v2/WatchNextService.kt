@@ -26,6 +26,19 @@ internal open class WatchNextService {
     private var mWatchNextApi = RetrofitHelper.create(WatchNextApi::class.java)
     private val mAppService = AppService.instance()
 
+    // Reading an avatar must never run the playback subscription reconciliation.
+    fun getCardAvatar(videoId: String, channelId: String?): String? {
+        if (!channelId.isNullOrEmpty()) {
+            ChannelGroupServiceImpl.getSubscribedChannelGroup().findItem(channelId)?.iconUrl
+                ?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        val result = getWatchNext(videoId, null, 0, null) ?: return null
+        val info = MediaItemMetadataImpl(result)
+        if (!info.getVideoId().isNullOrEmpty() && info.getVideoId() != videoId) return null
+        if (!channelId.isNullOrEmpty() && !info.getChannelId().isNullOrEmpty() && channelId != info.getChannelId()) return null
+        return info.getAuthorImageUrl()
+    }
+
     fun getMetadata(videoId: String): MediaItemMetadata? {
         return getMetadata(videoId, null, 0)
     }

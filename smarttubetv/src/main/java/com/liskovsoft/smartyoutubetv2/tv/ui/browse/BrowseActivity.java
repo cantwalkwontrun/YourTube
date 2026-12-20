@@ -12,10 +12,29 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
+    private boolean phone;
+
+    @Override public void onBackPressed() {
+        if (!phone || !PhoneScreen.back(this)) super.onBackPressed();
+    }
 
     @Override protected void onResume() {
         super.onResume();
-        RepoUpdates.check(this,false);
+        NearbyLink.start(this);
+        if (!phone) RepoUpdates.check(this,false);
+    }
+
+    @Override public void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(phone && !isFinishing() && !getViewManager().isNewViewPending())PhoneScreen.leave(this);
+    }
+    @Override public void onPictureInPictureModeChanged(boolean active){
+        super.onPictureInPictureModeChanged(active);
+        if(phone)PhoneScreen.pip(this,active);
+    }
+    @Override protected void onStop(){
+        if(phone)PhoneScreen.stopped(this);
+        super.onStop();
     }
 
     boolean canSpeak() {
@@ -42,6 +61,8 @@ public class BrowseActivity extends LeanbackActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        phone = PhoneScreen.open(this);
+        if (phone) return;
         try {
             setContentView(R.layout.fragment_main);
             com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo.continueLaunch(findViewById(android.R.id.content));

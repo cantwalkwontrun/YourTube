@@ -42,6 +42,10 @@ public final class Video {
     private static final String BLACK_PLACEHOLDER_URL = "https://via.placeholder.com/1280x720/000000/000000";
     public int id;
     public String title;
+    public transient boolean playDownload;
+    public transient String downloadOwner;
+    public transient boolean offlineSkipsAvailable;
+    public transient java.util.List<com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment> offlineSegments;
     public String deArrowTitle, unlocalizedTitle;
     public CharSequence secondTitle;
     private String metadataTitle;
@@ -60,6 +64,7 @@ public final class Video {
     public String cardImageUrl;
     public String altCardImageUrl;
     public String author;
+    public transient String authorImageUrl;
     public String badge;
     public String previewUrl;
     public float percentWatched = -1;
@@ -169,6 +174,10 @@ public final class Video {
 
         video.id = item.id;
         video.title = item.title;
+        video.playDownload=item.playDownload;
+        video.downloadOwner=item.downloadOwner;
+        video.offlineSkipsAvailable=item.offlineSkipsAvailable;
+        video.offlineSegments=item.offlineSegments;
         video.category = item.category;
         video.itemType = item.itemType;
         video.secondTitle = item.secondTitle;
@@ -177,6 +186,7 @@ public final class Video {
         video.bgImageUrl = item.bgImageUrl;
         video.cardImageUrl = item.cardImageUrl;
         video.author = item.author;
+        video.authorImageUrl = item.authorImageUrl;
         video.percentWatched = item.percentWatched;
         video.badge = item.badge;
         video.hasNewContent = item.hasNewContent;
@@ -797,6 +807,9 @@ public final class Video {
         subscriberCount = metadata.getSubscriberCount();
         notificationStates = metadata.getNotificationStates();
         author = metadata.getAuthor();
+        if (metadata.getVideoId() == null || metadata.getVideoId().equals(videoId)) {
+            authorImageUrl = metadata.getAuthorImageUrl();
+        }
         // Watch Next often omits the runtime already supplied by the browse card.
         long runtime = metadata.getDurationMs();
         if (runtime > 0 && !metadata.isLive() && !metadata.isUpcoming()
