@@ -53,6 +53,16 @@ public class HomePullTest {
             pull.dispatchTouchEvent(event);event.recycle();
         }
     }
+    @Test public void circularArrowTracksTheDragAndClearsOnCancel(){
+        drag();
+        View arrow=pull.getChildAt(0);
+        assertTrue(arrow instanceof ImageView);
+        assertNotNull(((ImageView)arrow).getDrawable());
+        assertEquals(View.VISIBLE,arrow.getVisibility());
+        touch(MotionEvent.ACTION_CANCEL,240);
+        assertEquals(View.GONE,arrow.getVisibility());
+        assertEquals(0,requests);
+    }
     @Test public void swipeChangesOneTabAtATime(){
         for(int i=1;i<=3;i++){swipe(260,60,MotionEvent.ACTION_UP);assertEquals(i,tab);}
         swipe(260,60,MotionEvent.ACTION_UP);assertEquals(3,tab);

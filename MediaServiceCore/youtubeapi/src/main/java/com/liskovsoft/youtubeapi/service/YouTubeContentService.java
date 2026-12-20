@@ -460,6 +460,7 @@ class YouTubeContentService implements ContentService {
             titleChanged |= !sameTitle;
 
             emitGroupsPartial(emitter, groups);
+            if (emitter.isDisposed() || nextKey == null || nextKey.isEmpty()) break;
             groupsAndKey = getBrowseService2().continueSectionList(nextKey, groups.get(0).getType());
             groups = groupsAndKey != null ? groupsAndKey.getFirst() : null;
             nextKey = groupsAndKey != null ? groupsAndKey.getSecond() : null;
@@ -490,6 +491,7 @@ class YouTubeContentService implements ContentService {
         List<MediaGroup> collector = new ArrayList<>();
 
         for (MediaGroup group : groups) { // Preserve positions
+            if (emitter.isDisposed()) return;
             if (group == null) {
                 continue;
             }
@@ -500,6 +502,7 @@ class YouTubeContentService implements ContentService {
                     collector = new ArrayList<>();
                 }
 
+                if (emitter.isDisposed()) return;
                 List<MediaGroup> sections = getBrowseService2().continueEmptyGroup(group);
 
                 if (sections != null) {

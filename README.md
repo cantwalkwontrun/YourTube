@@ -9,15 +9,17 @@ YourTube is an independent fork of [SmartTube](https://github.com/yuliskov/Smart
 | Device | ARM64 | ARMv7 |
 | --- | --- | --- |
 | Android TV | [TV ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-arm64.apk) | [TV ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-armv7.apk) |
-| Android phone | [Mobile ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-arm64.apk) | [Mobile ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-armv7.apk) |
+| Android phone or tablet | [Mobile ARM64](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-arm64.apk) | [Mobile ARMv7](https://github.com/cantwalkwontrun/YourTube/releases/latest/download/YourTube-Mobile-armv7.apk) |
 
 [Release notes and checksums](https://github.com/cantwalkwontrun/YourTube/releases/latest)
 
-### Android phone
+### Android phone or tablet
 
-Choose Mobile ARM64 for most modern Android phones. Use Mobile ARMv7 for 32-bit Android. Open the downloaded APK and follow Android’s prompts. Install future mobile releases from this page over the existing app to keep your settings.
+Choose Mobile ARM64 for most Android phones and tablets or Mobile ARMv7 for 32-bit Android. Install over the existing app to keep your settings.
 
-Swipe between tabs, pull down to refresh Home, or drag the player down to keep watching while you browse. Open the queue at the bottom of the screen and drag upcoming videos to reorder them. History follows YouTube’s order.
+From v1.2.0, YourTube checks for a newer stable version once a day when opened on an unmetered connection. Tap the red download icon when an update is available, or use **Settings > App updates** to check manually or turn off daily checks. YourTube verifies the download and signing certificate before Android asks you to approve installation. If Android asks for permission to install apps, allow YourTube and run the check again.
+
+Swipe between tabs, pull down to refresh Home, or drag the player down to keep watching while you browse. Open the queue at the bottom of the screen and drag upcoming videos to reorder them. History follows YouTube's order.
 
 To link the two YourTube apps, pair the devices in Android Bluetooth settings first. Open **Nearby link** on both devices, grant Nearby devices access and select the other device. Choose **Cast only** to keep filters separate. Enabling sync on both devices shares Home filters and channel rules. Use this only with a trusted device.
 
@@ -59,6 +61,8 @@ See [TV controls](TV-CONTROLS.md) for remote shortcuts, accessibility options, c
 See [Build instructions](BUILD.md) for the pinned dependencies, build commands and tests. Personal settings, device backups and private signing material are excluded.
 
 ## Credits
+
+The DeArrow logo comes from the [DeArrow project](https://dearrow.ajay.app/).
 
 Thank you to **yuliskov and the SmartTube contributors** for building the Android TV player, remote navigation and TV-code casting that made this fork possible. YourTube builds on [SmartTube 32.99](https://github.com/yuliskov/SmartTube/releases/tag/32.99), [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore) and [SharedModules](https://github.com/yuliskov/SharedModules). Their [MIT licence](LICENSE) and copyright notices are retained. See [component notices](notices) for additional licences.
 

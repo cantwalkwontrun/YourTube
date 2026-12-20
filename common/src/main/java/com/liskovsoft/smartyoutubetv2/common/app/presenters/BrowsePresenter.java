@@ -645,6 +645,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
     }
 
+    /** Commit an already fetched manual refresh through the normal Home row processors. */
+    public void replaceHomeRows(List<MediaGroup> rows) {
+        if (!isHomeSection() || getView() == null || rows.isEmpty()) return;
+        updateVideoRows(mCurrentSection, Observable.just(rows));
+        updateRefreshTime();
+    }
+
     private void updateRefreshTime() {
         mLastUpdateTimeMs = System.currentTimeMillis();
     }

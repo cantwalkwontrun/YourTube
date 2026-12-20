@@ -5,19 +5,21 @@ import static org.junit.Assert.*;
 
 public class PhoneCardInfoTest {
     @Test public void uploaded(){
-        assertEquals("3 Feb 2025",PhoneCardInfo.upload(-1,"2025-02-03T12:00:00Z",0));
-        assertEquals("2 days ago",PhoneCardInfo.upload(-1,"Creator \u00b7 40 views \u00b7 2 days ago",0));
-        assertEquals("",PhoneCardInfo.upload(-1,"Creator \u00b7 40 views",0));
-        assertEquals("",PhoneCardInfo.upload(1900000000L,null,1800000000000L));
+        long now=1738756800000L;
+        assertEquals("2 days ago",CardMetadata.upload(-1,"2025-02-03T12:00:00Z",now));
+        assertEquals("2 days ago",CardMetadata.upload(-1,"Creator \u00b7 40 views \u00b7 2 days ago",now));
+        assertEquals("",CardMetadata.upload(-1,"Creator \u00b7 40 views",now));
+        assertEquals("",CardMetadata.upload(1900000000L,null,1800000000000L));
     }
     @Test public void secondsAndMillis(){
-        String label=PhoneCardInfo.upload(1700000000L,null,1800000000000L);
-        assertFalse(label.isEmpty());
-        assertEquals(label,PhoneCardInfo.upload(1700000000000L,"Yesterday",1800000000000L));
+        String label=CardMetadata.upload(1700000000L,null,1700003600000L);
+        assertEquals("1 hour ago",label);
+        assertEquals(label,CardMetadata.upload(1700000000000L,"Yesterday",1700003600000L));
     }
     @Test public void missingFields(){
-        assertEquals("Creator  \u00b7  Yesterday",PhoneCardInfo.combine("Creator","","Yesterday"));
-        assertEquals("1 view",PhoneCardInfo.combine("","1 view",""));
-        assertEquals("",PhoneCardInfo.combine("","",""));
+        assertEquals("Creator\nYesterday",new CardMetadata("Creator","",null,"Yesterday").description());
+        assertEquals("1 view",new CardMetadata("","1 view",null,"").description());
+        assertEquals("",new CardMetadata("","",null,"").description());
+        assertEquals("Creator\n40 views \u2022 3 hours ago",new CardMetadata("Creator","40 views",null,"3 hours ago").description());
     }
 }

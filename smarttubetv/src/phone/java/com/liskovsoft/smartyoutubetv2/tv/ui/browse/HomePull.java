@@ -4,7 +4,10 @@ import android.os.SystemClock;
 import android.view.*;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
-import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
+import android.animation.ObjectAnimator;
+import android.widget.ImageView;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
 /** Drag feedback is independent of whether a network refresh is allowed. */
 final class HomePull extends FrameLayout {
@@ -31,7 +34,8 @@ final class HomePull extends FrameLayout {
     private final Cooldown cooldown;
     private final ScrollView scroll;
     private final Home home;
-    private final LoadingLogo logo;
+    private final ImageView arrow;
+    private final ObjectAnimator spin;
     private final int slop;
     private final float threshold;
     private float x,y;
@@ -50,11 +54,19 @@ final class HomePull extends FrameLayout {
         slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         float density=getResources().getDisplayMetrics().density;
         threshold=96*density;
-        logo=new LoadingLogo(getContext());
-        logo.setContentDescription("Refreshing Home");
-        logo.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        logo.setVisibility(GONE);
-        addView(logo,new LayoutParams(Math.round(34*density),Math.round(48*density),Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        arrow=new ImageView(getContext());
+        arrow.setImageResource(R.drawable.yt_action_refresh);
+        arrow.setContentDescription("Pull to refresh Home");
+        arrow.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        arrow.setVisibility(GONE);
+        int inset=Math.round(11*density);
+        arrow.setPadding(inset,inset,inset,inset);
+        int size=Math.round(48*density);
+        addView(arrow,new LayoutParams(size,size,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        spin=ObjectAnimator.ofFloat(arrow,View.ROTATION,0f,360f);
+        spin.setDuration(850);
+        spin.setRepeatCount(ObjectAnimator.INFINITE);
+        spin.setInterpolator(new android.view.animation.LinearInterpolator());
         addView(scroll,new LayoutParams(-1,-1));
     }
 
@@ -118,7 +130,14 @@ final class HomePull extends FrameLayout {
         if(!dragging)return super.onTouchEvent(e);
         float distance=Math.max(0,e.getY()-y);
         if(e.getActionMasked()==MotionEvent.ACTION_MOVE && e.getPointerCount()==1){
-            scroll.setTranslationY(Math.min(distance*.5f,threshold*.85f));
+            float progress=Math.min(1f,distance/threshold);
+            float offset=Math.min(distance*.5f,threshold*.85f);
+            scroll.setTranslationY(offset);
+            arrow.setVisibility(VISIBLE);
+            arrow.setAlpha(progress);
+            arrow.setTranslationY((offset-threshold*.5f)*.5f);
+            if(YourTubeMotion.enabled(this))arrow.setRotation((progress-1f)*250);
+
             return true;
         }
         dragging=eligible=false;
@@ -126,10 +145,16 @@ final class HomePull extends FrameLayout {
                 && !home.loading() && cooldown.start(SystemClock.elapsedRealtime())){
             started=SystemClock.elapsedRealtime();
             refreshing=true;
-            logo.setVisibility(VISIBLE);
+            arrow.setVisibility(VISIBLE);
+            arrow.setContentDescription("Refreshing Home");
+            arrow.setAlpha(1f);
+            if(YourTubeMotion.enabled(this)){
+                arrow.animate().translationY(0).setDuration(175).start();
+                spin.start();
+            }else arrow.setTranslationY(0);
             settle(threshold*.5f);
             home.reload();
-        } else settle(0);
+        } else reset();
         return true;
     }
 
@@ -150,7 +175,11 @@ final class HomePull extends FrameLayout {
         refreshing=dragging=eligible=swiping=false;
         startTab=-1;
         scroll.setTranslationX(0);
-        logo.setVisibility(GONE);
+        spin.cancel();
+        arrow.animate().cancel();
+        arrow.setVisibility(GONE);
+        arrow.setRotation(0);
+        arrow.setContentDescription("Pull to refresh Home");
         settle(0);
     }
 

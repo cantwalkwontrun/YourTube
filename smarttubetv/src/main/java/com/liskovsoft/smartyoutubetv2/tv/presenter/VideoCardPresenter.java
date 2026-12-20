@@ -136,7 +136,7 @@ public class VideoCardPresenter extends LongClickPresenter {
             CardMetadata meta = new CardMetadata(video);
             SpannableString details = new SpannableString(meta.description());
             if (!meta.channel.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.CHANNEL),0,meta.channel.length(),33);
-            if (!meta.views.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.VIEWS),details.length()-meta.views.length(),details.length(),33);
+            if (!meta.stats.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.VIEWS),details.length()-meta.stats.length(),details.length(),33);
             cardView.setContentText(details);
         } else {
             cardView.setTitleLinesNum(isCardMultilineTitleEnabled(context) ? 2 : 1);

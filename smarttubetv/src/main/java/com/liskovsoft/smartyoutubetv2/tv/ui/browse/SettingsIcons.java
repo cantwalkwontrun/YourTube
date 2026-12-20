@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.drawable.Drawable;
 import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.tv.R;
@@ -11,7 +13,15 @@ final class SettingsIcons {
         int icon=resolve(name.toLowerCase(Locale.ROOT));
         if(icon==0)return;
         Drawable glyph=label.getContext().getDrawable(icon).mutate();
-        glyph.setTint(0xffeeeeee);
+        if(icon==R.drawable.yt_dearrow){
+            // Preserve ring contrast in the logo from https://dearrow.ajay.app/icons/icon-96x96.png
+            ColorMatrix grey=new ColorMatrix();
+            grey.setSaturation(0f);
+            ColorMatrix contrast=new ColorMatrix();
+            contrast.setScale(1.25f,1.25f,1.25f,1f);
+            grey.postConcat(contrast);
+            glyph.setColorFilter(new ColorMatrixColorFilter(grey));
+        }else glyph.setTint(0xffeeeeee);
         glyph.setBounds(0,0,size,size);
         label.setCompoundDrawablesRelative(glyph,null,null,null);
         label.setCompoundDrawablePadding(gap);
@@ -21,7 +31,9 @@ final class SettingsIcons {
         if(name.contains("nearby") || name.contains("bluetooth"))return R.drawable.yt_pref_bluetooth;
         if(name.contains("backup") || name.contains("restore") || name.contains("import") || name.contains("export") || name.equals("yourtube preferences"))return R.drawable.yt_pref_exchange;
         if(name.contains("sponsorblock"))return R.drawable.yt_sponsor;
-        if(name.contains("dearrow") || name.contains("thumbnail") || name.contains("image"))return R.drawable.yt_pref_image;
+        if(name.contains("dearrow"))return R.drawable.yt_dearrow;
+        if(name.equals("app updates"))return R.drawable.yt_pref_download;
+        if(name.contains("thumbnail") || name.contains("image"))return R.drawable.yt_pref_image;
         if(name.contains("caption") || name.contains("subtitle"))return R.drawable.yt_cc;
         if(name.contains("speed"))return R.drawable.yt_speed;
         if(name.contains("history") || name.contains("clock") || name.contains("time") || name.contains("sleep") || name.contains("delay"))return R.drawable.yt_pref_history;

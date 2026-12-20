@@ -22,6 +22,7 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="${applicationId}.ACCESS_VIDEO_DATA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -173,6 +174,11 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection"
             android:screenOrientation="unspecified"/>
 
+        <provider android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.RepoUpdates$ApkProvider"
+            android:authorities="${applicationId}.yourtube_updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/yourtube_update_paths"/>
+        </provider>
     </application>
 
 </manifest>

@@ -61,7 +61,7 @@ final class FeedFilter {
 
     // Date-only cards describe a whole UTC day. Use its end to avoid
     // rejecting an upload whose actual time might lie inside the limit.
-    private static long absolute(String text) {
+    static long absolute(String text) {
         Matcher iso = ISO.matcher(text);
         boolean timed = iso.matches() && iso.group(2) != null;
         String format;

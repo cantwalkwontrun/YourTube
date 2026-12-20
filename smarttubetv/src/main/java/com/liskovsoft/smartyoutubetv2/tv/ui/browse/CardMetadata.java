@@ -8,15 +8,49 @@ public final class CardMetadata {
     public static final int CHANNEL = 0xffdedfe4, VIEWS = 0xffb4b6bf;
     private static final Pattern COUNT = Pattern.compile(
         "(?i)(?:^|[•·|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
-    public final String channel, views;
+    public final String channel, views, stats;
     public CardMetadata(Video video) {
-        this(video.getAuthor(), video.mediaItem == null ? null : video.mediaItem.getCardViews(), video.getSecondTitle());
+        this(video.getAuthor(), video.mediaItem == null ? null : video.mediaItem.getCardViews(), video.getSecondTitle(),
+            video.isUpcoming || video.isLive ? "" : upload(video.mediaItem == null ? -1 : video.mediaItem.getPublishedDate(),
+                FeedOptions.uploadText(video), System.currentTimeMillis()));
+    }
+
+    static String upload(long timestamp, String source, long now) {
+        if (timestamp > 1_000_000_000L && timestamp < 10_000_000_000L) timestamp *= 1000;
+        if (timestamp <= 1_000_000_000_000L) {
+            String text = FeedFilter.ageText(source);
+            if (text == null) return "";
+            timestamp = FeedFilter.absolute(text);
+            if (timestamp < 0) return text;
+            if (now == 0) return "";
+            if (!text.endsWith("Z")) {
+                long days = now / 86400000L - timestamp / 86400000L;
+                if (days <= 0) return days == 0 ? "Today" : "";
+                timestamp = now - days * 86400000L;
+            }
+        }
+        if (timestamp > now) return "";
+        long seconds = (now - timestamp) / 1000;
+        if (seconds < 60) return "Just now";
+        if (seconds < 3600) return ago(seconds / 60, "minute");
+        if (seconds < 86400) return ago(seconds / 3600, "hour");
+        long days = seconds / 86400;
+        if (days < 7) return ago(days, "day");
+        if (days < 30) return ago(days / 7, "week");
+        if (days < 365) return ago(Math.min(11, days / 30), "month");
+        return ago(days / 365, "year");
+    }
+    private static String ago(long count, String unit) {
+        return count + " " + unit + (count == 1 ? " ago" : "s ago");
     }
     private static String clean(CharSequence text) {
         return text == null ? "" : text.toString().replace('\u00a0',' ').replace('\u202f',' ')
                 .replace("\u200e","").replace("\u200f","").trim();
     }
     CardMetadata(String name, CharSequence count, CharSequence subtitle) {
+        this(name,count,subtitle,"");
+    }
+    CardMetadata(String name, CharSequence count, CharSequence subtitle, String age) {
         String author = clean(name);
         String details = clean(subtitle);
         Matcher m = COUNT.matcher(details);
@@ -28,8 +62,9 @@ public final class CardMetadata {
         if (COUNT.matcher(author).find() || author.equals(value)) author = "";
         channel = author;
         views = value;
+        stats = value.isEmpty() ? age : age.isEmpty() ? value : value + " \u2022 " + age;
     }
     public String description() {
-        return channel.isEmpty() ? views : views.isEmpty() ? channel : channel + "\n" + views;
+        return channel.isEmpty() ? stats : stats.isEmpty() ? channel : channel + "\n" + stats;
     }
 }

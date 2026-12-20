@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.tv.BuildConfig;
 import android.content.*;
 import android.content.pm.*;
 import android.net.*;
@@ -36,6 +38,24 @@ public final class RepoUpdates {
         }
         return null;
     }
+    static String mobileName(String[] supported) {
+        String tv=name(supported);
+        return tv==null?null:tv.replace("YourTube-","YourTube-Mobile-");
+    }
+    static boolean newerTag(String current,String tag) {
+        if (!tag.matches("v[0-9]{1,8}(\\.[0-9]{1,8}){1,2}") ||
+                !current.matches("[0-9]{1,8}(\\.[0-9]{1,8}){1,2}")) return false;
+        String[] a=current.split("\\."), b=tag.substring(1).split("\\.");
+        for(int i=0;i<3;i++){
+            int diff=(i<b.length?Integer.parseInt(b[i]):0)-(i<a.length?Integer.parseInt(a[i]):0);
+            if(diff!=0)return diff>0;
+        }
+        return false;
+    }
+    static String available(Context c) {
+        String tag=prefs(c).getString("available","");
+        return !tag.isEmpty() && newerTag(BuildConfig.VERSION_NAME,tag)?tag:"";
+    }
     static JSONObject asset(JSONObject release,String name) throws JSONException {
         if (name==null || release.optBoolean("draft",true) || release.optBoolean("prerelease",true)) return null;
         JSONArray assets=release.getJSONArray("assets");
@@ -60,7 +80,7 @@ public final class RepoUpdates {
                 conn.setConnectTimeout(10000);
                 conn.setReadTimeout(20000);
                 conn.setUseCaches(false);
-                conn.setRequestProperty("User-Agent","YourTube-AndroidTV");
+                conn.setRequestProperty("User-Agent","YourTube-Android");
                 int status=conn.getResponseCode();
                 if (status>=300 && status<400) {
                     target=new URL(target,conn.getHeaderField("Location"));
@@ -91,15 +111,16 @@ public final class RepoUpdates {
     }
     @SuppressWarnings("deprecation")
     static boolean signedByInstalled(PackageInfo app,PackageInfo apk) {
-        return apk!=null && "app.yourtube.tv".equals(apk.packageName) && apk.packageName.equals(app.packageName) &&
+        return apk!=null && ("app.yourtube.tv".equals(apk.packageName) || "app.yourtube.mobile".equals(apk.packageName)) && apk.packageName.equals(app.packageName) &&
                 app.signatures!=null && app.signatures.length==1 && apk.signatures!=null && apk.signatures.length==1 &&
                 app.signatures[0].equals(apk.signatures[0]);
     }
     static boolean newer(PackageInfo app,PackageInfo next) {
         return signedByInstalled(app,next) && next.versionCode>app.versionCode;
     }
-    static void check(BrowseActivity host,boolean manual) {
-        if (!"app.yourtube.tv".equals(host.getPackageName())) return;
+    static void check(Activity host,boolean manual) {
+        boolean mobile="app.yourtube.mobile".equals(host.getPackageName());
+        if (!mobile && !"app.yourtube.tv".equals(host.getPackageName())) return;
         Context ctx=host.getApplicationContext();
         SharedPreferences p=prefs(ctx);
         long now=System.currentTimeMillis();
@@ -118,11 +139,22 @@ public final class RepoUpdates {
             try {
                 ByteArrayOutputStream body=new ByteArrayOutputStream();
                 fetch(API,body,1048576);
-                JSONObject a=asset(new JSONObject(body.toString("UTF-8")),name(Build.SUPPORTED_ABIS));
+                JSONObject release=new JSONObject(body.toString("UTF-8"));
+                JSONObject a=asset(release,mobile?mobileName(Build.SUPPORTED_ABIS):name(Build.SUPPORTED_ABIS));
                 if (a==null) throw new IOException();
                 String digest=a.getString("digest");
                 PackageManager pm=ctx.getPackageManager();
                 PackageInfo app=pm.getPackageInfo(ctx.getPackageName(),PackageManager.GET_SIGNATURES);
+                if (mobile) {
+                    String tag=release.getString("tag_name");
+                    boolean newer=newerTag(app.versionName,tag);
+                    p.edit().putString("available",newer?tag:"").putLong("last",now).apply();
+                    if (!newer || !manual) {
+                        if (manual)host.runOnUiThread(()->Toast.makeText(ctx,"YourTube is up to date",Toast.LENGTH_LONG).show());
+                        return;
+                    }
+                    host.runOnUiThread(()->Toast.makeText(ctx,"Downloading YourTube "+tag,Toast.LENGTH_LONG).show());
+                }
                 String key=app.versionCode+digest;
                 if (!key.equals(p.getString("seen",""))) {
                     File dir=new File(ctx.getCacheDir(),"signed-updates");
@@ -144,7 +176,7 @@ public final class RepoUpdates {
                         return;
                     }
                     apk.delete();
-                    p.edit().putString("seen",key).apply();
+                    p.edit().remove("available").putString("seen",key).apply();
                 }
                 p.edit().putLong("last",now).apply();
                 if (manual) host.runOnUiThread(()->Toast.makeText(ctx,"No newer signed build available",Toast.LENGTH_LONG).show());
@@ -153,18 +185,18 @@ public final class RepoUpdates {
             } finally {checking.set(false);}
         },"YourTube release check").start();
     }
-    private static void offer(BrowseActivity host,boolean manual,File file,int code) {
+    private static void offer(Activity host,boolean manual,File file,int code) {
         if (host.isDestroyed() || host.isFinishing() || !host.hasWindowFocus() ||
                 GeneralData.instance(host).isChildModeEnabled() || (!manual &&
                 (!enabled(host) || PlaybackPresenter.instance(host).isPlaying()))) return;
         prefs(host).edit().putLong("last",System.currentTimeMillis()).apply();
         new YourTubeDialog.Builder(host).setTitle("YourTube update · build "+code)
-            .setMessage("Install the verified public release from GitHub? Your settings stay on this TV. Public builds exclude private diagnostics.")
+            .setMessage("Install the verified public release from GitHub? Your settings stay on this device.")
             .setPositiveButton("Install",(d,i)->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment
                     .requestUnlock(host,()->install(host,file)))
             .setNegativeButton("Later",null).show();
     }
-    private static void install(BrowseActivity host,File file) {
+    private static void install(Activity host,File file) {
         try {
             if (Build.VERSION.SDK_INT>=26 && !host.getPackageManager().canRequestPackageInstalls()) {
                 Toast.makeText(host,"Allow YourTube, then choose Check for updates again.",Toast.LENGTH_LONG).show();

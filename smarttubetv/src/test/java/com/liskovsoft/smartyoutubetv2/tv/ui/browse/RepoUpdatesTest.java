@@ -11,6 +11,23 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=android.app.Application.class)
 public class RepoUpdatesTest {
+    @Test public void phoneAndTabletUseMobileReleasesOnly() {
+        assertEquals("YourTube-Mobile-arm64.apk",RepoUpdates.mobileName(new String[]{"arm64-v8a"}));
+        assertEquals("YourTube-Mobile-armv7.apk",RepoUpdates.mobileName(new String[]{"armeabi-v7a"}));
+        assertNull(RepoUpdates.mobileName(new String[]{"x86"}));
+        assertTrue(RepoUpdates.newerTag("1.1.9","v1.1.10"));
+        assertTrue(RepoUpdates.newerTag("1.9.9","v1.10"));
+        assertFalse(RepoUpdates.newerTag("1.1","v1.1.0"));
+        assertFalse(RepoUpdates.newerTag("1.2.0","v1.1.10"));
+        assertFalse(RepoUpdates.newerTag("1.1.1","v2.0-beta"));
+        PackageInfo app=new PackageInfo(), next=new PackageInfo();
+        app.packageName=next.packageName="app.yourtube.mobile";
+        next.versionCode=2;
+        app.signatures=next.signatures=new Signature[]{new Signature("aaaa")};
+        assertTrue(RepoUpdates.newer(app,next));
+        next.packageName="app.yourtube.tv";
+        assertFalse(RepoUpdates.newer(app,next));
+    }
     @Test public void onlyStableOfficialAssetsForThisChip() throws Exception {
         String arm=RepoUpdates.name(new String[]{"armeabi-v7a"});
         assertEquals("YourTube-armv7.apk",arm);

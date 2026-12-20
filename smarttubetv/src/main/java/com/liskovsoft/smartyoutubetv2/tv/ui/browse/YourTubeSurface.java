@@ -382,6 +382,7 @@ final class YourTubeSurface extends LinearLayout {
     }
     void leave() { leave(false); }
     private void leave(boolean keepFeed) {
+        cancelReload();
         removeCallbacks(refreshEdges);
         exposure.update(android.os.SystemClock.uptimeMillis(),false);
         if (!keepFeed) exposure.reset();
@@ -426,6 +427,7 @@ final class YourTubeSurface extends LinearLayout {
         host.surface = null;
     }
     void pause() {
+        cancelReload();
         paused = true;
         updateRefreshEdges();
         backDown=false;
@@ -874,18 +876,71 @@ final class YourTubeSurface extends LinearLayout {
     }
     private final FeedExposure exposure=new FeedExposure();
     private TextView refreshTop, refreshEnd;
+    private io.reactivex.disposables.Disposable homeReload;
+    private void cancelReload() {
+        if (homeReload!=null) homeReload.dispose();
+        homeReload=null;
+    }
+    private void reloadHome() {
+        if (homeReload!=null && !homeReload.isDisposed()) return;
+        Account account=MediaServiceManager.instance().getSelectedAccount();
+        String profile=AppPrefs.accountKey(account);
+        String scope=options.prefs.activeScope();
+        Set<String> previous=new HashSet<>(visibleIds);
+        GridView target=grid;
+        refreshTop.setText("Refreshing…");
+        refreshEnd.setText("Refreshing…");
+        homeReload=HomeRefresh.request(com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService(),
+                account!=null,previous)
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .doFinally(()->{
+                if (grid==target && refreshTop!=null && refreshEnd!=null) {
+                    refreshTop.setText("refresh feed");
+                    refreshEnd.setText("refresh feed");
+                }
+            })
+            .subscribe(batch->{
+                if (paused || changingSection || grid!=target || !presenter.isHomeSection() ||
+                    !Objects.equals(profile,AppPrefs.accountKey(MediaServiceManager.instance().getSelectedAccount())) ||
+                    !scope.equals(options.prefs.activeScope()) || !AccountsData.instance(host).isPasswordAccepted()) return;
+                if (!hasHomeResult(batch)) {
+                    Toast.makeText(host,batch.groups.isEmpty()?"Could not refresh Home. Keeping your previous videos.":
+                            "No matching recommendations. Keeping your previous videos.",Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                selectedId=null;
+                lastSelection=0;
+                presenter.replaceHomeRows(batch.groups);
+                if (grid!=target || !presenter.isHomeSection()) return;
+                List<Video> ordered=batch.rank(source.values(),previous,v->v.videoId);
+                source.clear();
+                for (Video video:ordered) source.put(video.videoId,video);
+                removeCallbacks(redraw);
+                redraw.run();
+                if (!cards.isEmpty()) {
+                    grid.requestFocus();
+                    grid.setSelection(0);
+                }
+            },error->Toast.makeText(host,"Could not refresh Home. Keeping your previous videos.",Toast.LENGTH_SHORT).show());
+    }
+    private boolean hasHomeResult(HomeRefresh batch) {
+        long now=System.currentTimeMillis();
+        for (MediaGroup group:batch.groups) {
+            if (group.getMediaItems()==null) continue;
+            for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item:group.getMediaItems()) {
+                if (item==null || TextUtils.isEmpty(item.getVideoId())) continue;
+                Video video=Video.from(item);
+                if (video.hasVideo() && matchesHome(video,now)) return true;
+            }
+        }
+        return false;
+    }
     private final Runnable refreshEdges=this::updateRefreshEdges;
 
     private TextView refreshButton(LinearLayout feed, boolean top) {
         TextView chip=button("refresh feed",()->{
             if (paused || changingSection || waitingForHome || !presenter.isHomeSection() || grid==null) return;
-            grid.requestFocus();
-            selectedId=null;
-            lastSelection=0;
-            grid.setSelection(0);
-            exposure.reset();
-            updateRefreshEdges();
-            presenter.refresh(false);
+            reloadHome();
         });
         android.graphics.drawable.Drawable icon=androidx.core.content.ContextCompat.getDrawable(host,R.drawable.ic_refresh_white);
         int size=px(20);
@@ -1174,7 +1229,7 @@ final class YourTubeSurface extends LinearLayout {
             CardMetadata meta = new CardMetadata(v);
             creator.bind(v.hasVideo()?v:null,meta.channel);
             channel.setText(v.hasVideo() ? meta.channel : v.getSecondTitle());
-            views.setText(v.hasVideo() ? meta.views : "");
+            views.setText(v.hasVideo() ? meta.stats : "");
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
                     HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);

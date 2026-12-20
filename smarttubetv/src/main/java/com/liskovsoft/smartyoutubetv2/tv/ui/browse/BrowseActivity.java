@@ -21,7 +21,7 @@ public class BrowseActivity extends LeanbackActivity {
     @Override protected void onResume() {
         super.onResume();
         NearbyLink.start(this);
-        if (!phone) RepoUpdates.check(this,false);
+        RepoUpdates.check(this,false);
     }
 
     @Override public void onUserLeaveHint(){
@@ -35,6 +35,15 @@ public class BrowseActivity extends LeanbackActivity {
     @Override protected void onStop(){
         if(phone)PhoneScreen.stopped(this);
         super.onStop();
+    }
+
+    private boolean checkedWelcome;
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && !checkedWelcome && !isFinishing()) {
+            checkedWelcome=true;
+            UpdateWelcome.show(this);
+        }
     }
 
     boolean canSpeak() {
