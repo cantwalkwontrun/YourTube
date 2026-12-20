@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CastJournal;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.RemoteController;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
@@ -455,6 +456,10 @@ final class SettingsPanel {
         row("Up next",tools.phone()?"Phone · Read only  ›":"Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
 
+        boolean logging=CastJournal.enabled(ui.host);
+        row("Queue logging",logging?"On":"Off","Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
+                ()->{CastJournal.enable(ui.host,!CastJournal.enabled(ui.host));refresh();},
+                "diagnostics troubleshooting local cast queue log");
         row("Saved cast queue","Clear  ›","This TV remembers your cast queue and position without a time limit. Disconnecting clears them. Edit an active queue on your phone.",
                 ()->new YourTubeDialog.Builder(ui.host).setTitle("Clear saved cast queue?")
                         .setMessage("This removes the saved queue and playback position from this TV. Your phone stays paired.")

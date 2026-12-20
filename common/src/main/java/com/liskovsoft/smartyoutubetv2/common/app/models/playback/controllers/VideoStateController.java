@@ -390,6 +390,7 @@ public class VideoStateController extends BasePlayerController {
     public void onFinish() {
         Utils.removeCallbacks(mUpdateHistory);
         mIncognito = false;
+        CastJournal.privatePlayback(false);
     }
 
     /**
@@ -460,6 +461,7 @@ public class VideoStateController extends BasePlayerController {
         // Reset to default when player finished
         if (item.incognito) {
             mIncognito = true;
+            CastJournal.privatePlayback(true);
             item.incognito = false;
         }
     }

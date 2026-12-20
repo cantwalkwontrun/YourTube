@@ -155,6 +155,7 @@ public class VideoLoaderController extends BasePlayerController {
 
         Video current = getVideo();
         if (current.isRemote && mSuggestionsController.awaitingPhoneQueue()) {
+            CastJournal.event("next_wait",current,getPlayer().getPositionMs(),"");
             // Phone Next and the remote button share this bounded metadata wait.
             Utils.removeCallbacks(mMetadataSync);
             mMetadataSync = nextCallback();
@@ -163,6 +164,8 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         Video next = mSuggestionsController.getNext();
+        if (current.isRemote) CastJournal.event("next_choice",current,getPlayer().getPositionMs(),
+                "chosen="+CastJournal.id(next==null ? null : next.videoId)+" upcoming="+CastJournal.videos(mPlaylist.getAllAfterCurrent()));
 
         if (next != null) {
             openVideoInt(next);

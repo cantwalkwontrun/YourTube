@@ -298,13 +298,16 @@ public class SuggestionsController extends BasePlayerController {
         long generation = mGeneration;
         long revision = queueRevision();
         String listId = video.getPlaylistId();
+        if (video.isRemote) CastJournal.event("request",video,-1,"gen="+generation+" rev="+revision+" hasList="+(listId!=null));
         Disposable metadataAction = observable
                 .subscribe(
                         metadata -> {
                             if (matchesRequest(video, generation, revision, listId)) callback.onMetadata(metadata);
+                            else if (video.isRemote) CastJournal.event("stale_response",video,-1,"gen="+generation+" rev="+revision);
                         },
                         error -> {
                             if (!matchesRequest(video, generation, revision, listId)) return;
+                            if (video.isRemote) CastJournal.event("request_failed",video,-1,"gen="+generation+" rev="+revision);
                             if (video.isRemote && listId != null) retryQueue(video, generation, revision, listId);
                             // Usual errors here is something with title parsing
                             String message = error.getMessage();
@@ -588,6 +591,7 @@ public class SuggestionsController extends BasePlayerController {
     // callbacks, resetting the player, or overwriting a newer sender event.
     private void retryQueue(Video video, long generation, long revision, String listId) {
         if (mQueueRetry != null) return;
+        CastJournal.event("retry_scheduled",video,-1,"gen="+generation+" rev="+revision);
         mQueueRetry = () -> {
             if (!matchesRequest(video, generation, revision, listId)) return;
             mActions.add(mMediaItemService.getMetadataObserve(video.videoId, listId, -1, null)
@@ -595,7 +599,7 @@ public class SuggestionsController extends BasePlayerController {
                         if (matchesRequest(video, generation, revision, listId)) {
                             reconcileQueue(video, firstRow(video, metadata), metadata);
                         }
-                    }, e -> Log.d(TAG, "Queue retry failed")));
+                    }, e -> CastJournal.event("retry_failed",video,-1,"gen="+generation+" rev="+revision)));
         };
         Utils.postDelayed(mQueueRetry, 850);
     }
@@ -643,6 +647,7 @@ public class SuggestionsController extends BasePlayerController {
         mQueueDeadlineMs = 0;
         List<Video> next = CastQueueProjection.project(video, ids, metadata, Playlist.instance().getAllAfterCurrent());
         Playlist.instance().replaceUpcoming(video, next);
+        CastJournal.event("applied",video,-1,"source=sender rev="+queueRevision()+" upcoming="+CastJournal.videos(Playlist.instance().getAllAfterCurrent()));
         refreshPlaybackQueue();
         return true;
     }
@@ -701,6 +706,9 @@ public class SuggestionsController extends BasePlayerController {
                 (window >= 0 ? left > 0 : size <= 0 || items.size() < size);
         // Never let an earlier repeat's successor escape via the recommendation fallback.
         if (!senderOrder && position < 0 && video.hasNextPlaylist()) video.nextMediaItem = null;
+        CastJournal.event("page",video,-1,"gen="+mGeneration+" rev="+queueRevision()+" page="+page+
+                " matched="+position+" serverIndex="+metadataIndex+" total="+size+" sender="+senderOrder+
+                " more="+more+" replay="+replayed+" rows="+CastJournal.videos(items));
         Log.d(TAG, "Cast page=%s rows=%s matched=%s index=%s metadata=%s total=%s sender=%s more=%s replay=%s",
                 page, items.size(), position, video.playlistIndex, metadataIndex, size, senderOrder, more, replayed);
         // A continuation can contain the current item, or the item immediately after it.
@@ -744,6 +752,7 @@ public class SuggestionsController extends BasePlayerController {
             Playlist.instance().replaceUpcoming(video, tail);
             RemoteController remote = getController(RemoteController.class);
             if (remote != null) remote.rememberMetadata(video, tail);
+            CastJournal.event("applied",video,-1,"source=metadata rev="+queueRevision()+" upcoming="+CastJournal.videos(Playlist.instance().getAllAfterCurrent()));
             refreshPlaybackQueue();
         }
         return position >= 0;

@@ -40,6 +40,12 @@ Use **Jump to section** to go straight to a settings group. **Screen and player*
 
 Search settings by name, then open a matching category. Press **Right** on a setting for its full description. **Back** clears a search or returns to the previous page.
 
+## Troubleshoot the TV cast queue
+
+On the TV, open **Settings → Queue and casting → Queue logging**. Logging is off by default. Turn it on before reproducing a problem with a cast queue. It records video IDs, playback positions, queue order and connection events locally across profiles on that TV. Video IDs can reveal viewing activity. YourTube does not upload the logs.
+
+The logger keeps up to four 256 KiB files (1 MiB total), rotating out the oldest first. On each write it removes files last modified seven or more days ago. Turning logging off clears the diagnostic files for all profiles and leaves the playback queue intact.
+
 ## Filters on Home
 
 **Settings → Home feed** groups the controls for watched videos, Shorts, streams, mixes, playlists, podcasts, members-only uploads, paid videos, films and featured content. A 90% watched threshold hides a video once 10% or less remains. The filters use the labels YouTube supplies. Missing prices stay visible unless you hide all films.

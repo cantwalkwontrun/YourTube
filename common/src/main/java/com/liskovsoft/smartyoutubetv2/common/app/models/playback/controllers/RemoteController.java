@@ -103,7 +103,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return "Phone link: " + (isCastConnected() ? "connected" : "idle") +
                 "\nReceiver: " + status +
                 "\nLast message: " + last + "\nQueue updates: " + queueChanges +
-                "\nStream renewals: " + streamRenewals + "  ·  Interruptions: " + streamFailures;
+                "\nStream renewals: " + streamRenewals + "  ·  Interruptions: " + streamFailures + "\nQueue log: " + CastJournal.status();
     }
 
     public void refreshCastQueue() {
@@ -145,6 +145,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         if (backoff >= 2000) mConsecutiveFailures = Math.min(4, mConsecutiveFailures + 1);
         int delay = backoff + (int)(Math.random() * backoff / 4);
         invalidateTransport();
+        CastJournal.event("rebind",null,-1,"normal="+normalRenewal(completed,boundMs)+" boundMs="+boundMs+" retryMs="+delay);
         mRetryAt = now + delay;
         Utils.postDelayed(mStartListeningInt, delay);
     }
@@ -168,6 +169,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             MessageHelpers.showLongMessage(getContext(), "No active cast. If reconnecting, try again shortly.");
             return;
         }
+        traceCast("tv_disconnect","");
         mDisconnecting = true;
         Utils.removeCallbacks(mRetryForeground, mConfirmPause);
         if (mLoading.matches(getVideo())) mLoading.play = false;
@@ -259,6 +261,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         // Start receiving a commands as early as possible
         ServiceManager service = YouTubeServiceManager.instance();
         mRemoteControlService = service.getRemoteControlService();
+        CastJournal.init(context);
         mResume = context.getSharedPreferences("cast_resume", Context.MODE_PRIVATE);
         mRemoteControlData = RemoteControlData.instance(context);
         if (mResume.contains("saved")) mResume.edit().remove("saved").apply();
@@ -313,6 +316,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
         if (item == null || item != getVideo()) return;
         applyPendingPlayback(item);
+        if (item.isRemote) traceCast("loaded","");
         if (pendingCaption != null && item.videoId != null && item.videoId.equals(pendingCaptionVideo))
             selectCaption(pendingCaption);
 
@@ -325,6 +329,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onPlay() {
+        if (mConnected && getVideo()!=null && getVideo().isRemote) traceCast("play","");
         if (mDisconnecting) {
             if (getPlayer() != null) getPlayer().setPlayWhenReady(false);
             return;
@@ -335,6 +340,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onPause() {
+        if (mConnected && getVideo()!=null && getVideo().isRemote) traceCast("pause","");
         saveResume();
         // Refresh the active item and queue index as well as the transport
         // control. Never replace the sender's item with an old loading engine.
@@ -348,6 +354,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onPlayEnd() {
+        if (mConnected && getVideo()!=null && getVideo().isRemote) traceCast("ended","");
         Utils.removeCallbacks(mSaveResume);
         if (getPlayerData().getPlaybackMode() == PlayerConstants.PLAYBACK_MODE_ONE) {
             postStartPlaying(getVideo(), playbackState(getPlayer()));
@@ -378,6 +385,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onFinish() {
+        if (mConnected && getVideo()!=null && getVideo().isRemote) traceCast("finish","");
         Utils.removeCallbacks(mRetryForeground);
         reportPaused();
         // User action detected. Hide remote playlist.
@@ -714,12 +722,31 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         if (!mResume.contains("id") && mRemoteControlData.isConnectedBefore()) mRemoteControlData.setConnectedBefore(false);
     }
 
+    private void traceCast(String event,String detail) {
+        Video v=getVideo();
+        CastJournal.event(event,v!=null && v.isRemote ? v : null,
+                v!=null && v.isRemote && getPlayer()!=null ? getPlayer().getPositionMs() : -1,
+                "rev="+castQueueRevision()+" "+detail);
+    }
+
     private void processCommand(Command command) {
         int type=command.getType();
         if ((type==Command.TYPE_OPEN_VIDEO || type==Command.TYPE_NEXT || type==Command.TYPE_PREVIOUS ||
                 type==Command.TYPE_STOP || type==Command.TYPE_SEEK || type==Command.TYPE_PLAY || type==Command.TYPE_PAUSE)
                 && getMainController() instanceof com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)
             ((com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)getMainController()).interruptSegmentEditor();
+        if (CastJournal.recording() && (type==Command.TYPE_OPEN_VIDEO || type==Command.TYPE_UPDATE_PLAYLIST)) {
+            traceCast(type==Command.TYPE_OPEN_VIDEO ? "receive_open" : "receive_queue",
+                    "target="+CastJournal.id(command.getVideoId())+" targetIndex="+command.getPlaylistIndex()+
+                    " hasList="+(command.getPlaylistId()!=null)+" order="+CastJournal.order(command.getVideoIds())+
+                    " connected="+isConnectedBefore()+" disconnecting="+mDisconnecting);
+        } else if (type==Command.TYPE_SESSION_READY || type==Command.TYPE_CONNECTED || type==Command.TYPE_DISCONNECTED ||
+                type==Command.TYPE_STOP || type==Command.TYPE_SEEK || type==Command.TYPE_PAUSE || type==Command.TYPE_PLAY ||
+                type==Command.TYPE_NEXT || type==Command.TYPE_PREVIOUS) {
+            traceCast("receiver","command="+type+(type==Command.TYPE_SEEK ? " targetMs="+command.getCurrentTimeMs() : ""));
+        } else if (type==Command.TYPE_IDLE && mConnected) {
+            traceCast("heartbeat","");
+        }
         if (mDisconnecting) return;
         if (command.getType() == Command.TYPE_CONNECTED) senderRejoinedAt = SystemClock.elapsedRealtime();
         if (command.getType() == Command.TYPE_SEEK || command.getType() == Command.TYPE_PLAY ||
@@ -756,7 +783,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 return;
             }
             if (!isConnectedBefore() || getVideo()==null || !getVideo().isRemote || getVideo().videoId==null) {
-                updateSavedQueue(command);
+                if (!updateSavedQueue(command)) traceCast("ignored_queue","reason=no_active_remote_target");
                 return;
             }
         }
@@ -846,6 +873,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                                 android.text.TextUtils.isEmpty(video.remotePlaylistId) && order == null;
                         if (positionOnly && !mSenderQueue.selectOccurrence(video.videoId,
                                 command.getPlaylistIndex(), command.getVideoId())) {
+                            traceCast("ignored_queue","reason=unresolved_occurrence");
                             break;
                         }
                         mConnected = true;
@@ -859,6 +887,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                                 mSenderQueue.updatePosition(video.videoId, video.playlistIndex, changed,
                                         order, command.getPlaylistIndex(), command.getVideoId());
                         saveResume();
+                        traceCast("accepted_queue","changedList="+changed+" engineReady="+
+                                (getPlayer()!=null && getPlayer().isEngineInitialized()));
                         Log.d(TAG, "Cast queue refresh requested");
                         video.playlistParams = null;
                         if (getPlayer() != null && getPlayer().isEngineInitialized()) {
@@ -889,11 +919,14 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                     if (last != null) {
                         last.remotePlaylistId = mResume.getString("list", null);
                         last.playlistIndex = mResume.getInt("index", -1);
-                        if (!mSenderQueue.restore(mResume.getString("order", null), last.videoId, last.playlistIndex)) {
+                        if (mSenderQueue.restore(mResume.getString("order", null), last.videoId, last.playlistIndex))
+                            traceCast("restore_queue", "source=local");
+                        else {
                             String saved = mResume.getString("fallback", null);
                             if (new SenderQueue().restore(saved, last.videoId, 0)) {
                                 fallbackOrder = saved;
                                 fallbackVideo = last;
+                                traceCast("restore_queue", "source=local_metadata");
                             }
                         }
                         movePlayerToForeground();
