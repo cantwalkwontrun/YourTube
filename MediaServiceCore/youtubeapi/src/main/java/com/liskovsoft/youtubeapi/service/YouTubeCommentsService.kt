@@ -23,6 +23,9 @@ internal object YouTubeCommentsService: CommentsService {
         return RxHelper.fromCallable { getComments(key) }
     }
 
+    override fun setLikedObserve(key: String, liked: Boolean): Observable<Void> =
+        RxHelper.fromRunnable { CommentsServiceInt.toggleLike(key, liked) }
+
     override fun toggleLikeObserve(key: String?): Observable<Void> {
         return RxHelper.fromRunnable { toggleLike(key) }
     }

@@ -28,7 +28,7 @@ public final class LoadingLogo extends View {
     private LoadingLogo(Context context,AttributeSet attrs,boolean launch) {
         super(context,attrs);
         this.launch=launch;
-        logo=context.getDrawable(launch?R.mipmap.yourtube_wordmark:R.mipmap.app_logo).mutate();
+        logo=androidx.core.content.ContextCompat.getDrawable(context,launch?R.mipmap.yourtube_wordmark:R.mipmap.app_logo).mutate();
         setContentDescription(launch?"YourTube":"Loading");
         setFocusable(false);
         if (launch) {

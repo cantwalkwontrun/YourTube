@@ -57,6 +57,8 @@ final class SegmentStudio extends Dialog {
     private final ViewGroup.LayoutParams normal;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final float unit;
+    private final boolean mobile;
+    private FrameLayout.LayoutParams mobileVideo;
     private StudioDrafts drafts;
     private SponsorDraft draft;
     private Runnable back;
@@ -78,6 +80,7 @@ final class SegmentStudio extends Dialog {
     SegmentStudio(PlaybackActivity host,PlaybackFragment player,SponsorBlockController controller) {
         super(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         this.host=host;this.player=player;this.controller=controller;
+        mobile="app.yourtube.mobile".equals(host.getPackageName());
         presenter=PlaybackPresenter.instance(host);
         engine=player.editorPlayer();
         video=player.getVideo().videoId;
@@ -192,7 +195,8 @@ final class SegmentStudio extends Dialog {
     private TextView text(String value,int size,int colour) {
         TextView t=new TextView(host);
         t.setText(value);t.setTextColor(colour);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size));
+        if(mobile)t.setTextSize(size>=26?19:15);
+        else t.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size));
         if (size>=25) t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER_VERTICAL);
         return t;
@@ -212,6 +216,7 @@ final class SegmentStudio extends Dialog {
     }
     private void layoutVideo(boolean small) {
         if (!small) {surface.setLayoutParams(normal);return;}
+        if(mobile && mobileVideo!=null){surface.setLayoutParams(mobileVideo);return;}
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(px(608),px(342),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         lp.topMargin=px(15);surface.setLayoutParams(lp);
     }
@@ -219,12 +224,30 @@ final class SegmentStudio extends Dialog {
         if (pulse!=null) pulse.cancel();
         if (request!=null) {request.dispose();request=null;}
         back=previousScreen;
-        timing=slow=preview=held=waiting=false;
+        touchTiming=timing=slow=preview=held=waiting=false;
         engine.setPlayWhenReady(false);
         player.setSegmentMuted(false);
         root.removeAllViews();
         root.setVisibility(View.VISIBLE);
         root.setBackgroundColor(small?Color.TRANSPARENT:0xb0090d14);
+        if(mobile){
+            focus=null;
+            caption=text("",19,WHITE);
+            body=line(true);
+            body.setPadding(dp(16),dp(12),dp(16),dp(16));
+            mobilePanel(body,small);
+            if(!sending){
+                LinearLayout header=line(false);
+                body.addView(header,MATCH_PARENT,WRAP_CONTENT);
+                touchButton(header,"Back",this::onBackPressed);
+                TextView title=text(n>0?"Step "+n+" / 7":"YourTube",20,MINT);
+                title.setGravity(Gravity.CENTER);
+                header.addView(title,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
+                touchButton(header,"Exit",this::exit);
+            }
+            YourTubeMotion.enter(body,dp(6));
+            return;
+        }
         layoutVideo(small);
         if (small) {
             View left=new View(host),right=new View(host),bottom=new View(host);
@@ -249,6 +272,15 @@ final class SegmentStudio extends Dialog {
     }
     private void page(int n,String label,String title,String message,Runnable previousScreen) {
         screen(n,false,previousScreen);
+        if(mobile){
+            body.addView(text(label,21,MINT));
+            body.addView(text(title,36,WHITE));
+            TextView description=text(message,23,GREY);
+            description.setPadding(0,dp(12),0,dp(16));
+            body.addView(description);
+            actions();
+            return;
+        }
         body.addView(text(label,21,MINT),MATCH_PARENT,px(47));
         body.addView(text(title,36,WHITE),MATCH_PARENT,px(75));
         ScrollView scroll=new ScrollView(host);
@@ -257,6 +289,7 @@ final class SegmentStudio extends Dialog {
         actions();
     }
     private void actions() {
+        if(mobile){buttons=line(true);body.addView(buttons,MATCH_PARENT,WRAP_CONTENT);return;}
         HorizontalScrollView bar=new HorizontalScrollView(host);
         buttons=line(false);
         bar.addView(buttons);
@@ -265,7 +298,11 @@ final class SegmentStudio extends Dialog {
     private TextView choice(String label,Runnable run) {
         TextView t=text(label,20,WHITE);
         t.setFocusable(true);t.setClickable(true);t.setSingleLine(true);
-        t.setPadding(px(18),0,px(18),0);
+        if(mobile){
+            t.setSingleLine(false);
+            t.setMinHeight(dp(48));
+            t.setPadding(dp(12),dp(8),dp(12),dp(8));
+        }else t.setPadding(px(18),0,px(18),0);
         t.setBackground(box(0xff232b39,15));
         t.setOnFocusChangeListener((v,f)->{
             t.setBackground(box(f?WHITE:0xff232b39,15));t.setTextColor(f?DARK:WHITE);
@@ -276,7 +313,7 @@ final class SegmentStudio extends Dialog {
     }
     private void button(String label,Runnable run) {
         TextView t=choice(label,run);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(WRAP_CONTENT,px(55));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(mobile?MATCH_PARENT:WRAP_CONTENT,mobile?WRAP_CONTENT:px(55));
         lp.setMargins(px(6),px(6),px(6),px(6));buttons.addView(t,lp);
         if (focus==null) {focus=t;t.requestFocus();}
     }
@@ -289,6 +326,25 @@ final class SegmentStudio extends Dialog {
     }
     private void categories() {
         screen(1,false,this::exit);
+        if(mobile){
+            body.addView(text("What are you marking?",30,WHITE));
+            actions();
+            for(int i=0;i<SponsorDraft.CATEGORIES.length;i++){
+                int selection=i;
+                button(SponsorDraft.LABELS[i],()->{
+                    ImageView qr=new ImageView(host);
+                    qr.setImageResource(R.drawable.sb_guidelines);
+                    qr.setAdjustViewBounds(true);
+                    qr.setMaxHeight(dp(160));
+                    qr.setContentDescription("SponsorBlock submission guidelines");
+                    new YourTubeDialog.Builder(host).setTitle(SponsorDraft.LABELS[selection])
+                        .setMessage(RULES[selection]+"\n\nKeep the cut natural and check for existing segments.\nwiki.sponsor.ajay.app/w/Guidelines")
+                        .setView(qr).setPositiveButton("Continue",(dialog,which)->{if(valid())choose(selection);})
+                        .setNegativeButton("Back",null).show();
+                });
+            }
+            return;
+        }
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)body.getLayoutParams();
         lp.width=px(1180);lp.leftMargin=px(50);lp.height=px(530);lp.topMargin=px(93);
         body.setLayoutParams(lp);
@@ -313,7 +369,7 @@ final class SegmentStudio extends Dialog {
         code.addView(qr,px(216),px(216));
         code.addView(text("Scan for the full guidelines",21,WHITE),MATCH_PARENT,px(96));
         code.addView(text("wiki.sponsor.ajay.app\n/w/Guidelines",17,GREY),MATCH_PARENT,px(80));
-        caption.setText("↑ ↓  Category      OK  Continue      Back  Exit editor");
+        caption.setText(getContext().getString(R.string.yt_ui_category));
         for (int i=0;i<SponsorDraft.CATEGORIES.length;i++) {
             int index=i;
             TextView t=choice(SponsorDraft.LABELS[i],()->choose(index));
@@ -323,7 +379,7 @@ final class SegmentStudio extends Dialog {
                 colour.onFocusChange(v,f);
                 if (f) {
                     category=index;name.setText(SponsorDraft.LABELS[index]);
-                    rules.setText(RULES[index]+"\n\nKeep the cut natural. Check existing segments and listen for clipped speech.");
+                    rules.setText(getContext().getString(R.string.yt_ui_cut_rules,RULES[index]));
                 }
             });
             LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(MATCH_PARENT,px(65));
@@ -338,18 +394,18 @@ final class SegmentStudio extends Dialog {
         String[] choices=SponsorDraft.actions(key);
         if (choices.length==1) {select(key,choices[0]);return;}
         screen(1,false,this::categories);
-        body.addView(text(SponsorDraft.label(key),22,MINT),MATCH_PARENT,px(51));
-        body.addView(text("What should happen during playback?",33,WHITE),MATCH_PARENT,px(78));
+        body.addView(text(SponsorDraft.label(key),22,MINT),MATCH_PARENT,mobile?WRAP_CONTENT:px(51));
+        body.addView(text("What should happen during playback?",33,WHITE),MATCH_PARENT,mobile?WRAP_CONTENT:px(78));
         for (String choice:choices) {
             String label=choice.equals("skip")?"Skip   ·   Jump past the whole section":
                 choice.equals("mute")?"Mute   ·   Silence the audio and keep the picture":
                 "Label the whole video   ·   Don’t skip or mute anything";
             TextView t=choice(label,()->select(key,choice));
-            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(MATCH_PARENT,px(74));
+            LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(MATCH_PARENT,mobile?WRAP_CONTENT:px(74));
             item.setMargins(px(6),px(8),px(6),px(8));body.addView(t,item);
             if (focus==null) {focus=t;t.requestFocus();}
         }
-        caption.setText("↑ ↓  Choose what happens      OK  Confirm choice      Back  Categories");
+        caption.setText(getContext().getString(R.string.yt_ui_action));
     }
 
     private void select(String key,String action) {
@@ -405,11 +461,85 @@ final class SegmentStudio extends Dialog {
         details=text("",18,GREY);body.addView(details,MATCH_PARENT,px(34));
         ruler=new Ruler();body.addView(ruler,MATCH_PARENT,px(78));
         steps=text("",21,WHITE);body.addView(steps,MATCH_PARENT,px(48));
-        caption.setText("← →  Move     ↑ ↓  Step size     OK  "+(fine?"Set "+label:"Refine")+"     Play  "+(fine?"Step slowly":"Fine step")+"     Back  Previous     Hold Back  Exit");
+        caption.setText(getContext().getString(R.string.yt_ui_move_help,fine?"Set "+label:"Refine",fine?"Step slowly":"Fine step"));
+        if (mobile) touchMarkers(label);
         if (sameFrame) updateTime();
         else move(ms*1000);
     }
 
+    private int dp(int size){return Math.round(size*host.getResources().getDisplayMetrics().density);}
+    private TextView touchButton(LinearLayout row,String label,Runnable run){
+        TextView t=choice(label,run);
+        t.setTextSize(15);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(false);
+        t.setPadding(dp(4),dp(6),dp(4),dp(6));
+        t.setMinHeight(dp(48));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);
+        lp.setMargins(dp(3),dp(3),dp(3),dp(3));
+        row.addView(t,lp);
+        return t;
+    }
+    private void mobilePanel(LinearLayout content,boolean videoVisible){
+        ScrollView panel=new ScrollView(host);
+        panel.setBackgroundColor(DARK);
+        panel.addView(content,MATCH_PARENT,WRAP_CONTENT);
+        root.addView(panel,MATCH_PARENT,MATCH_PARENT);
+        if(!videoVisible){layoutVideo(false);return;}
+        View.OnLayoutChangeListener resize=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol || b-t!=ob-ot)resizePreview(panel,r-l,b-t);
+        };
+        root.addOnLayoutChangeListener(resize);
+        panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){}
+            public void onViewDetachedFromWindow(View v){root.removeOnLayoutChangeListener(resize);}
+        });
+        android.util.DisplayMetrics metrics=host.getResources().getDisplayMetrics();
+        resizePreview(panel,root.getWidth()>0?root.getWidth():metrics.widthPixels,
+                root.getHeight()>0?root.getHeight():metrics.heightPixels);
+    }
+    private void resizePreview(View panel,int width,int height){
+        boolean wide=width>height;
+        int w=wide?width/2:Math.min(width,height*16/27);
+        int h=Math.min(height,w*9/16);
+        mobileVideo=new FrameLayout.LayoutParams(w,h,wide?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        if(!held)surface.setLayoutParams(mobileVideo);
+        FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT);
+        if(wide)bounds.leftMargin=w;else bounds.topMargin=h;
+        panel.setLayoutParams(bounds);
+    }
+    private void touchMarkers(String label){
+        // Keep the frame visible. Use a scrollable panel beside it on wide screens.
+        body.removeAllViews();
+        LinearLayout content=body;
+        TextView heading=text((fine?"Refine ":"Find ")+label.toLowerCase(Locale.UK)+"  ·  "+SponsorDraft.label(draft.category),22,WHITE);
+        heading.setTextSize(16);
+        content.addView(heading);
+        clock=text("",30,MINT);clock.setTextSize(23);content.addView(clock);
+        ruler=new Ruler();content.addView(ruler,MATCH_PARENT,dp(50));
+        LinearLayout moveRow=line(false);content.addView(moveRow,MATCH_PARENT,WRAP_CONTENT);
+        touchButton(moveRow,"Earlier",()->{slow=false;shift(-1);});
+        steps=touchButton(moveRow,"Step",()->{
+            slow=false;
+            int[] values=fine?FRAMES:SECONDS;
+            String[] labels=new String[values.length];
+            for(int i=0;i<values.length;i++)labels[i]=values[i]+(fine?(values[i]==1?" frame":" frames"):" s");
+            new YourTubeDialog.Builder(host).setTitle("Step size").setItems(labels,(dialog,i)->{
+                if(valid() && timing){step=i;updateTime();}
+            }).setNegativeButton("Cancel",null).show();
+        });
+        touchButton(moveRow,"Later",()->{slow=false;shift(1);});
+        LinearLayout commit=line(false);content.addView(commit,MATCH_PARENT,WRAP_CONTENT);
+        if(fine)touchButton(commit,"Slow / pause",()->{slow=!slow;updateTime();});
+        touchButton(commit,fine?"Set "+label.toLowerCase(Locale.UK):"Refine frame",this::commitMarker).setTextColor(MINT);
+        details=text("",18,GREY);details.setTextSize(14);content.addView(details);
+        LinearLayout other=line(false);content.addView(other,MATCH_PARENT,WRAP_CONTENT);
+        touchButton(other,"Back",back);
+        touchButton(other,"More",this::options);
+        touchButton(other,"Exit",this::exit);
+        touchTiming=true;
+    }
+    private boolean touchTiming;
     private long time() {return Math.round(us/1000d);}
     private void seek(long ms) {
         SeekParameters old=engine.getSeekParameters();
@@ -429,12 +559,13 @@ final class SegmentStudio extends Dialog {
         String speed=frames.fps>0?String.format(Locale.UK,"%.3f fps",frames.fps):"Rate unknown";
         if (frames.fps>=1) speed+=String.format(Locale.UK,"  ·  %.2f ms/frame",frames.interval()/1000d);
         String status=waiting?"Locating frame…":verified?"Decoder timestamp":us==length*1000?"End of video":"Estimated";
-        details.setText(speed+"   ·   "+status+"   ·   "+(slow?"Play, Pause or Stop to freeze":
-            fine?"Hold ← or → to repeat":"Choose a rough point, then press OK")+(end?"    ·    Start "+SponsorDraft.compactTime(draft.start):""));
+        details.setText(getContext().getString(R.string.yt_ui_details,speed,status,(slow?"Play, Pause or Stop to freeze":
+            touchTiming?"Tap the step size to change it":fine?"Hold ← or → to repeat":"Choose a rough point, then press OK"),(end?"    ·    Start "+SponsorDraft.compactTime(draft.start):"")));
         StringBuilder options=new StringBuilder(fine?"Frames     ":"Seconds     ");
         int[] values=fine?FRAMES:SECONDS;
         for(int i=0;i<values.length;i++) options.append(i==step?"[ "+values[i]+" ]":values[i]).append("     ");
-        steps.setText(options+"       "+(fine?"OK   Set marker":"OK   Refine frame")+"       Menu / ↓ past 1   More");
+        if(touchTiming)steps.setText(fine?getContext().getResources().getQuantityString(R.plurals.yt_ui_frames,values[step],values[step]):getContext().getString(R.string.yt_ui_seconds,values[step]));
+        else steps.setText(getContext().getString(R.string.yt_ui_step_options,options,fine?"OK   Set marker":"OK   Refine frame"));
         ruler.invalidate();
     }
 
@@ -512,7 +643,7 @@ final class SegmentStudio extends Dialog {
                 if (preview) c.drawCircle((time()-left)*scale,px(21),px(10),paint);
             }
             bar(c,0,w,53,10,0xff515e72);
-            for(SponsorSegment s:community) if (s!=null) bar(c,w*s.getStartMs()/length,w*s.getEndMs()/length,53,10,0xffbc95ff);
+            for(SponsorSegment s:community) if (s!=null) bar(c,w*s.getStartMs()/length,w*s.getEndMs()/length,53,10,com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons.color(host,s.getCategory()));
             for(SponsorDraft item:drafts.items) if (!item.full() && item.start>=0) {
                 float a=w*item.start/length,b=w*item.to()/length;
                 if (item==draft && timing) {if (end) b=x;else a=x;}
@@ -520,7 +651,7 @@ final class SegmentStudio extends Dialog {
                     float centre=(a+b)/2;
                     a=Math.max(0,centre-px(7));b=Math.min(w,centre+px(7));
                 }
-                bar(c,a,b,53,10,item==draft?MINT:0xff5a9dee);
+                bar(c,a,b,53,10,com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons.color(host,item.category,true));
                 bar(c,a,a,44,28,WHITE);
                 if (b>a) bar(c,b,b,44,28,WHITE);
             }
@@ -531,10 +662,10 @@ final class SegmentStudio extends Dialog {
     private void review() {
         screen(6,true,this::list);
         boolean approved=drafts.previews.contains(draft.previewKey(length));
-        body.addView(text(approved?"✓   Preview complete":"Review your markers",27,WHITE),MATCH_PARENT,px(43));
+        body.addView(text(approved?"✓   Preview complete":"Review your markers",27,WHITE),MATCH_PARENT,mobile?WRAP_CONTENT:px(43));
         body.addView(text(draft.range()+(draft.full()||draft.point()?"":"    ·    "+SponsorDraft.compactTime(draft.end-draft.start))+
-            "      Green: draft    ·    Purple: community",19,GREY),MATCH_PARENT,px(35));
-        ruler=new Ruler();body.addView(ruler,MATCH_PARENT,px(78));actions();
+            "      Green: draft    ·    Purple: community",19,GREY),MATCH_PARENT,mobile?WRAP_CONTENT:px(35));
+        ruler=new Ruler();body.addView(ruler,MATCH_PARENT,mobile?dp(54):px(78));actions();
         if (approved) button("Review submission",this::list);
         button(approved?"Preview again":"Preview",()->preview(false,false));
         if (!draft.full()) button("Edit start",()->boundary(false,true,Math.max(0,draft.start)));
@@ -558,10 +689,11 @@ final class SegmentStudio extends Dialog {
         category=Arrays.asList(SponsorDraft.CATEGORIES).indexOf(draft.category);
         editing=true;
         screen(7,false,this::exit);
-        body.addView(text("Review drafts   ·   "+drafts.items.size(),30,WHITE),MATCH_PARENT,px(58));
+        body.addView(text("Review drafts   ·   "+drafts.items.size(),30,WHITE),MATCH_PARENT,mobile?WRAP_CONTENT:px(58));
         ScrollView scroller=new ScrollView(host);
         LinearLayout rows=line(true);scroller.addView(rows);
-        body.addView(scroller,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
+        if(mobile)body.addView(scroller,MATCH_PARENT,WRAP_CONTENT);
+        else body.addView(scroller,new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
         for (int i=0;i<drafts.items.size();i++) {
             int index=i;
             SponsorDraft item=drafts.items.get(i);
@@ -569,7 +701,7 @@ final class SegmentStudio extends Dialog {
             TextView row=choice(SponsorDraft.label(item.category)+"   ·   "+item.range()+"   ·   "+status,()->{
                 drafts.index=index;draft=item;resumeDraft();
             });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,px(62));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,mobile?WRAP_CONTENT:px(62));
             lp.setMargins(px(6),px(6),px(6),px(6));rows.addView(row,lp);
         }
         actions();
@@ -580,7 +712,7 @@ final class SegmentStudio extends Dialog {
         if (drafts.ready(length)) button("Preview all",()->preview(false,true));
         button("Exit",this::exit);
         if (!drafts.ready(length)) rows.getChildAt(drafts.index).requestFocus();
-        caption.setText("↑ ↓  Select a draft or action     OK  Choose     Back  Exit options");
+        caption.setText(getContext().getString(R.string.yt_ui_draft));
     }
 
     private void preview(boolean raw,boolean every) {
@@ -604,24 +736,27 @@ final class SegmentStudio extends Dialog {
         begin=sample.full()?0:watch?sample.start:Math.max(0,sample.start-5000);
         finish=sample.full()?Math.min(length,10000):watch?sample.end:Math.min(length,sample.to()+5000);
         mark=sample.from();stop=sample.to();
-        clock=text("",26,WHITE);body.addView(clock,MATCH_PARENT,px(49));
-        details=text("",20,GREY);body.addView(details,MATCH_PARENT,px(43));
-        ruler=new Ruler();body.addView(ruler,MATCH_PARENT,px(69));actions();
+        clock=text("",26,WHITE);body.addView(clock,MATCH_PARENT,mobile?WRAP_CONTENT:px(49));
+        details=text("",20,GREY);body.addView(details,MATCH_PARENT,mobile?WRAP_CONTENT:px(43));
+        ruler=new Ruler();body.addView(ruler,MATCH_PARENT,mobile?dp(54):px(69));actions();
         button(loop?"Loop on":"Loop off",()->{
             loop=!loop;((TextView)focus).setText(loop?"Loop on":"Loop off");
         });
+        if("app.yourtube.mobile".equals(host.getPackageName()))
+            button("Play / pause",()->engine.setPlayWhenReady(!engine.getPlayWhenReady()));
         button("Start again",this::startPreview);
         button("Edit",back);
-        caption.setText("Play / Pause  Control preview     Back  Cancel     Hold OK  Full screen");
+        caption.setText(getContext().getString(R.string.yt_ui_preview_help));
         seek(begin);
         last=begin;
         engine.setPlayWhenReady(true);
     }
 
     private void previewTick() {
+        if(!preview)return;
         long now=engine.getCurrentPosition();
         if (engine.getPlaybackState()!=Player.STATE_READY && engine.getPlaybackState()!=Player.STATE_ENDED) {
-            clock.setText("Loading preview…");return;
+            clock.setText(getContext().getString(R.string.yt_ui_loading_preview));return;
         }
         if (!started) {
             if (Math.abs(now-begin)>1500) {toast("Preview position changed. Please replay.");back.run();return;}
@@ -630,6 +765,15 @@ final class SegmentStudio extends Dialog {
         if (now<last-200 || now>last+1800) {toast("Preview interrupted. Please replay.");back.run();return;}
         last=now;
         if (!watch && !sample.full() && !cut && now>=mark) {
+            // A stalled callback may have jumped over the entire cut. Never
+            // mark that as heard/seen, or seek backwards to an expired end.
+            if (missedWindow(sample.action,now,stop)) {
+                engine.setPlayWhenReady(false);
+                preview=false;
+                toast("Preview missed the segment. Please replay it.");
+                back.run();
+                return;
+            }
             cut=true;
             if ("skip".equals(sample.action)) {
                 if (stop>=length) {completePreview();return;}
@@ -639,14 +783,15 @@ final class SegmentStudio extends Dialog {
         }
         if (cut && now>=stop && "mute".equals(sample.action)) player.setSegmentMuted(false);
         us=now*1000;ruler.invalidate();
-        clock.setText((watch?"Watch section":all?"Preview "+(previewIndex+1)+" / "+drafts.items.size():"Preview")+
-                "    ·    "+SponsorDraft.compactTime(now));
-        details.setText(SponsorDraft.actionLabel(sample.action)+"    "+sample.range()+
-                (sample.full()?"    ·    Label only":now<mark?"    ·    Before":now>=stop?"    ·    After":"    ·    In segment"));
+        clock.setText(getContext().getString(R.string.yt_ui_preview_clock,watch?"Watch section":all?"Preview "+(previewIndex+1)+" / "+drafts.items.size():"Preview",SponsorDraft.compactTime(now)));
+        details.setText(getContext().getString(R.string.yt_ui_preview_details,SponsorDraft.actionLabel(sample.action),sample.range(),sample.full()?"Label only":now<mark?"Before":now>=stop?"After":"In segment"));
         if (now>=finish || engine.getPlaybackState()==Player.STATE_ENDED) {
             if (now+150<finish || (!watch && !sample.full() && !cut)) {toast("Preview incomplete");back.run();}
             else completePreview();
         }
+    }
+    static boolean missedWindow(String action,long now,long end){
+        return now>=end && ("mute".equals(action) || "skip".equals(action));
     }
     private void completePreview() {
         engine.setPlayWhenReady(false);
@@ -783,7 +928,7 @@ final class SegmentStudio extends Dialog {
         boolean wasFine=fine,wasEnd=end;
         long value=time();
         Runnable stay=marker?()->boundary(wasEnd,wasFine,value):this::list;
-        page(0,"Drafts on this TV","Leave the editor?",marker?"Your confirmed markers will be saved. The unconfirmed frame is not a marker.":"Keep your drafts for this video and continue later.",stay);
+        page(0,mobile?"Drafts on this device":"Drafts on this TV","Leave the editor?",marker?"Your confirmed markers will be saved. The unconfirmed frame is not a marker.":"Keep your drafts for this video and continue later.",stay);
         button("Save and exit",()->{if (save()) returnToPlayer();});
         button("Continue editing",stay);
         if (editing) button("Discard draft…",this::discard);

@@ -55,6 +55,7 @@ public class DeArrowProcessor implements OnDataChange, BrowseProcessor {
         Map<String,List<Video>> pending = pendingCards(videoGroup);
         if (pending.isEmpty()) return;
         mRequests.subscribe(mItemService.getDeArrowDataObserve(new ArrayList<>(pending.keySet()))
+                .doOnComplete(() -> releasePending(pending))
                 .doOnDispose(() -> releasePending(pending)),
                 data -> {
                     if (!mDeArrowData.isDeArrowEnabled()) return;

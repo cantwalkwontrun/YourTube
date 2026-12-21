@@ -120,8 +120,4 @@
         <item>Blendet Videos mit einem Hinweis auf synthetische Inhalte aus.</item>
     </string-array>
     <string name="yt_scope">Höhere Werte zeigen größere Vorschaubilder und weniger Videos pro Zeile in der Mediathek. Die Startseite hat unter Bildschirm und Player eine eigene Rastergröße.</string>
-    <string name="yt_all">Alle Videos</string>
-    <string name="yt_filter_count">Startseitenfilter · %1$d aktiv</string>
-    <string name="yt_unwatched">Ungesehen</string>
-    <string name="yt_watched_limit">Weniger als %1$d%% angesehen</string>
 </resources>

@@ -616,12 +616,15 @@ internal open class BrowseService2 {
             val result =
                 mBrowseApi.getContinuationResultTV(BrowseApiHelper.getContinuationQuery(options.clientTV, combinedKey))
 
-            combinedKey = null
-
-            RetrofitHelper.get(result)?.let {
-                combinedItems = (combinedItems ?: emptyList()) + (it.getItems() ?: emptyList())
-                combinedKey = it.getContinuationToken()
-            }
+            // Do not consume the cursor when speculative prefetch failed.
+            val page = try { RetrofitHelper.get(result) } catch (failure: IllegalStateException) {
+                if (combinedItems.isNullOrEmpty()) throw failure
+                break
+            } ?: break
+            val next = page.getContinuationToken()
+            val additional = page.getItems().orEmpty()
+            combinedItems = combinedItems.orEmpty() + additional
+            combinedKey = next?.takeUnless { it == combinedKey }
         }
 
         return Pair(combinedItems, combinedKey)

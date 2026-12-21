@@ -1,7 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
+import com.liskovsoft.smartyoutubetv2.common.prefs.*;
+import com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
@@ -47,6 +49,7 @@ public class SponsorBlockController extends BasePlayerController {
     private final List<SponsorSegment> prompts = new ArrayList<>();
     private final List<SponsorSegment> mutes = new ArrayList<>();
     private final Set<String> consumed = new HashSet<>();
+    private final Set<String> remembered=new HashSet<>();
     private final Set<String> hidden = new HashSet<>();
     private MediaItemService mMediaItemService;
     private Disposable request;
@@ -61,6 +64,14 @@ public class SponsorBlockController extends BasePlayerController {
     private boolean allowUnknownChannel;
     private long markerDuration;
     private boolean segmentMuted;
+    private SponsorOptions options;
+    private SponsorRules rules;
+    private final Set<String> reported=new HashSet<>();
+    private final Set<SponsorSegment> notices=new HashSet<>();
+    private final Set<String> extras=new HashSet<>();
+    private boolean highlightHandled;
+    private SponsorSegment point;
+    private android.app.Dialog question;
     private boolean fetching;
     private boolean lookupFailed;
 
@@ -109,6 +120,8 @@ public class SponsorBlockController extends BasePlayerController {
     @Override public void onNewVideo(Video item) {
         reset();
         allowUnknownChannel=false;
+        reported.clear();
+        highlightHandled=item==null || item.isRemote || item.startTimeMs>0 || item.startTimeSeconds>0 || item.getPositionMs()>0;
         videoId = item == null ? null : item.videoId;
         channelId = item == null ? null : item.channelId;
         hidden.clear();
@@ -139,6 +152,9 @@ public class SponsorBlockController extends BasePlayerController {
 
     private void reset() {
         generation++;
+        remembered.clear();
+        point=null;
+        if(question!=null){question.dismiss();question=null;}
         handler.removeCallbacks(check);
         RxHelper.disposeActions(request);
         request = null;
@@ -153,7 +169,7 @@ public class SponsorBlockController extends BasePlayerController {
         segments.clear();
         lastStart=lastEnd=undoAt=replayUntil=previewUntil=-1;
         markerDuration=0;
-        if (getPlayer()!=null) getPlayer().setSponsorMarkers(null);
+        if (getPlayer()!=null){getPlayer().setSponsorMarkers(null);sendChapters();}
     }
 
     @Override public void onEngineReleased() {
@@ -167,11 +183,18 @@ public class SponsorBlockController extends BasePlayerController {
         reset();
         if (!current()) return;
         Video v=getVideo();
+        options=new SponsorOptions(getContext());
+        rules=new SponsorRules(getContext());
         profile=new SponsorProfiles(getContext(),channelId,v.getAuthor());
         boolean enabled=profile.enabled() && !v.isLive && !v.isUpcoming;
         getPlayer().setButtonState(R.id.action_content_block,enabled?PlayerUI.BUTTON_ON:PlayerUI.BUTTON_OFF);
+        // Offline playback cannot acquire new channel metadata. Use the active profile defaults.
+        if (v.playDownload && v.offlineSegments!=null) allowUnknownChannel=true;
         if (!enabled || waitingForChannel()) return;
         Set<String> categories=profile.categories();
+        extras.clear();extras.addAll(SponsorCatalog.extraCategories(getContext()));
+        categories.addAll(extras);
+        if(!options.on("chapter"))categories.remove("chapter");
         // An empty category query requests server defaults instead of no segments.
         if (categories.isEmpty()) return;
         final int token=generation;
@@ -184,7 +207,7 @@ public class SponsorBlockController extends BasePlayerController {
                 fetching=false;
                 segments.clear();
                 if (items!=null) for (SponsorSegment s:items) {
-                    if (s!=null && categories.contains(s.getCategory()) && SegmentClock.valid(s,getPlayer().getDurationMs())) segments.add(s);
+                    if (s!=null && categories.contains(s.getCategory()) && SegmentClock.valid(s,getPlayer().getDurationMs())) {if(s.getUuid()!=null && SponsorServiceOptions.hidden(getContext(),s.getUuid()))remembered.add(s.getUuid());segments.add(s);}
                 }
                 Collections.sort(segments,(x,y)->Long.compare(x.getStartMs(),y.getStartMs()));
                 prepare();
@@ -197,7 +220,7 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     public boolean waitingForChannel() {
-        return !allowUnknownChannel && profile!=null && profile.needsChannel();
+        return !allowUnknownChannel && profile!=null && (profile.needsChannel() || TextUtils.isEmpty(channelId) && rules.needsChannel());
     }
 
     public void useDefaultsForPlayback() {
@@ -220,10 +243,10 @@ public class SponsorBlockController extends BasePlayerController {
         return Single.defer(() -> mMediaItemService.getSponsorSegmentsObserve(id, categories)
                 .firstOrError()).timeout(10, java.util.concurrent.TimeUnit.SECONDS);
     }
-    public boolean isHidden(SponsorSegment item) { return item.getUuid()!=null && hidden.contains(item.getUuid()); }
+    public boolean isHidden(SponsorSegment item) { return item.getUuid()!=null && (remembered.contains(item.getUuid()) || hidden.contains(item.getUuid())); }
     public void toggleHidden(SponsorSegment item) {
         if (!current() || !segments.contains(item) || item.getUuid()==null) return;
-        if (!hidden.remove(item.getUuid())) hidden.add(item.getUuid());
+        if (!remembered.remove(item.getUuid()) && !hidden.remove(item.getUuid())) hidden.add(item.getUuid());
         prepare();
     }
 
@@ -243,18 +266,38 @@ public class SponsorBlockController extends BasePlayerController {
             for (int i=segments.size()-1;i>=0;i--)
                 if (!SegmentClock.valid(segments.get(i),length)) segments.remove(i);
         }
+        notices.clear();
+        point=null;
+        boolean manual=false;
+        if(options.on("manualFull"))for(SponsorSegment s:segments)
+            if(!isHidden(s) && "full".equals(s.getAction()) && ("sponsor".equals(s.getCategory()) || "selfpromo".equals(s.getCategory())))manual=true;
         List<SeekBarSegment> markers=new ArrayList<>();
         for (SponsorSegment s:segments) {
             if (isHidden(s)) continue;
             int action=profile.playbackAction(s);
-            if (action==SponsorProfiles.IGNORE) continue;
+            boolean extra=extras.contains(s.getCategory());
             boolean chapter="chapter".equals(s.getAction());
-            if (length>0 && (profile.marker(s.getCategory()) || chapter) && !"full".equals(s.getAction())) {
-                Integer color=getSponsorBlockData().getColorRes(s.getCategory());
+            if(extra)action=ACTION_DO_NOTHING;
+            if(action==SponsorProfiles.IGNORE || "full".equals(s.getAction()) ||
+                    "mute".equals(s.getAction()) && !options.on("mute"))continue;
+            if(SponsorOptions.POINT.equals(s.getCategory()) && "poi".equals(s.getAction()) && point==null &&
+                    !profile.markersOnly() && profile.choice(SponsorOptions.POINT)==SponsorProfiles.INHERIT &&
+                    options.highlight(getSponsorBlockData())>=2 && !highlightHandled)point=s;
+            if(!extra && !profile.markersOnly() && (chapter || SponsorProfiles.seekable(s)) &&
+                    s.getEndMs()>s.getStartMs() && s.getEndMs()-s.getStartMs()>=profile.minimum()){
+                action=rules.evaluate(s,channelId,getVideo().getAuthor(),getVideo().title,length,action);
+                if(action==SponsorProfiles.IGNORE)continue;
+                if(action==ACTION_SKIP_ONLY || action==ACTION_SKIP_WITH_TOAST){
+                    if(manual)action=ACTION_SHOW_DIALOG;
+                    else if("mute".equals(s.getAction()))action=SponsorProfiles.MUTE;
+                }
+            }
+            if(action==ACTION_SKIP_WITH_TOAST)notices.add(s);
+            if (length>0 && (extra || profile.marker(s.getCategory()) || chapter)) {
                 SeekBarSegment mark=new SeekBarSegment();
                 mark.startProgress=s.getStartMs()/(float)length;
                 mark.endProgress=chapter?mark.startProgress:Math.min(1,s.getEndMs()/(float)length);
-                mark.color=color==null?android.graphics.Color.WHITE:ContextCompat.getColor(getContext(),color);
+                mark.color=SponsorCategoryIcons.color(getContext(),s.getCategory());
                 markers.add(mark);
             }
             if (profile.once() && consumed.contains(key(s))) continue;
@@ -265,13 +308,28 @@ public class SponsorBlockController extends BasePlayerController {
         if (pendingPrompt!=null && !prompts.contains(pendingPrompt)) closePrompt();
         confirmedMutes.retainAll(prompts);
         getPlayer().setSponsorMarkers(markers);
+        sendChapters();
         schedule(0);
     }
 
+    private void sendChapters(){
+        SuggestionsController suggestions=getController(SuggestionsController.class);
+        if(suggestions==null)return;
+        List<com.liskovsoft.mediaserviceinterfaces.data.ChapterItem> items=new ArrayList<>();
+        for(SponsorSegment s:segments){
+            if(isHidden(s) || "full".equals(s.getAction()) || !("chapter".equals(s.getAction()) || chapterView()))continue;
+            items.add(new com.liskovsoft.mediaserviceinterfaces.data.ChapterItem(){
+                public String getTitle(){return TextUtils.isEmpty(s.getDescription())?category(s):s.getDescription();}
+                public long getStartTimeMs(){return s.getStartMs();}
+                public String getCardImageUrl(){return null;}
+            });
+        }
+        suggestions.sponsorChapters(items);
+    }
     private void schedule(long ms) {
         handler.removeCallbacks(check);
         if (profile!=null && current() && (!automatic.isEmpty() || !mutes.isEmpty() || !prompts.isEmpty()
-                || promptEnd>=0 || segmentMuted || previewUntil>=0 || markerDuration<=0 && !segments.isEmpty()))
+                || point!=null || promptEnd>=0 || segmentMuted || previewUntil>=0 || markerDuration<=0 && !segments.isEmpty()))
             handler.postDelayed(check,ms);
     }
 
@@ -308,6 +366,38 @@ public class SponsorBlockController extends BasePlayerController {
         } else schedule(0);
     }
 
+    public String currentLabel(long pos){
+        if(options==null || !options.on("label") || profile==null || !profile.enabled())return "";
+        for(SponsorSegment s:segments)if(!isHidden(s) && !"full".equals(s.getAction()) && SegmentClock.contains(s,pos)){
+            String name="chapter".equals(s.getAction())?s.getDescription():category(s);
+            if(!TextUtils.isEmpty(name))return "  ·  "+(name.length()>24?name.substring(0,23)+"…":name);
+        }
+        return "";
+    }
+    public boolean chapterView(){return options!=null && options.on("segments");}
+    private void jump(SponsorSegment item,int token){
+        if(token!=generation || !current() || !profile.enabled() || editing || isHidden(item) ||
+                getPlayer().getPositionMs()>=item.getStartMs())return;
+        undoAt=getPlayer().getPositionMs();undoEnd=item.getStartMs();
+        getPlayer().seekPrecisely(undoEnd);
+    }
+    private boolean checkHighlight(long pos,long length){
+        if(point==null)return false;
+        SponsorSegment item=point;
+        point=null;highlightHandled=true;
+        if(!SponsorOptions.canJump(pos,item.getStartMs(),length,getVideo().isRemote) || previewUntil>=0 || replayUntil>=0)return false;
+        int token=generation;
+        if(options.highlight(getSponsorBlockData())==3){jump(item,token);schedule(60);return true;}
+        if(getActivity()!=null && getActivity().hasWindowFocus() && !getPlayer().isInPIPMode() &&
+                !AppDialogPresenter.instance(getContext()).isDialogShown()){
+            question=new YourTubeDialog.Builder(getActivity()).setTitle("Jump to highlight?")
+                .setPositiveButton("Jump",(dialog,i)->jump(item,token)).setNegativeButton("Keep watching",null).show();
+            android.app.Dialog shown=question;
+            handler.postDelayed(()->{if(shown.isShowing())shown.dismiss();},7000);
+        }
+        return false;
+    }
+
     private void watch() {
         if (editing) return;
         if (!current() || profile==null || !profile.enabled()) {reset();return;}
@@ -326,6 +416,7 @@ public class SponsorBlockController extends BasePlayerController {
             schedule(250);
             return;
         }
+        if(checkHighlight(pos,length))return;
         if (previewUntil>=0 || replayUntil>=0) {
             restoreVolume();
             schedule(SegmentClock.delay(Math.max(previewUntil,replayUntil)-pos,getPlayer().getSpeed()));
@@ -342,7 +433,7 @@ public class SponsorBlockController extends BasePlayerController {
         if (skip!=null && lastEnd<0) {
             long target=SegmentClock.endOfRun(automatic,pos,length);
             if (target>pos) {
-                execute(skip,target,profile.action(skip.getCategory())==ACTION_SKIP_WITH_TOAST);
+                execute(skip,target,notices.contains(skip));
                 schedule(25);
                 return;
             }
@@ -379,6 +470,8 @@ public class SponsorBlockController extends BasePlayerController {
         getPlayer().seekPrecisely(target);
         android.util.Log.d("YourTubeTiming","startDeltaMs="+(pos-lastStart)+" speed="+getPlayer().getSpeed());
         profile.record(target-pos);
+        if(!getVideo().playDownload && s.getUuid()!=null && pos-s.getStartMs()<=500 && target>=s.getEndMs() && reported.add(s.getUuid()))
+            SponsorServiceOptions.report(getContext(),s.getUuid(),videoId);
         if (profile.once()) {
             for (SponsorSegment item:automatic) {
                 if (item.getEndMs()<=target && item.getEndMs()>pos) consumed.add(key(item));

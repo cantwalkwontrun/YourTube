@@ -16,6 +16,8 @@ import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import static com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.*;
 
 /** Touch renderer for the same presenter callbacks used by the television. */
+// Created only in code with required runtime dependencies. No XML inflation.
+@android.annotation.SuppressLint("ViewConstructor")
 final class PhoneOptions extends FrameLayout implements AppDialogView {
     private final Activity host;
     private final ArrayDeque<View> pages=new ArrayDeque<>();
@@ -54,6 +56,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         MenuIcons.attach(t,name,dp(21),dp(12));
         t.setMinHeight(dp(54));PhoneMotion.responsive(t);t.setOnClickListener(v->run.run());list.addView(t,-1,-2);return t;
     }
+    private boolean fullPage;
     private LinearLayout page(CharSequence title) {
         revision++;
         LinearLayout sheet=new LinearLayout(host);sheet.setOrientation(LinearLayout.VERTICAL);
@@ -65,19 +68,29 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         action(top,pages.isEmpty()?"Close":"Back",this::goBack).setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         sheet.addView(top,-1,-2);
-        if(!TextUtils.isEmpty(title)) {TextView t=text(title,21,-1);t.setTypeface(Typeface.DEFAULT_BOLD);sheet.addView(t);}
+        if(fullPage){
+            sheet.setBackgroundColor(0xff0d0e11);
+            top.removeAllViews();
+            headerButton(top,R.drawable.phone_settings_back,"Back").setOnClickListener(v->goBack());
+            TextView header=text(TextUtils.isEmpty(title)?"Settings":title,21,-1);
+            header.setTypeface(Typeface.DEFAULT_BOLD);header.setPadding(dp(8),dp(12),dp(12),dp(12));
+            top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
+        }else if(!TextUtils.isEmpty(title)) {TextView t=text(title,21,-1);t.setTypeface(Typeface.DEFAULT_BOLD);sheet.addView(t);}
         ScrollView scroll=new ScrollView(host);
         LinearLayout list=new LinearLayout(host);list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list,-1,-2);sheet.addView(scroll,-1,-2);
-        sheet.setLayoutParams(new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        sheet.setLayoutParams(new FrameLayout.LayoutParams(-1,fullPage?-1:-2,Gravity.BOTTOM));
         pages.push(sheet);display();
         return list;
     }
     private void display(){root.removeAllViews();root.addView(pages.peek());YourTubeMotion.enter(pages.peek(),dp(12));}
+    // Swipe dismissal is also available via the explicit Close button.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public void show(List<OptionCategory> groups,CharSequence title,boolean expand,boolean transparent,boolean overlay,int id){
         this.id=id;this.overlay=overlay;this.transparent=transparent;
         if(groups==null || groups.isEmpty()){finish();return;}
         boolean comments=groups.size()==1 && groups.get(0)!=null && groups.get(0).type==TYPE_COMMENTS;
+        fullPage=!comments && !overlay && !transparent && groups.get(0)!=null && groups.get(0).type!=TYPE_CHAT;
         LinearLayout list=page(comments?null:title);
         if(comments){
             root.setBackgroundColor(Color.TRANSPARENT);
@@ -115,6 +128,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
                         case MotionEvent.ACTION_DOWN: start=event.getRawY();break;
                         case MotionEvent.ACTION_MOVE: commentSheet.setTranslationY(Math.max(0,event.getRawY()-start));break;
                         case MotionEvent.ACTION_UP:
+                            if(Math.abs(event.getRawY()-start)<android.view.ViewConfiguration.get(host).getScaledTouchSlop())v.performClick();
                             if(commentSheet.getTranslationY()>dp(60)){goBack();return true;}
                         case MotionEvent.ACTION_CANCEL: commentSheet.animate().translationY(0).setDuration(140).start();break;
                     }
@@ -135,8 +149,14 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
                     if(!TextUtils.isEmpty(g.title) && !(groups.size()==1 && expand)
                             && (g.type==TYPE_RADIO_LIST || g.type==TYPE_CHECKBOX_LIST || g.type==TYPE_STRING_LIST)) {
                         OptionItem current=selected(g);
-                        String suffix=g.type==TYPE_RADIO_LIST && current!=null?"\n"+current.getTitle():"";
-                        action(list,g.title+"  ›"+suffix,()->items(page(g.title),g,this));
+                        TextView row=action(list,g.title,()->items(page(g.title),g,this));
+                        if(g.type==TYPE_RADIO_LIST && current!=null){
+                            int position=list.indexOfChild(row);list.removeView(row);
+                            LinearLayout pair=new LinearLayout(host);pair.setGravity(Gravity.CENTER_VERTICAL);
+                            pair.addView(row,new LinearLayout.LayoutParams(0,-2,1));
+                            TextView state=text(current.getTitle(),14,0xffbebec6);state.setMaxWidth(dp(150));
+                            state.setOnClickListener(v->row.performClick());pair.addView(state);list.addView(pair,position);
+                        }
                     } else items(list,g,null);
                 }
             }
@@ -163,12 +183,35 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             CharSequence name=TextUtils.isEmpty(o.getTitle())?g.title:o.getTitle();
             if(g.type==TYPE_LONG_TEXT){list.addView(text(name,16,-1));continue;}
             TextView t=action(list,name,()->{});
+            androidx.appcompat.widget.SwitchCompat control=toggle?MobileSettingsPages.newSwitch(host):null;
+            if(toggle){
+                list.removeView(t);
+                LinearLayout pair=new LinearLayout(host);pair.setGravity(Gravity.CENTER_VERTICAL);
+                pair.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+                control.setFocusable(false);control.setClickable(false);
+                control.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                pair.setPaddingRelative(0,0,dp(16),0);
+                t.setClickable(false);t.setFocusable(false);
+                pair.addView(control);pair.setOnClickListener(v->t.performClick());
+                pair.setAccessibilityDelegate(new AccessibilityDelegate(){
+                    @Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo node){
+                        super.onInitializeAccessibilityNodeInfo(v,node);node.setClassName(Switch.class.getName());
+                        node.setCheckable(true);node.setChecked(control.isChecked());
+                    }
+                });
+                PhoneMotion.responsive(pair);list.addView(pair,-1,-2);
+            }
             Runnable update=()->{
                 boolean checked=radio?selected(g)==o:o.isSelected();
-                t.setText(TextUtils.concat(name==null?"":name,toggle?(checked?"  ·  On":"  ·  Off"):radio && checked?"  ✓":""));
-                t.setTextColor((radio||toggle)&&checked?0xffff756a:-1);
+                if(toggle){
+                    control.setChecked(checked);
+                    control.setThumbTintList(android.content.res.ColorStateList.valueOf(checked?0xffff564b:0xffc2c2c5));
+                    control.setTrackTintList(android.content.res.ColorStateList.valueOf(checked?0xff8c332e:0xff48484c));
+                }
+                t.setText(TextUtils.concat(name==null?"":name,radio && checked?"  ✓":""));
+                t.setTextColor(radio&&checked?0xffff756a:-1);
             };
-            t.setTag(update);update.run();
+            ((View)(toggle?t.getParent():t)).setTag(update);update.run();
             if(!TextUtils.isEmpty(o.getDescription())) list.addView(text(o.getDescription(),13,0xffb6bac5));
             t.setOnClickListener(v->{
                 if(!isShown())return;

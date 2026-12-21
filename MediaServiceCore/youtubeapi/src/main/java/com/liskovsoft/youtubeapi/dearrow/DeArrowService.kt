@@ -15,7 +15,16 @@ internal object DeArrowService {
 
         val branding = mDeArrowApi.getBranding(videoId)
 
-        return RetrofitHelper.get(branding)?.let { it.forVideo(videoId) }
+        val response = RetrofitHelper.getResponse(branding) ?: return null
+        if (response.code() == 404 || response.code() == 204) {
+            response.errorBody()?.close()
+            return BrandingList(null, null, null, null).forVideo(videoId)
+        }
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            return null
+        }
+        return response.body()?.forVideo(videoId)
     }
 }
 

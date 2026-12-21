@@ -78,6 +78,7 @@ public class AppDialogActivity extends MotherActivity {
         //}
 
         //return mGlobalKeyTranslator.translate(event) || super.dispatchKeyEvent(event);
+        if (com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink.volumeKey(event)) return true;
         if(mobile!=null) return super.dispatchKeyEvent(event);
         KeyEvent newEvent = mGlobalKeyTranslator.translate(event);
         return handleNavigation(newEvent) || super.dispatchKeyEvent(newEvent);

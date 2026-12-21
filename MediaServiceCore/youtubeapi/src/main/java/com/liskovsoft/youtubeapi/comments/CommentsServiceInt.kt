@@ -16,9 +16,10 @@ internal object CommentsServiceInt {
         return commentsResult?.let { CommentGroupImpl(it) }
     }
 
-    fun toggleLike(key: String) {
+    fun toggleLike(key: String, desired: Boolean? = null) {
         val commentsResult = getCommentsResult(key)
         val activeCommentItem = commentsResult?.getActiveCommentItem()
+        if (desired != null && activeCommentItem != null && (activeCommentItem.isLiked == true) == desired) return
         val likeParam = activeCommentItem?.let { if (it.isLiked == true) it.getUnLikeParams() else it.getLikeParams() }
         check(!likeParam.isNullOrBlank()) { "Comment action unavailable" }
         RetrofitHelper.requireMutation(mApi.commentAction(CommentsApiParams.getActionQuery(likeParam)))

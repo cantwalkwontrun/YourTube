@@ -8,9 +8,15 @@ import android.text.TextUtils;
 import android.util.LruCache;
 import android.view.*;
 import android.widget.*;
+import android.graphics.drawable.Drawable;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import com.liskovsoft.youtubeapi.service.AvatarCandidates;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.*;
@@ -28,6 +34,29 @@ public final class ChannelPicture extends FrameLayout {
     private final Runnable lookup=this::request;
     private String key,videoId,channelId;
     private boolean scheduled;
+    private int attempts;
+    private boolean loaded;
+    // Glide normally caches the pixels. Keep a working URL when a later card
+    // supplies a broken thumbnail or another request is still in flight.
+    private static final LruCache<String,String> VERIFIED=new LruCache<>(384);
+    static long retryDelay(int failures){
+        return Math.min(300000L,2500L << Math.min(7,Math.max(0,failures)));
+    }
+    private String candidate(){
+        String verified=VERIFIED.get(key);
+        if(usable(verified))return verified;
+        String known=CACHE.get(key);
+        return usable(known)?known:usable(supplied)?supplied:null;
+    }
+    private static final LruCache<String,Long> BAD_URL=AvatarCandidates.failures();
+    private String supplied;
+    private static boolean usable(String url){return AvatarCandidates.usable(url);}
+    private void retry(long delay){
+        if(!isAttachedToWindow() || loaded)return;
+        scheduled=true;
+        removeCallbacks(lookup);
+        postDelayed(lookup,delay);
+    }
 
     public ChannelPicture(Context context){
         super(context);
@@ -50,37 +79,49 @@ public final class ChannelPicture extends FrameLayout {
         letter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,Math.min(w,h)*.46f);
     }
     public void bind(Video video,String author){
+        String name=author==null?"":author.trim().replaceFirst("^@","");
+        letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
+        if(video!=null && videoId!=null && videoId.equals(video.videoId)
+                && TextUtils.equals(channelId,video.channelId) && TextUtils.equals(supplied,video.authorImageUrl))return;
+        supplied=video==null?null:video.authorImageUrl;
         removeCallbacks(lookup);
+        loaded=false;
+        attempts=0;
         videoId=video==null?null:video.videoId;
         channelId=video==null?null:video.channelId;
         key=TextUtils.isEmpty(channelId)?"v:"+videoId:"c:"+channelId;
         scheduled=false;
         Glide.with(getContext().getApplicationContext()).clear(image);
         image.setImageDrawable(null);
-        String name=author==null?"":author.trim().replaceFirst("^@","");
-        letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
         setVisibility(TextUtils.isEmpty(videoId)?GONE:VISIBLE);
         if(getVisibility()==GONE)return;
-        if(!TextUtils.isEmpty(video.authorImageUrl))CACHE.put(key,video.authorImageUrl);
-        String known=CACHE.get(key);
+        if(usable(video.authorImageUrl))CACHE.put(key,video.authorImageUrl);
+        String known=candidate();
         if(known!=null)load(known);
         invalidate();
     }
     @Override protected void dispatchDraw(Canvas canvas){
         super.dispatchDraw(canvas);
-        if(!scheduled && !TextUtils.isEmpty(videoId)){
+        if(!loaded && !scheduled && !TextUtils.isEmpty(videoId)){
             scheduled=true;
             postDelayed(lookup,180);
         }
     }
     private void request(){
+        if(loaded)return;
         if(!isShown() || !getGlobalVisibleRect(visible)){scheduled=false;return;}
-        String known=CACHE.get(key);
+        String known=candidate();
         if(known!=null){load(known);return;}
         Long retry=RETRY.get(key);
-        if(retry!=null && retry>SystemClock.elapsedRealtime())return;
+        if(retry!=null && retry>SystemClock.elapsedRealtime()){
+            retry(retry-SystemClock.elapsedRealtime()+50);
+            return;
+        }
         List<WeakReference<ChannelPicture>> waiting=WAITING.get(key);
-        if(waiting!=null){waiting.add(new WeakReference<>(this));return;}
+        if(waiting!=null){
+            for(WeakReference<ChannelPicture> ref:waiting)if(ref.get()==this)return;
+            waiting.add(new WeakReference<>(this));return;
+        }
         if(WAITING.size()>=18){postDelayed(lookup,450);return;}
         waiting=new ArrayList<>();
         waiting.add(new WeakReference<>(this));
@@ -95,18 +136,52 @@ public final class ChannelPicture extends FrameLayout {
             final String result=url;
             MAIN.post(()->{
                 List<WeakReference<ChannelPicture>> views=WAITING.remove(key);
-                if(TextUtils.isEmpty(result)){RETRY.put(key,SystemClock.elapsedRealtime()+60000);return;}
-                CACHE.put(key,result);
+                boolean found=usable(result);
+                if(found){CACHE.put(key,result);RETRY.remove(key);}
+                long cooldown=0;
                 for(WeakReference<ChannelPicture> ref:views){
                     ChannelPicture tile=ref.get();
-                    if(tile!=null && tile.isAttachedToWindow() && key.equals(tile.key))tile.load(result);
+                    if(tile!=null && !tile.loaded && tile.isAttachedToWindow() && key.equals(tile.key)){
+                        String current=tile.candidate();
+                        if(current!=null)tile.load(current);
+                        else {
+                            long delay=retryDelay(tile.attempts++);
+                            cooldown=Math.max(cooldown,delay);
+                            tile.retry(delay+50);
+                        }
+                    }
                 }
+                if(cooldown>0)RETRY.put(key,SystemClock.elapsedRealtime()+cooldown);
             });
         });
     }
     private void load(String url){
         scheduled=true;
-        Glide.with(getContext().getApplicationContext()).load(url).circleCrop().into(image);
+        String bound=key;
+        Glide.with(getContext().getApplicationContext()).load(url.startsWith("//")?"https:"+url:url)
+            .circleCrop().listener(new RequestListener<Drawable>(){
+                @Override public boolean onLoadFailed(GlideException e,Object model,Target<Drawable> target,boolean first){
+                    if(bound.equals(key)){
+                        if(url.equals(CACHE.get(bound)))CACHE.remove(bound);
+                        if(url.equals(VERIFIED.get(bound)))VERIFIED.remove(bound);
+                        loaded=false;
+                        BAD_URL.put(url,SystemClock.elapsedRealtime()+60000);
+                        retry(500);
+                    }
+                    return false;
+                }
+                @Override public boolean onResourceReady(Drawable result,Object model,Target<Drawable> target,DataSource source,boolean first){
+                    if(bound.equals(key)){
+                        loaded=true;
+                        attempts=0;
+                        removeCallbacks(lookup);
+                        BAD_URL.remove(url);
+                        VERIFIED.put(bound,url);
+                        RETRY.remove(bound);
+                    }
+                    return false;
+                }
+            }).into(image);
     }
     @Override protected void onDetachedFromWindow(){
         removeCallbacks(lookup);

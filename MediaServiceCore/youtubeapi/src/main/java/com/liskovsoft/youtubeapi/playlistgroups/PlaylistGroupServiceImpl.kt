@@ -23,6 +23,8 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
     }
 
     override fun onProfileChanged() {
+        RxHelper.disposeActions(mPersistAction)
+        cachedItem = null
         restoreData()
     }
 
@@ -108,7 +110,12 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
 
     private fun persistData() {
         RxHelper.disposeActions(mPersistAction)
-        mPersistAction = RxHelper.runAsync(::persistDataReal, PERSIST_DELAY_MS)
+        val owner = MediaServicePrefs.generation
+        mPersistAction = RxHelper.runAsync({
+            synchronized(MediaServicePrefs) {
+                if (owner == MediaServicePrefs.generation) persistDataReal()
+            }
+        }, PERSIST_DELAY_MS)
     }
 
     private fun persistDataReal() {

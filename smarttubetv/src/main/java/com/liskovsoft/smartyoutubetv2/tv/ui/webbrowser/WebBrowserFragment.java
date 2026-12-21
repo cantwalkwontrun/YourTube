@@ -30,7 +30,7 @@ public class WebBrowserFragment extends Fragment implements WebBrowserView {
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         try {
-            return inflater.inflate(R.layout.webbrowser, null);
+            return inflater.inflate(R.layout.webbrowser, container, false);
         } catch (Exception e) { // Failed to load WebView provider: No WebView installed
             e.printStackTrace();
         }
@@ -45,7 +45,9 @@ public class WebBrowserFragment extends Fragment implements WebBrowserView {
         mWebView = (WebView) view.findViewById(R.id.webview);
         mWebView.setBackgroundColor(Color.TRANSPARENT);
         WebSettings webSettings = mWebView.getSettings();
-        webSettings.setJavaScriptEnabled(true);
+        webSettings.setAllowFileAccess(false);
+        webSettings.setAllowContentAccess(false);
+        webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         // No caching
         //webSettings.setAppCacheEnabled(false);
@@ -59,8 +61,15 @@ public class WebBrowserFragment extends Fragment implements WebBrowserView {
         mWebBrowserPresenter.onViewInitialized();
     }
 
+    // This fallback browser renders interactive web pages without native bridges.
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     @Override
     public void loadUrl(String url) {
+        if (mWebView == null || url == null) return;
+        android.net.Uri uri = android.net.Uri.parse(url);
+        boolean secure = "https".equalsIgnoreCase(uri.getScheme());
+        if ((!secure && !"http".equalsIgnoreCase(uri.getScheme())) || uri.getHost() == null) return;
+        mWebView.getSettings().setJavaScriptEnabled(secure);
         mWebView.loadUrl(url);
     }
 }

@@ -83,9 +83,9 @@ public final class SponsorPanel {
         return id;
     }
     private final class Menu {
-        final List<String> labels=new ArrayList<>();
+        final List<CharSequence> labels=new ArrayList<>();
         final List<Runnable> actions=new ArrayList<>();
-        void add(String title,Runnable action){labels.add(title);actions.add(action);}
+        void add(CharSequence title,Runnable action){labels.add(title);actions.add(action);}
         Runnable parent;
         Menu() {}
         Menu(Runnable parent) {this.parent=parent;}
@@ -93,7 +93,7 @@ public final class SponsorPanel {
             if (host.isFinishing() || host.isDestroyed()) return;
             new YourTubeDialog.Builder(host).setTitle(title).setMessage(message)
                 .setInitialFocus(positions.containsKey(title)?positions.get(title):0)
-                .setItems(labels.toArray(new String[0]),(d,i)->{
+                .setItems(labels.toArray(new CharSequence[0]),(d,i)->{
                     if (player!=null ? !same() : !editable()) return;
                     positions.put(title,i);
                     actions.get(i).run();
@@ -267,7 +267,7 @@ public final class SponsorPanel {
             int selected=rules.choice(key)+1;
             String label=SponsorDraft.label(key);
             String[] options=point?new String[]{"Use default",info?"Show":"Marker only","Ignore"}:ACTIONS;
-            menu.add(label+"   ·   "+(info && selected==4?"Show":ACTIONS[selected]),()->choose(label,options,point?(selected==6?2:selected==0?0:1):selected,i->{
+            menu.add(com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons.label(host,key,label+"   ·   "+(info && selected==4?"Show":ACTIONS[selected])),()->choose(label,options,point?(selected==6?2:selected==0?0:1):selected,i->{
                 updateRule(rules,key,point?new int[]{-1,3,5}[i]:i-1,reload);
             }));
         }

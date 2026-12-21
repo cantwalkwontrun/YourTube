@@ -1,0 +1,26 @@
+<resources>
+    <string name="yt_ui_change">"%1$s     Ändern"</string>
+    <string name="yt_ui_category">"↑ ↓  Kategorie      OK  Weiter      Zurück  Editor verlassen"</string>
+    <string name="yt_ui_cut_rules">"%1$s\n\nAchte auf natürliche Schnitte. Prüfe vorhandene Segmente und höre auf abgeschnittene Wörter."</string>
+    <string name="yt_ui_action">"↑ ↓  Aktion wählen      OK  Bestätigen      Zurück  Kategorien"</string>
+    <string name="yt_ui_move_help">"← →  Bewegen     ↑ ↓  Schrittweite     OK  %1$s     Wiedergabe  %2$s     Zurück  Vorheriger Schritt     Zurück halten  Beenden"</string>
+    <string name="yt_ui_details">"%1$s   ·   %2$s   ·   %3$s%4$s"</string>
+    <plurals name="yt_ui_frames">
+        <item quantity="one">"%1$d Einzelbild"</item>
+        <item quantity="other">"%1$d Einzelbilder"</item>
+    </plurals>
+    <string name="yt_ui_seconds">"%1$d s"</string>
+    <string name="yt_ui_step_options">"%1$s       %2$s       Menü / ↓ unter 1   Mehr"</string>
+    <string name="yt_ui_draft">"↑ ↓  Entwurf oder Aktion wählen     OK  Auswählen     Zurück  Optionen verlassen"</string>
+    <string name="yt_ui_preview_help">"Wiedergabe / Pause  Vorschau steuern     Zurück  Abbrechen     OK halten  Vollbild"</string>
+    <string name="yt_ui_loading_preview">"Vorschau wird geladen…"</string>
+    <string name="yt_ui_preview_clock">"%1$s    ·    %2$s"</string>
+    <string name="yt_ui_preview_details">"%1$s    %2$s    ·    %3$s"</string>
+    <string name="yt_ui_offline">"%1$s\n%2$s"</string>
+    <string name="yt_ui_updated">"Auf v%1$s aktualisiert"</string>
+    <string name="yt_ui_loading">"Videos werden geladen…"</string>
+    <string name="yt_ui_no_matches">"Keine Treffer · Startseitenfilter prüfen"</string>
+    <string name="yt_ui_profile">"%1$s   ›"</string>
+    <string name="yt_ui_refreshing">"Wird aktualisiert…"</string>
+    <string name="yt_ui_refresh">"Feed aktualisieren"</string>
+</resources>

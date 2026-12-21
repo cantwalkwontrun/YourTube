@@ -55,7 +55,9 @@ public class SuggestionsController extends BasePlayerController {
     private long mQueueDeadlineMs;
     private int mFocusCount;
     private int mNextRetryCount;
-    private List<ChapterItem> mChapters;
+    private List<ChapterItem> mChapters, sourceChapters, sponsorEntries;
+    private VideoGroup chapterRow;
+    private static final int CHAPTER_ROW_ID = -1937214;
     private final Runnable mChapterHandler = this::startChapterNotificationServiceIfNeededInt;
     private static final int MAX_PLAYLIST_CONTINUATIONS = 20;
     private static final int CHAPTER_NOTIFICATION_Id = 565;
@@ -77,6 +79,8 @@ public class SuggestionsController extends BasePlayerController {
 
     @Override
     public void onNewVideo(Video video) {
+        sourceChapters = sponsorEntries = null;
+        chapterRow = null;
         // Remote control fix. Slow network fix. Suggestions may still be loading.
         // This could lead to changing current video info (title, id etc) to wrong one.
         disposeActions();
@@ -100,11 +104,15 @@ public class SuggestionsController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        sourceChapters = sponsorEntries = null;
+        chapterRow = null;
         disposeActions();
     }
 
     @Override
     public void onFinish() {
+        sourceChapters = sponsorEntries = null;
+        chapterRow = null;
         disposeActions();
     }
 
@@ -767,13 +775,17 @@ public class SuggestionsController extends BasePlayerController {
     }
 
     private void appendChapterSuggestionsIfNeeded() {
-        if (getPlayer() == null || mChapters == null) {
+        if (getPlayer() == null) return;
+        if (mChapters == null || mChapters.isEmpty()) {
+            if (chapterRow != null) getPlayer().removeSuggestions(chapterRow);
+            chapterRow = null;
             return;
         }
-
-        VideoGroup videoGroup = VideoGroup.fromChapters(mChapters, getContext().getString(R.string.chapters));
-
-        getPlayer().updateSuggestions(videoGroup);
+        chapterRow = VideoGroup.fromChapters(mChapters, getContext().getString(R.string.chapters));
+        chapterRow.setPosition(0);
+        chapterRow.setId(CHAPTER_ROW_ID);
+        chapterRow.setAction(VideoGroup.ACTION_REPLACE);
+        getPlayer().updateSuggestions(chapterRow);
     }
 
     private void startChapterNotificationServiceIfNeeded() {
@@ -812,12 +824,44 @@ public class SuggestionsController extends BasePlayerController {
     }
 
     private void appendChaptersIfNeeded(MediaItemMetadata mediaItemMetadata) {
-        mChapters = mediaItemMetadata.getChapters();
-        
+        sourceChapters = mediaItemMetadata.getChapters();
+        chapterRow = null; // clearSuggestions() already removed the old adapter.
+        rebuildChapters(true);
+    }
+
+    public void sponsorChapters(List<ChapterItem> chapters) {
+        if (sponsorEntries == null && (chapters == null || chapters.isEmpty()) && sourceChapters == null) return;
+        sponsorEntries = chapters == null || chapters.isEmpty() ? null : new ArrayList<>(chapters);
+        rebuildChapters(false);
+    }
+
+    static List<ChapterItem> mergeChapters(List<ChapterItem> youtube, List<ChapterItem> community) {
+        java.util.TreeMap<Long, ChapterItem> ordered = new java.util.TreeMap<>();
+        if (community != null) for (ChapterItem item : community)
+            if (item != null && item.getStartTimeMs() >= 0) ordered.put(item.getStartTimeMs(), item);
+        // The creator's title and preview image take priority at coincident boundaries.
+        if (youtube != null) for (ChapterItem item : youtube)
+            if (item != null && item.getStartTimeMs() >= 0) ordered.put(item.getStartTimeMs(), item);
+        return new ArrayList<>(ordered.values());
+    }
+
+    private void rebuildChapters(boolean metadataLoaded) {
+        if (getPlayer() == null) return;
+        List<ChapterItem> visible = new ArrayList<>();
+        if (sourceChapters != null) {
+            com.liskovsoft.smartyoutubetv2.common.prefs.SponsorOptions options =
+                    new com.liskovsoft.smartyoutubetv2.common.prefs.SponsorOptions(getContext());
+            for (ChapterItem chapter : sourceChapters)
+                if (chapter != null && options.on(chapter.isAutomatic() ? "auto" : "creator")) visible.add(chapter);
+        }
+        List<ChapterItem> merged = mergeChapters(visible, sponsorEntries);
+        if (!metadataLoaded && merged.equals(mChapters)) return;
+        mChapters = merged;
+        Utils.removeCallbacks(mChapterHandler);
         addChapterMarkersIfNeeded();
         appendChapterSuggestionsIfNeeded();
         startChapterNotificationServiceIfNeeded();
-        focusCurrentChapter();
+        if (metadataLoaded) focusCurrentChapter();
     }
 
     private void appendSectionPlaylistIfNeeded(Video video) {
@@ -882,6 +926,7 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         List<SeekBarSegment> result = new ArrayList<>();
+        if (getPlayer().getDurationMs() <= 0) return result;
         long markLengthMs = getPlayer().getDurationMs() / 10000;
 
         for (ChapterItem chapter : chapters) {

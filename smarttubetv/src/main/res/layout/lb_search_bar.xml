@@ -45,6 +45,7 @@
             >
 
         <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/lb_search_bar_badge"
                 android:layout_width="@dimen/lb_search_bar_icon_width"
                 android:layout_height="@dimen/lb_search_bar_icon_height"
@@ -64,7 +65,6 @@
                     android:layout_centerVertical="true"
                     android:cursorVisible="true"
                     android:layout_toEndOf="@+id/lb_search_bar_badge"
-                    android:editable="true"
                     android:background="@null"
                     android:fontFamily="sans-serif"
                     android:focusable="true"

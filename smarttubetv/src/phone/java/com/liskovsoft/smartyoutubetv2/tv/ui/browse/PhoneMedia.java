@@ -22,6 +22,9 @@ import static android.support.v4.media.MediaMetadataCompat.*;
 
 /** Android renders and advances the timeline from the same session used for headset controls. */
 final class PhoneMedia extends MediaControllerCompat.Callback {
+    private static int pendingFlags(){
+        return PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
+    }
     static final int ID=64021;
     private static final String CHANNEL="yourtube.playback";
     private final Context app;
@@ -50,7 +53,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         if(Build.VERSION.SDK_INT>=26)notifications.createNotificationChannel(
             new NotificationChannel(CHANNEL,"Playback",NotificationManager.IMPORTANCE_LOW));
         open=PendingIntent.getActivity(app,ID,new Intent(app,PlaybackActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),pendingFlags());
         session.setSessionActivity(open);
         IntentFilter routeFilter=new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if(Build.VERSION.SDK_INT>=33)app.registerReceiver(routeLoss,routeFilter,Context.RECEIVER_NOT_EXPORTED);
@@ -101,7 +104,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     private PendingIntent command(int action){
         Intent intent=new Intent(app,PhoneMediaButton.class)
             .putExtra("token",(MediaSession.Token)session.getSessionToken().getToken()).putExtra("action",action);
-        return PendingIntent.getBroadcast(app,action,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(app,action,intent,pendingFlags());
     }
     @android.annotation.SuppressLint("MissingPermission")
     private void update(){

@@ -71,6 +71,8 @@ public class LiveChatView extends com.stfalcon.chatkit.messages.MessagesList {
         mChatReceiver.setCallback(chatItem -> mAdapter.addToStart(ChatItemMessage.from(chatItem), true));
     }
 
+    // The saved preference selects a physical side of the screen in every locale.
+    @android.annotation.SuppressLint("RtlHardcoded")
     private void alignChat() {
         int gravity = Gravity.RIGHT;
 

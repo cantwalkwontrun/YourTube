@@ -30,7 +30,12 @@ internal object MediaServicePrefs: SharedPreferencesBase(AppService.instance().c
         signInService.addOnAccountChange(this)
     }
 
+    @Volatile var generation = 0L
+        private set
+
+    @Synchronized
     override fun onAccountChanged(account: Account?) {
+        generation++
         setProfileName(account)
         notifyListeners()
     }

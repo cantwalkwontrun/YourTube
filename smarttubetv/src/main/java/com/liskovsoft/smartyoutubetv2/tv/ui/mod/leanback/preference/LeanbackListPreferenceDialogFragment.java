@@ -263,6 +263,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
             if (index == RecyclerView.NO_POSITION) {
                 return;
             }
+            final CharSequence previous = mSelectedValue;
             final CharSequence entry = mEntryValues[index];
             final ListPreference preference = (ListPreference) getPreference();
             if (index >= 0) {
@@ -274,7 +275,9 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
             }
 
             getFragmentManager().popBackStack();
-            notifyDataSetChanged();
+            for (int i = 0; i < mEntryValues.length; i++) {
+                if (i == index || mEntryValues[i].equals(previous)) notifyItemChanged(i);
+            }
         }
     }
 
@@ -341,7 +344,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
                 }
             }
 
-            notifyDataSetChanged();
+            notifyItemChanged(index);
         }
     }
 

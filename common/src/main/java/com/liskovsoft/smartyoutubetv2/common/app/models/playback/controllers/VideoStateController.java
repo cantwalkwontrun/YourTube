@@ -54,8 +54,25 @@ public class VideoStateController extends BasePlayerController {
      * Fired after user clicked on video in browse activity<br/>
      * or video is opened from the intent
      */
+    // The Nearby receiver may be commanded before an engine exists, or while
+    // the previous engine still belongs to a different occurrence of the same ID.
+    private Video attaching;
+    private Boolean nearbyPlay;
+
+    public boolean deferNearbyPlay(boolean play) {
+        if (attaching == null || attaching != getVideo()) return false;
+        nearbyPlay = play;
+        return true;
+    }
+
+    public boolean isAttaching() {
+        return attaching != null && attaching == getVideo();
+    }
+
     @Override
     public void onNewVideo(Video item) {
+        attaching = item;
+        nearbyPlay = null;
         if (item == null) {
             return;
         }
@@ -237,6 +254,10 @@ public class VideoStateController extends BasePlayerController {
     public void onVideoLoaded(Video item) {
         if (item == null || item != getVideo()) return;
         restoreState();
+        if (attaching == item) {
+            attaching = null;
+            nearbyPlay = null;
+        }
     }
 
     @Override
@@ -388,6 +409,8 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onFinish() {
+        attaching = null;
+        nearbyPlay = null;
         Utils.removeCallbacks(mUpdateHistory);
         mIncognito = false;
         CastJournal.privatePlayback(false);
@@ -612,7 +635,9 @@ public class VideoStateController extends BasePlayerController {
         }
 
         if (!mIsPlayBlocked) {
-            boolean playEnabled = isPlayEnabled();
+            RemoteController remote = getController(RemoteController.class);
+            boolean playEnabled = attaching == item && nearbyPlay != null ? nearbyPlay : isPlayEnabled();
+            if (remote != null && remote.pausePending(item)) playEnabled = false;
             getPlayer().setPlayWhenReady(playEnabled);
             if (!getPlayer().isOverlayShown()) {
                 getPlayer().showOverlay(!playEnabled);

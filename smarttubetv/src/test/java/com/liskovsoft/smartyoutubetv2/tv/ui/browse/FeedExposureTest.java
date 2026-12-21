@@ -4,15 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class FeedExposureTest {
-    @Test public void refreshRequiresThirtySecondsOfActualHomeTime() {
-        FeedExposure e=new FeedExposure();
-        assertEquals(30000,e.update(100000,true));
-        assertEquals(10000,e.update(120000,false));
-        assertEquals(10000,e.update(190000,true));
-        assertEquals(1,e.update(199999,true));
-        assertEquals(0,e.update(200000,true));
-        assertEquals(0,e.update(250000,true));
-        e.reset();
-        assertEquals(30000,e.update(260000,true));
+    @Test public void tapCancelAndHold(){
+        assertTrue(FeedExposure.tap(70));
+        assertEquals(0f,FeedExposure.progress(70),0f);
+        assertFalse(FeedExposure.tap(550));
+        assertTrue(FeedExposure.progress(550)>0 && FeedExposure.progress(550)<1);
+        assertEquals(1f,FeedExposure.progress(900),0f);
+        assertEquals(1f,FeedExposure.progress(1500),0f);
     }
 }

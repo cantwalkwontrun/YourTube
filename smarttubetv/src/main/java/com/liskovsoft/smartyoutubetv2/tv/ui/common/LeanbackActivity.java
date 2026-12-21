@@ -51,6 +51,7 @@ public abstract class LeanbackActivity extends MotherActivity {
         Log.d(TAG, event);
 
         if (event == null) return true;
+        if (com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink.volumeKey(event)) return true;
         wakeForKey(event);
         KeyEvent newEvent = mGlobalKeyTranslator.translate(event);
         return newEvent == null || dispatchTranslatedKeyEvent(newEvent);

@@ -18,7 +18,7 @@ import android.widget.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
-import com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorPanel;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.*;
 import java.util.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.YourTubeSurface.*;
@@ -169,9 +169,12 @@ final class SettingsPanel {
         return query.isEmpty()?"":NestedSettings.terms(ui.host,item.imageResId);
     }
     void row(String name,String value,String help,Runnable action,String... alternatives) {
-        optionRow(name,value,help,null,action,alternatives);
+        optionRow(name,value,help,null,null,action,alternatives);
     }
-    void optionRow(String name,String value,String help,Boolean radioChecked,Runnable action,String... alternatives) {
+    private void switchRow(boolean checked,String name,String value,String help,Runnable action,String... alternatives){
+        optionRow(name,value,help,null,checked,action,alternatives);
+    }
+    void optionRow(String name,String value,String help,Boolean radioChecked,Boolean switchChecked,Runnable action,String... alternatives) {
         if (!query.isEmpty() && !SettingsSearch.matches(query,name,value,help,section,Arrays.toString(alternatives))) return;
         String group=section;
         String key=section+"/"+name;
@@ -206,8 +209,8 @@ final class SettingsPanel {
             if (on) { currentSection.setText(group); selected=key; describe(name,help); }
         });
         String readable=value.replace("›","").trim();
-        boolean toggle=radioChecked==null && ("On".equals(value) || "Off".equals(value));
-        row.setContentDescription(name+(toggle || radioChecked!=null || readable.isEmpty()?"":", "+readable)+". "+help);
+        boolean toggle=switchChecked!=null;
+        row.setContentDescription(name+(toggle && ("On".equals(value) || "Off".equals(value)) || radioChecked!=null || readable.isEmpty()?"":", "+readable)+". "+help);
         row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         status.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -217,7 +220,7 @@ final class SettingsPanel {
                 node.setClassName(radioChecked!=null?RadioButton.class.getName():toggle?Switch.class.getName():Button.class.getName());
                 if (toggle || radioChecked!=null) {
                     node.setCheckable(true);
-                    node.setChecked(radioChecked!=null?radioChecked:"On".equals(value));
+                    node.setChecked(radioChecked!=null?radioChecked:switchChecked);
                 }
             }
         });
@@ -265,7 +268,7 @@ final class SettingsPanel {
                 }).show());
     }
     private void toggle(String name,boolean enabled,String help,Runnable change) {
-        row(name,enabled ? "On" : "Off",help,()->{change.run();save();});
+        switchRow(enabled,name,enabled ? "On" : "Off",help,()->{change.run();save();});
     }
     private static int find(int[] values,int value) {
         for (int i=0;i<values.length;i++) if (value==values[i]) return i;
@@ -338,11 +341,11 @@ final class SettingsPanel {
             da.persistNow();
         });
         String saved=da.isDeArrowEnabled()?"On":"Saved · Off";
-        row("DeArrow titles",da.isReplaceTitlesEnabled()?saved:"Off","Community titles. Saved choices resume when DeArrow turns on. Enabling titles turns on DeArrow and disables original-language overrides.",()->{
+        switchRow(da.isReplaceTitlesEnabled(),"DeArrow titles",da.isReplaceTitlesEnabled()?saved:"Off","Community titles. Saved choices resume when DeArrow turns on. Enabling titles turns on DeArrow and disables original-language overrides.",()->{
             da.setReplaceTitlesEnabled(!da.isReplaceTitlesEnabled());
             da.persistNow();refresh();
         });
-        row("DeArrow thumbnails",da.isReplaceThumbnailsEnabled()?saved:"Off","Use community images where available. Enabling a replacement also turns DeArrow on.",()->{
+        switchRow(da.isReplaceThumbnailsEnabled(),"DeArrow thumbnails",da.isReplaceThumbnailsEnabled()?saved:"Off","Use community images where available. Enabling a replacement also turns DeArrow on.",()->{
             da.setReplaceThumbnailsEnabled(!da.isReplaceThumbnailsEnabled());da.persistNow();refresh();
         });
         row("DeArrow preview","Compare  ›","Compare an available replacement with the original. Hold OK on a Home video to reveal its original.",()->ui.tools.compare(null));
@@ -440,6 +443,17 @@ final class SettingsPanel {
         for (SettingsItem item:legacy) if (item.imageResId==com.liskovsoft.smartyoutubetv2.tv.R.drawable.settings_block)
             row("SponsorBlock",SponsorBlockData.instance(ui.host).isSponsorBlockEnabled()?"On  ›":"Off  ›",
                 "Skip sponsored segments, intros and outros. Choose an action for each category, show timeline markers or exclude channels.",()->pages.open(item),nested(item));
+        Runnable changed=()->{
+            com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController sb=PlaybackPresenter.instance(ui.host).getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.class);
+            if(sb!=null)sb.refresh();
+        };
+        row("Highlights, chapters and labels","›","Jump to highlights, show current segments and manage thumbnail badges.",()->SponsorAdvanced.playback(ui.host,changed));
+        row("Advanced skip rules and presets","›","Match segments by time, channel or video.",()->RuleSettings.open(ui.host,changed));
+        row("Category colours","›","Choose timeline and draft colours.",()->SponsorAdvanced.colours(ui.host,changed));
+        row("Service and drafts","›","Server, skip reporting, downvotes and saved drafts.",()->ServiceSettings.open(ui.host,changed));
+        row("SponsorBlock compatibility","›","Check for new categories and guidance.",()->CatalogSettings.open(ui.host,changed));
+        row("SponsorBlock backup","›","Import or export skip preferences.",()->BackupSettings.open(ui.host,changed));
+        row("Reset SponsorBlock preferences","›","Restore default playback and channel rules.",()->SponsorAdvanced.reset(ui.host,changed));
         row("SponsorBlock contributor account","Manage  ›","Link an existing private ID, create a new one or view your contribution statistics.",
             ()->com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorAccount.open(ui.host,this::active));
         row("SponsorBlock channel profiles","Manage  ›","Set skip behaviour by channel. Add a channel by ID or edit an existing profile. Choose a non-default setting to save it.",
@@ -457,7 +471,7 @@ final class SettingsPanel {
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
 
         boolean logging=CastJournal.enabled(ui.host);
-        row("Queue logging",logging?"On":"Off","Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
+        switchRow(logging,"Queue logging",logging?"On":"Off","Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
                 ()->{CastJournal.enable(ui.host,!CastJournal.enabled(ui.host));refresh();},
                 "diagnostics troubleshooting local cast queue log");
         row("Saved cast queue","Clear  ›","This TV remembers your cast queue and position without a time limit. Disconnecting clears them. Edit an active queue on your phone.",
@@ -498,7 +512,9 @@ final class SettingsPanel {
         toggle("Automatic updates",RepoUpdates.enabled(ui.host),
                 "Check GitHub daily when opening YourTube and download verified updates over Wi-Fi or Ethernet. Android may ask you to approve installation. Applies to all profiles.",
                 ()->RepoUpdates.enable(ui.host,!RepoUpdates.enabled(ui.host)));
-        row("Check for updates","GitHub  ›","Check the latest YourTube release now. Only newer signed builds for this TV are offered.",
+        String ready=RepoUpdates.ready(ui.host);
+        row(ready.isEmpty()?"Check for updates":"Ready to install",ready.isEmpty()?"GitHub  ›":ready+"  ›",
+                "Installed version "+com.liskovsoft.smartyoutubetv2.tv.BuildConfig.VERSION_NAME+". "+(ready.isEmpty()?"Check GitHub for a newer signed build.":"Review the verified update and install when ready."),
                 ()->RepoUpdates.check(ui.host,true));
         for (SettingsItem item:legacy) {
             int id=item.imageResId;

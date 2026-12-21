@@ -75,6 +75,40 @@ public class RemoteStartupTest {
         dispatch.invoke(remote, command);
     }
 
+    @Test public void senderDepartureDoesNotUndoAnAcceptedPause() throws Exception {
+        Video first=presenter.getVideo();
+        command(Command.TYPE_PAUSE);
+        command(Command.TYPE_DISCONNECTED);
+        assertTrue(remote.pausePending(first));
+        presenter.setView(view());
+        calls.clear();
+        Method restore=VideoStateController.class.getDeclaredMethod("restorePosition");
+        restore.setAccessible(true);
+        restore.invoke(presenter.getController(VideoStateController.class));
+        remote.onVideoLoaded(first);
+        assertFalse(calls.contains("setPlayWhenReady=true"));
+        assertTrue(calls.contains("setPlayWhenReady=false"));
+        assertFalse(remote.pausePending(first));
+    }
+
+    @Test public void nearbyPauseOnlyAppliesToThePendingOccurrence() throws Exception {
+        VideoStateController state=presenter.getController(VideoStateController.class);
+        presenter.onNewVideo(Video.from("local"));
+        assertTrue(state.deferNearbyPlay(false));
+        presenter.setView(view());
+        calls.clear();
+        Method restore=VideoStateController.class.getDeclaredMethod("restorePosition");
+        restore.setAccessible(true);
+        restore.invoke(state);
+        assertTrue(calls.contains("setPlayWhenReady=false"));
+        presenter.setView(null);
+        presenter.onNewVideo(Video.from("local"));
+        presenter.setView(view());
+        calls.clear();
+        restore.invoke(state);
+        assertTrue(calls.contains("setPlayWhenReady=true"));
+    }
+
     @Test public void phoneBackGoesToTheFocusedDialogWithoutStoppingTheVideo() throws Exception {
         android.app.Activity host=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
         android.app.Dialog dialog=new android.app.Dialog(host);

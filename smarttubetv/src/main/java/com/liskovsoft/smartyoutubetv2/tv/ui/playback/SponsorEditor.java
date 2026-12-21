@@ -32,11 +32,16 @@ final class SponsorEditor {
         String message=null;
         if (GeneralData.instance(host).isChildModeEnabled()) message="Contributions are disabled in Child mode.";
         else if (GeneralData.instance(host).getSettingsPassword()!=null) message="Contributions are disabled when Settings is locked.";
+        else if (com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.custom(host)) message="Custom servers are read-only.";
         else if (SponsorContributions.busy()) message="A contribution is already in progress.";
         else if (!player.isEngineInitialized() || v==null || v.videoId==null ||
                 !v.videoId.matches("[A-Za-z0-9_-]{11}") || v.isLive || v.isUpcoming || player.getDurationMs()<=0)
             message="Open a loaded, recorded YouTube video first.";
-        if (message==null) return true;
+        if (message==null) {
+            if(com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.beta(host))
+                Toast.makeText(host,"Test server only · No live submissions or votes",Toast.LENGTH_LONG).show();
+            return true;
+        }
         Toast.makeText(host,message,Toast.LENGTH_LONG).show();
         return false;
     }

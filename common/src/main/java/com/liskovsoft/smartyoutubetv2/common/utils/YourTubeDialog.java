@@ -26,6 +26,12 @@ import static android.view.ViewGroup.LayoutParams.*;
 /** One D-pad surface for actions, choices, confirmations and editable fields. */
 public final class YourTubeDialog extends Dialog {
     private static final int WHITE=0xfffafafa, MUTED=0xffbdc2cf, RED=0xffff394e;
+    public interface VolumeHandler { boolean handle(android.view.KeyEvent event); }
+    private static VolumeHandler volumeHandler;
+    public static void setVolumeHandler(VolumeHandler handler){volumeHandler=handler;}
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        return (volumeHandler!=null && volumeHandler.handle(event)) || super.dispatchKeyEvent(event);
+    }
     public interface ActionIcon {
         void attach(TextView row,CharSequence label,int size,int gap);
     }
@@ -90,6 +96,31 @@ public final class YourTubeDialog extends Dialog {
         });
         return b;
     }
+    static boolean pairedChoices(int width,int minimum,int count){
+        return count==2 && width>=minimum*2;
+    }
+
+    private LinearLayout choicePair(){
+        return new LinearLayout(ctx){
+            @Override protected void onMeasure(int w,int h){
+                int available=MeasureSpec.getSize(w)-px(8);
+                boolean pair=pairedChoices(available,Math.round(px(148)*Math.max(1f,font)),getChildCount());
+                setOrientation(pair?HORIZONTAL:VERTICAL);
+                for(int i=0;i<getChildCount();i++){
+                    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)getChildAt(i).getLayoutParams();
+                    lp.width=pair?0:MATCH_PARENT;
+                    lp.weight=pair?1:0;
+                    lp.height=pair?MATCH_PARENT:WRAP_CONTENT;
+                    int gap=pair && i>0?px(8):0;
+                    lp.leftMargin=getLayoutDirection()==LAYOUT_DIRECTION_RTL?0:gap;
+                    lp.rightMargin=getLayoutDirection()==LAYOUT_DIRECTION_RTL?gap:0;
+                    lp.topMargin=!pair && i>0?px(6):0;
+                }
+                super.onMeasure(w,h);
+            }
+        };
+    }
+
     private void styleFields(View v) {
         if(v instanceof EditText) {
             EditText edit=(EditText)v;
@@ -163,7 +194,9 @@ public final class YourTubeDialog extends Dialog {
             styleFields(config.content);
             inner.addView(config.content,MATCH_PARENT,WRAP_CONTENT);
         }
-        int choicesStart=inner.getChildCount();
+        boolean grid=mobile && config.compactChoices;
+        LinearLayout pair=null;
+        java.util.List<Button> choices=new java.util.ArrayList<>();
         if(config.items!=null) for(int i=0;i<config.items.length;i++) {
             boolean selected=i==config.selected;
             Button choice=action(selected?"✓   "+config.items[i]:config.items[i],i,config.choice,true);
@@ -172,9 +205,40 @@ public final class YourTubeDialog extends Dialog {
             if (selected) choice.setContentDescription(config.items[i]);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
             lp.bottomMargin=px(6);
-            inner.addView(choice,lp);
+            choices.add(choice);
+            if(grid){
+                if(i%2==0){
+                    pair=choicePair();
+                    inner.addView(pair,lp);
+                }
+                choice.setMaxLines(Integer.MAX_VALUE);
+                choice.setEllipsize(null);
+                choice.setPadding(px(10),px(9),px(10),px(9));
+                choice.setMinimumHeight(px(56));
+                choice.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(17)*font);
+                pair.addView(choice,MATCH_PARENT,WRAP_CONTENT);
+            }else inner.addView(choice,lp);
         }
-        LinearLayout footer=new LinearLayout(ctx);
+        LinearLayout footer=new LinearLayout(ctx){
+            @Override protected void onMeasure(int w,int h){
+                int available=MeasureSpec.getSize(w)-getPaddingLeft()-getPaddingRight();
+                int required=0;
+                for(int i=0;i<getChildCount();i++){
+                    View button=getChildAt(i);
+                    button.measure(MeasureSpec.UNSPECIFIED,MeasureSpec.UNSPECIFIED);
+                    required+=button.getMeasuredWidth()+px(9);
+                }
+                boolean stack=getChildCount()>1 && MeasureSpec.getMode(w)!=MeasureSpec.UNSPECIFIED && required>available;
+                setOrientation(stack?VERTICAL:HORIZONTAL);
+                for(int i=0;i<getChildCount();i++){
+                    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)getChildAt(i).getLayoutParams();
+                    lp.width=stack?MATCH_PARENT:WRAP_CONTENT;
+                    lp.leftMargin=stack?0:px(9);
+                    lp.topMargin=px(stack && i>0?6:20);
+                }
+                super.onMeasure(w,h);
+            }
+        };
         footer.setGravity(Gravity.END);
         for(int key:new int[]{BUTTON_NEUTRAL,BUTTON_NEGATIVE,BUTTON_POSITIVE}) {
             if(!config.labels.containsKey(key)) continue;
@@ -184,7 +248,12 @@ public final class YourTubeDialog extends Dialog {
                 actionIcon.attach(button,config.labels.get(key),px(19),px(7));
             buttons.put(key,button);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);
-            button.setMaxWidth(px(584)/Math.max(1,config.labels.size()));
+            button.setMaxWidth(px(584));
+            if(mobile){
+                int target=Math.round(48*ctx.getResources().getDisplayMetrics().density);
+                button.setMinimumHeight(target);
+                button.setMinimumWidth(target);
+            }
             lp.leftMargin=px(9);
             lp.topMargin=px(20);
             footer.addView(button,lp);
@@ -196,7 +265,17 @@ public final class YourTubeDialog extends Dialog {
                 super.onMeasure(width,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST));
             }
         };
-        bounds.addView(sheet,MATCH_PARENT,WRAP_CONTENT);
+        if(mobile && (font>1.3f || ctx.getResources().getConfiguration().screenHeightDp<400)){
+            // In short windows the header plus stacked actions may exceed the viewport.
+            // Use a single scroll target including every action in that case.
+            int index=sheet.indexOfChild(scroll);
+            scroll.removeView(inner);
+            sheet.removeView(scroll);
+            sheet.addView(inner,index,new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT));
+            ScrollView entire=new ScrollView(ctx);
+            entire.addView(sheet,MATCH_PARENT,WRAP_CONTENT);
+            bounds.addView(entire,MATCH_PARENT,WRAP_CONTENT);
+        }else bounds.addView(sheet,MATCH_PARENT,WRAP_CONTENT);
         setContentView(bounds);
         // Installing the decor applies the theme's default window animation.
         if(appearance.reduceMotion) w.setWindowAnimations(0);
@@ -206,7 +285,7 @@ public final class YourTubeDialog extends Dialog {
         if(config.items!=null && config.items.length>0) {
             int requested=config.focused>=0?config.focused:config.selected;
             int selected=requested>=0 && requested<config.items.length?requested:0;
-            setOnShowListener(d->inner.getChildAt(choicesStart+selected).requestFocus());
+            setOnShowListener(d->choices.get(selected).requestFocus());
         } else if(config.content==null && buttons.containsKey(BUTTON_NEGATIVE)) {
             setOnShowListener(d->buttons.get(BUTTON_NEGATIVE).requestFocus());
         }
@@ -252,6 +331,8 @@ public final class YourTubeDialog extends Dialog {
         CharSequence[] items;
         int selected=-1,focused=-1;
         Runnable back;
+        boolean compactChoices;
+        public Builder setCompactChoices(boolean compact){compactChoices=compact;return this;}
         public Builder setInitialFocus(int index){focused=index;return this;}
         public Builder setBackAction(Runnable action){back=action;return this;}
         public Builder setSelectedIndex(int index){selected=index;return this;}

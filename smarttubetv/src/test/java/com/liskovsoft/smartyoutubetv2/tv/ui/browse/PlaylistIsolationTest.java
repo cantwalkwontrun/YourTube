@@ -1,0 +1,150 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
+import com.liskovsoft.youtubeapi.playlist.*;
+import com.liskovsoft.youtubeapi.actions.models.ActionResult;
+import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.Implementation;
+
+import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
+import com.liskovsoft.mediaserviceinterfaces.data.*;
+import com.liskovsoft.youtubeapi.channelgroups.models.ItemImpl;
+
+import com.liskovsoft.youtubeapi.playlistgroups.PlaylistGroupServiceImpl;
+import com.liskovsoft.youtubeapi.next.v2.WatchNextServiceWrapper;
+import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
+import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import java.util.*;
+import java.lang.reflect.*;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28,application=Application.class,shadows=PlaylistIsolationTest.Query.class)
+public class PlaylistIsolationTest {
+    private final String id="abcdefghijk";
+    @Before public void setup(){ GlobalPreferences.instance(RuntimeEnvironment.getApplication()); }
+    @SuppressWarnings("unchecked")
+    @Test public void missingWatchLaterReadbackCannotVerifySave() throws Exception {
+        PlaylistServiceWrapper wrapper = new PlaylistServiceWrapper();
+        Method merge=wrapper.getClass().getDeclaredMethod("getCachedPlaylistInfo",List.class,String.class);
+        merge.setAccessible(true);
+        ItemGroup wl = PlaylistGroupServiceImpl.createPlaylistGroup("WL","Watch Later",(String)null);
+        merge.invoke(wrapper,Collections.singletonList(YouTubePlaylistInfo.from(wl,false)),id);
+        YouTubeMediaItem item = new YouTubeMediaItem();
+        item.setVideoId(id);item.setTitle("Synthetic");
+        PlaylistGroupServiceImpl.cachedItem=item;
+        Method add=wrapper.getClass().getDeclaredMethod("addToCachedPlaylist",String.class,String.class);
+        add.setAccessible(true);add.invoke(wrapper,"WL",id);
+        assertTrue(PlaylistGroupServiceImpl.findPlaylistGroup("WL").contains(id));
+        List<PlaylistInfo> denied=(List<PlaylistInfo>)merge.invoke(wrapper,Collections.singletonList(YouTubePlaylistInfo.from(wl,false)),id);
+        assertFalse("explicit server response must win",denied.get(0).isSelected());
+        List<PlaylistInfo> accepted=(List<PlaylistInfo>)merge.invoke(wrapper,Collections.singletonList(YouTubePlaylistInfo.from(wl,true)),id);
+        assertTrue(accepted.get(0).isSelected());
+        List<PlaylistInfo> result=(List<PlaylistInfo>)merge.invoke(wrapper,null,id);
+        if(result!=null)for(PlaylistInfo row:result)assertFalse("cache alone returned selected WL",row.isSelected()&&"WL".equals(row.getPlaylistId()));
+    }
+    @Test public void cachedPlaylistShouldPreserveComments() throws Exception {
+        ItemGroup group=PlaylistGroupServiceImpl.createPlaylistGroup("PLtest","Test",(String)null);
+        group.add(new ItemImpl("UCtest","Synthetic",null,id,null,null,-1));
+        PlaylistGroupServiceImpl.addPlaylistGroup(group);
+        MediaItemMetadata metadata=(MediaItemMetadata)Proxy.newProxyInstance(MediaItemMetadata.class.getClassLoader(),
+            new Class[]{MediaItemMetadata.class},(proxy,m,args)->{
+                if("getCommentsKey".equals(m.getName()))return "comments";
+                if("getSuggestions".equals(m.getName()))return Collections.emptyList();
+                if("getVideoId".equals(m.getName()))return id;
+                return null;
+            });
+        Method transform=WatchNextServiceWrapper.class.getDeclaredMethod("transformMetadata",MediaItemMetadata.class,String.class,String.class,int.class);
+        transform.setAccessible(true);
+        MediaItemMetadata result=(MediaItemMetadata)transform.invoke(WatchNextServiceWrapper.INSTANCE,metadata,id,"PLtest",0);
+        assertEquals(id,result.getVideoId());
+        assertEquals(metadata.getCommentsKey(),result.getCommentsKey());
+        assertEquals(1,result.getSuggestions().size());
+        assertEquals("PLtest",result.getPlaylistInfo().getPlaylistId());
+    }
+
+    @Implements(PlaylistApiHelper.class)
+    public static class Query {
+        @Implementation public static String getCreatePlaylistQuery(String name,String video){return "{}";}
+    }
+    @Test public void sameIdStillRequiresFreshFormatsAfterAccountChange() throws Exception {
+        MediaServicePrefs prefs=MediaServicePrefs.INSTANCE;
+        prefs.onAccountChanged(fake("alpha"));
+        Class<?> cls=com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper.class;
+        Object wrapper=cls.getField("INSTANCE").get(null);
+        Field cached=cls.getDeclaredField("mCachedFormatInfo");
+        Field owner=cls.getDeclaredField("cachedGeneration");
+        cached.setAccessible(true);
+        owner.setAccessible(true);
+        Object formats=Proxy.newProxyInstance(MediaItemFormatInfo.class.getClassLoader(),
+            new Class[]{MediaItemFormatInfo.class},(proxy,m,args)->{
+                if("getVideoId".equals(m.getName()))return id;
+                if("isCacheActual".equals(m.getName()))return true;
+                throw new AssertionError(m.getName());
+            });
+        cached.set(null,formats);
+        owner.setLong(null,prefs.getGeneration());
+        Method read=cls.getDeclaredMethod("getCachedFormatInfo",String.class);
+        read.setAccessible(true);
+        try {
+            assertSame(formats,read.invoke(wrapper,id));
+            prefs.onAccountChanged(fake("bravo"));
+            assertNull(read.invoke(wrapper,id));
+            prefs.onAccountChanged(fake("alpha"));
+            assertNull(read.invoke(wrapper,id));
+        } finally { cached.set(null,null); }
+    }
+
+    private Account fake(String name){
+        return (Account)Proxy.newProxyInstance(Account.class.getClassLoader(),new Class[]{Account.class},(proxy,m,args)->{
+            if(m.getName().equals("getProfileKey"))return Account.profileHash(name);
+            if(m.getName().equals("getName"))return name;
+            if(m.getReturnType()==boolean.class)return false;
+            if(m.getReturnType()==int.class)return 1;
+            return null;
+        });
+    }
+    @Test public void lateCreationDoesNotEnterAnotherProfile()throws Exception {
+        simulateDelayedCreate(false);
+    }
+
+    @Test public void lateCreationIsDroppedEvenAfterSwitchingBack()throws Exception {
+        simulateDelayedCreate(true);
+    }
+
+    private void simulateDelayedCreate(boolean switchBack)throws Exception {
+        MediaServicePrefs prefs=MediaServicePrefs.INSTANCE;
+        prefs.onAccountChanged(fake("alpha"));
+        assertNull(PlaylistGroupServiceImpl.findPlaylistGroup("PLsynthetic"));
+        PlaylistGroupServiceImpl.addPlaylistGroup(PlaylistGroupServiceImpl.createPlaylistGroup("PLmarker","A only",(String)null));
+        assertNotNull(PlaylistGroupServiceImpl.findPlaylistGroup("PLmarker"));
+        PlaylistServiceWrapper wrapper=new PlaylistServiceWrapper();
+        ActionResult result=new ActionResult();
+        Field key=ActionResult.class.getDeclaredField("mPlaylistId");
+        key.setAccessible(true);key.set(result,"PLsynthetic");
+        PlaylistApi api=(PlaylistApi)Proxy.newProxyInstance(PlaylistApi.class.getClassLoader(),new Class[]{PlaylistApi.class},(proxy,m,args)->{
+            assertEquals("createPlaylist",m.getName());
+            return Proxy.newProxyInstance(m.getReturnType().getClassLoader(),new Class[]{m.getReturnType()},(call,op,params)->{
+                if(op.getName().equals("execute")){
+                    prefs.onAccountChanged(fake("bravo"));
+                    assertNull("A cache didn't reset",PlaylistGroupServiceImpl.findPlaylistGroup("PLmarker"));
+                    assertNull(PlaylistGroupServiceImpl.findPlaylistGroup("PLsynthetic"));
+                    if(switchBack)prefs.onAccountChanged(fake("alpha"));
+                    return op.getReturnType().getMethod("success",Object.class).invoke(null,result);
+                }
+                if(op.getReturnType()==boolean.class)return false;
+                return null;
+            });
+        });
+        Field transport=PlaylistService.class.getDeclaredField("mPlaylistManager");
+        transport.setAccessible(true);transport.set(wrapper,api);
+        assertEquals("PLsynthetic",wrapper.createPlaylist("Alpha list",id));
+        assertNull("Alpha list visible in Bravo",PlaylistGroupServiceImpl.findPlaylistGroup("PLsynthetic"));
+    }
+}

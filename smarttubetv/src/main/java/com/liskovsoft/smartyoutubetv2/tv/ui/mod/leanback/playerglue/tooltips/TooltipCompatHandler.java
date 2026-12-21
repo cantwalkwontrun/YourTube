@@ -16,6 +16,7 @@
 
 package com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tooltips;
 
+import java.lang.ref.WeakReference;
 import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
@@ -70,10 +71,10 @@ public class TooltipCompatHandler implements View.OnLongClickListener, View.OnHo
 
     // The handler currently scheduled to show a tooltip, triggered by a hover
     // (there can be only one).
-    private static TooltipCompatHandler sPendingHandler;
+    private static WeakReference<TooltipCompatHandler> sPendingHandler = new WeakReference<>(null);
 
     // The handler currently showing a tooltip (there can be only one).
-    private static TooltipCompatHandler sActiveHandler;
+    private static WeakReference<TooltipCompatHandler> sActiveHandler = new WeakReference<>(null);
 
     /**
      * Set the tooltip text for the view.
@@ -92,14 +93,16 @@ public class TooltipCompatHandler implements View.OnLongClickListener, View.OnHo
             return;
         }
 
-        if (sPendingHandler != null && sPendingHandler.mAnchor == view) {
+        TooltipCompatHandler pending = sPendingHandler.get();
+        if (pending != null && pending.mAnchor == view) {
             setPendingHandler(null);
         }
 
-        boolean sameAnchor = sActiveHandler != null && sActiveHandler.mAnchor == view;
+        TooltipCompatHandler active = sActiveHandler.get();
+        boolean sameAnchor = active != null && active.mAnchor == view;
 
         if (sameAnchor) {
-            sActiveHandler.hide();
+            active.hide();
         }
 
         // MOD: listener already added in ControlBarPresenter
@@ -195,10 +198,11 @@ public class TooltipCompatHandler implements View.OnLongClickListener, View.OnHo
             return;
         }
         setPendingHandler(null);
-        if (sActiveHandler != null) {
-            sActiveHandler.hide();
+        TooltipCompatHandler active = sActiveHandler.get();
+        if (active != null) {
+            active.hide();
         }
-        sActiveHandler = this;
+        sActiveHandler = new WeakReference<>(this);
 
         mFromTouch = fromTouch;
         mPopup = new TooltipPopup(mAnchor.getContext());
@@ -220,8 +224,8 @@ public class TooltipCompatHandler implements View.OnLongClickListener, View.OnHo
     }
 
     void hide() {
-        if (sActiveHandler == this) {
-            sActiveHandler = null;
+        if (sActiveHandler.get() == this) {
+            sActiveHandler.clear();
             if (mPopup != null) {
                 mPopup.hide();
                 mPopup = null;
@@ -231,20 +235,17 @@ public class TooltipCompatHandler implements View.OnLongClickListener, View.OnHo
                 Log.e(TAG, "sActiveHandler.mPopup == null");
             }
         }
-        if (sPendingHandler == this) {
+        if (sPendingHandler.get() == this) {
             setPendingHandler(null);
         }
         mAnchor.removeCallbacks(mHideRunnable);
     }
 
     private static void setPendingHandler(TooltipCompatHandler handler) {
-        if (sPendingHandler != null) {
-            sPendingHandler.cancelPendingShow();
-        }
-        sPendingHandler = handler;
-        if (sPendingHandler != null) {
-            sPendingHandler.scheduleShow();
-        }
+        TooltipCompatHandler pending = sPendingHandler.get();
+        if (pending != null) pending.cancelPendingShow();
+        sPendingHandler = new WeakReference<>(handler);
+        if (handler != null) handler.scheduleShow();
     }
 
     private void scheduleShow() {

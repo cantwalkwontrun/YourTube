@@ -88,6 +88,9 @@ internal object ChannelGroupServiceImpl: MediaServicePrefs.ProfileChangeListener
     //    addChannelGroup(group)
     //}
 
+    fun subscribedAvatar(channelId: String): String? =
+        findChannelGroupById(SUBSCRIPTIONS_GROUP_ID)?.findItem(channelId)?.iconUrl
+
     fun getSubscribedChannelGroup(): ItemGroup {
         return findOrInitGroup(SUBSCRIPTIONS_GROUP_ID, SUBSCRIPTIONS_GROUP_NAME)
     }
@@ -211,7 +214,7 @@ internal object ChannelGroupServiceImpl: MediaServicePrefs.ProfileChangeListener
             val newChannel = if (channelId == realCachedChannel?.channelId)
                 realCachedChannel
             else if (title == null || iconUrl == null) {
-                val channelMetadata = YouTubeDataServiceInt.getChannelMetadata(channelId)
+                val channelMetadata = runCatching { YouTubeDataServiceInt.getChannelMetadata(channelId) }.getOrNull()
                 val metadata = channelMetadata?.firstOrNull()
                 ItemImpl(channelId, metadata?.title ?: title, metadata?.cardImageUrl ?: iconUrl)
             } else

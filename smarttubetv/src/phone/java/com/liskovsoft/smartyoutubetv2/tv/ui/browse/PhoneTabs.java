@@ -7,12 +7,13 @@ import java.util.List;
 
 /** Stable page IDs keep scroll positions independent of the navigation order. */
 final class PhoneTabs {
-    static final int DOWNLOADS=7;
+    static final int DOWNLOADS=7, SHORTS=11, PROFILE=12, TRENDING=13;
+    static final List<Integer> ALL=Collections.unmodifiableList(Arrays.asList(0,1,2,3,DOWNLOADS,SHORTS,PROFILE,TRENDING));
     static final List<Integer> DEFAULTS=Collections.unmodifiableList(Arrays.asList(0,1,2,3,DOWNLOADS));
     private final List<Integer> shown=new ArrayList<>();
     PhoneTabs(String saved){
         for(String token:saved.split(",")){
-            for(Integer id:DEFAULTS)if(token.equals(id.toString()) && !shown.contains(id))shown.add(id);
+            for(Integer id:ALL)if(token.equals(id.toString()) && !shown.contains(id))shown.add(id);
         }
         if(shown.isEmpty())shown.addAll(DEFAULTS);
     }
@@ -24,7 +25,7 @@ final class PhoneTabs {
         if(at>=0 && at+delta>=0 && at+delta<size())Collections.swap(shown,at,at+delta);
     }
     void toggle(int page){
-        if(!DEFAULTS.contains(page))return;
+        if(!ALL.contains(page))return;
         if(index(page)<0)shown.add(page);
         else if(size()>1)shown.remove(Integer.valueOf(page));
     }

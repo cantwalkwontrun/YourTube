@@ -41,9 +41,11 @@ public final class MenuIcons {
     };
 
     public static void attach(TextView row,CharSequence label,int size,int gap){
+        if(label instanceof android.text.Spanned && ((android.text.Spanned)label)
+                .getSpans(0,label.length(),android.text.style.ImageSpan.class).length!=0)return;
         int id=resolve(row.getContext(),label);
         if(id==0)return;
-        Drawable icon=row.getContext().getDrawable(id).mutate();
+        Drawable icon=androidx.core.content.ContextCompat.getDrawable(row.getContext(),id).mutate();
         icon.setBounds(0,0,size,size);
         icon.setTint(0xfff1f1f1);
         row.setCompoundDrawablesRelative(icon,null,null,null);

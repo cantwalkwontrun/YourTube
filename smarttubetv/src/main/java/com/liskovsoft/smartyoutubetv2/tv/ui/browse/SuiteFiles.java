@@ -118,7 +118,21 @@ final class SuiteFiles {
             apply(json,timeout);
         });
     }
+    private static final String NATIVE="yourtube-channel-filters";
     static JSONObject encode(JSONObject rules) throws JSONException {
+        SettingsSchema.validateChannels(rules);
+        JSONObject browser=compatibleRules(rules);
+        if(browser.getJSONArray("channelFilters").length()==rules.length())return browser;
+        // Never disguise sub-day limits or name-only keys as desktop-compatible rules.
+        JSONArray all=new JSONArray();
+        for(Iterator<String> keys=rules.keys();keys.hasNext();){
+            String key=keys.next();
+            all.put(new JSONObject().put("key",key).put("rule",new JSONObject(rules.getJSONObject(key).toString())));
+        }
+        return new JSONObject().put("format",NATIVE).put("version",1).put("channelFilters",all);
+    }
+    static JSONObject compatibleRules(JSONObject rules) throws JSONException {
+        if(rules.length()>100)throw new JSONException("Too many rules");
         JSONArray list=new JSONArray();
         for (Iterator<String> keys=rules.keys();keys.hasNext();) {
             String id=keys.next();
@@ -166,6 +180,23 @@ final class SuiteFiles {
                 name.matches("[^\\x00-\\x1f\\x7f<>\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*");
     }
     static JSONObject decode(JSONObject json, JSONObject base) throws JSONException {
+        if(NATIVE.equals(json.optString("format"))){
+            if(json.length()!=3 || !Integer.valueOf(1).equals(json.get("version")))
+                throw new JSONException("Unknown channel backup version");
+            JSONObject result=new JSONObject(base.toString());
+            JSONArray entries=json.getJSONArray("channelFilters");
+            Set<String> seen=new HashSet<>();
+            if(entries.length()>100)throw new JSONException("Too many rules");
+            for(int i=0;i<entries.length();i++){
+                JSONObject item=entries.getJSONObject(i);
+                if(item.length()!=2 || !(item.get("key") instanceof String) || !seen.add(item.getString("key")))
+                    throw new JSONException("Invalid or duplicate rule key");
+                result.put(item.getString("key"),item.getJSONObject("rule"));
+            }
+            if(result.length()>100)throw new JSONException("Too many rules");
+            SettingsSchema.validateChannels(result);
+            return result;
+        }
         if (json.length()!=4 || !FORMAT.equals(json.getString("format")) || !(json.get("version") instanceof Integer) || json.getInt("version")!=1 ||
                 !"en-GB".equals(json.getString("language"))) throw new JSONException("Unknown format");
         JSONObject result=new JSONObject(base.toString());
@@ -199,16 +230,23 @@ final class SuiteFiles {
         return file.exists() || new java.io.File(file.getPath()+".bak").exists();
     }
     private void export(File file,boolean channels) {
-        AtomicFile atomic=new AtomicFile(file);
-        FileOutputStream stream=null;
         try {
             JSONObject data=channels?encode(o.rules):new JSONObject().put("format","YourTube-1")
                 .put("preferences",SettingsSchema.normalise(o.snapshot()));
-            int skipped=channels?o.rules.length()-data.getJSONArray("channelFilters").length():0;
-            if (skipped>0) {
-                ui.tools.toast("Export stopped. "+skipped+" rules need a channel ID and an age in whole days. Use preferences backup instead.");
+            if(channels && NATIVE.equals(data.getString("format"))){
+                confirm("Some rules cannot be used in Master Suite. Save all "+o.rules.length()+
+                        " channel rules in YourTube format instead?",()->write(file,data));
                 return;
             }
+            write(file,data);
+        }catch(JSONException invalid){
+            ui.tools.toast("Check channel names, age limits and rule count, or use preferences backup.");
+        }
+    }
+    private void write(File file,JSONObject data){
+        AtomicFile atomic=new AtomicFile(file);
+        FileOutputStream stream=null;
+        try {
             byte[] bytes=data.toString(2).getBytes("UTF-8");
             if (bytes.length>FILE_LIMIT) throw new IOException();
             stream=atomic.startWrite();
@@ -220,7 +258,7 @@ final class SuiteFiles {
         } catch(Exception e) {
             if (stream!=null) atomic.failWrite(stream);
             if (e instanceof IOException) {ui.tools.toast("Could not verify "+file.getName()+". Check TV storage and file size (128 KiB).");return;}
-            ui.tools.toast(channels?"Check channel names (100 characters, no extra spaces or angle brackets), age limits and rule count (100), or use preferences backup.":"Could not save this file");
+            ui.tools.toast("Could not save this file");
         }
     }
     private static final int FILE_LIMIT=128*1024;

@@ -126,6 +126,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         Video video = (Video) item;
 
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),video.videoId);
         Context context = cardView.getContext();
 
         cardView.bindCreator(video.hasVideo()?video:null);
@@ -148,7 +149,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.setBadgeText(
                 video.hasNewContent ? context.getString(R.string.badge_new_content) :
                 video.isLive ? context.getString(R.string.badge_live) :
-                video.isShorts ? context.getString(R.string.header_shorts).toUpperCase() :
+                video.isShorts ? context.getString(R.string.header_shorts).toUpperCase(java.util.Locale.getDefault()) :
                 video.badge
         );
         cardView.setBadgeColor(video.hasNewContent || video.isLive || video.isUpcoming ?
@@ -201,6 +202,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.setMainImage(null);
 
         // Cleanup Glide resources. https://chatgpt.com/share/682120c5-e428-8010-b848-371b2dec0cd5
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),null);
         Glide.with(cardView.getContext().getApplicationContext()).clear(cardView.getMainImageView());
     }
 

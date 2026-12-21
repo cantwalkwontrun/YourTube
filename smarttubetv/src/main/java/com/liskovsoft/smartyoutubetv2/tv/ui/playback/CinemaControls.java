@@ -28,6 +28,8 @@ import static android.view.KeyEvent.*;
 import static android.view.ViewGroup.LayoutParams.*;
 
 /** A single D-pad cursor keeps the focused card stable during phone queue updates. */
+// Created only in code with required runtime dependencies. No XML inflation.
+@android.annotation.SuppressLint("ViewConstructor")
 final class CinemaControls extends FrameLayout {
     private enum Mode { MAIN, SPEED, SEEK, QUEUE, CAST }
     private Mode mode=Mode.MAIN;
@@ -268,7 +270,7 @@ final class CinemaControls extends FrameLayout {
         v.setSelected(focus);
         v.setTextColor(focus?Color.BLACK:WHITE);
         if (drawable!=0) {
-            android.graphics.drawable.Drawable glyph=host.getDrawable(drawable).mutate();
+            android.graphics.drawable.Drawable glyph=androidx.core.content.ContextCompat.getDrawable(host,drawable).mutate();
             glyph.setTint(focus?Color.BLACK:WHITE);
             int size=px(label.isEmpty()?31:27);
             glyph.setBounds(0,0,size,size);
@@ -442,6 +444,7 @@ final class CinemaControls extends FrameLayout {
             image.setClipToOutline(true);
             frame.addView(image,MATCH_PARENT,MATCH_PARENT);
             String url=v.getCardImageUrl();
+            com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(image,v.videoId);
             Glide.with(host).load(TextUtils.isEmpty(url)?"https://i.ytimg.com/vi/"+v.videoId+"/hqdefault.jpg":url).centerCrop().into(image);
             if (v.getDurationMs()>0) {
                 TextView badge=text(time(v.getDurationMs()),15);
@@ -502,7 +505,10 @@ final class CinemaControls extends FrameLayout {
         timeline.setClickable(total>0);
         timeline.setContentDescription(total>0?"Seek, "+time(pos)+" of "+time(total):
                 (current.isLive?"Live, ":"")+time(pos)+", seeking unavailable");
-        label(elapsed,time(pos));
+        com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController sb=
+                PlaybackPresenter.instance(host).getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.class);
+        elapsed.setMaxWidth(Math.max(px(96),getWidth()/3));
+        label(elapsed,time(pos)+(sb==null?"":sb.currentLabel(pos)));
         String name=current.getTitleFull();
         label(title,cast && !player.getPlayWhenReady() && mode!=Mode.SEEK
                 ? "Paused  ·  "+(name==null?"":name) : name);
@@ -952,7 +958,7 @@ final class CinemaControls extends FrameLayout {
             long total=player.getDurationMs(), position=currentPosition(total);
             long delta;
             if (absolute) {
-                if (args==null) return false;
+                if (android.os.Build.VERSION.SDK_INT<24 || args==null) return false;
                 float seconds=args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,Float.NaN);
                 if (Float.isNaN(seconds) || Float.isInfinite(seconds)) return false;
                 delta=CinemaPolicy.seek(Math.round(seconds*1000d),0,total)-position;

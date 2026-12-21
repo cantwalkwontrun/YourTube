@@ -29,7 +29,7 @@ public class IconCardView extends BaseCardView {
 
     public IconCardView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(getStyledContext(context, attrs, defStyleAttr), attrs, defStyleAttr);
-        buildCardView(getImageCardViewStyle(context, attrs, defStyleAttr));
+        buildCardView(LeanbackCardStyle.resolve(context, attrs));
     }
 
     private void buildCardView(int styleResId) {
@@ -49,8 +49,7 @@ public class IconCardView extends BaseCardView {
         mValue = view.findViewById(R.id.text_option_value);
 
         TypedArray cardAttrs =
-                getContext().obtainStyledAttributes(
-                        styleResId, R.styleable.lbImageCardView);
+                LeanbackCardStyle.obtain(getContext(), styleResId);
         cardAttrs.recycle();
     }
 
@@ -74,23 +73,8 @@ public class IconCardView extends BaseCardView {
     }
 
     private static Context getStyledContext(Context context, AttributeSet attrs, int defStyleAttr) {
-        int style = getImageCardViewStyle(context, attrs, defStyleAttr);
+        int style = LeanbackCardStyle.resolve(context, attrs);
         return new ContextThemeWrapper(context, style);
-    }
-
-    private static int getImageCardViewStyle(Context context, AttributeSet attrs, int defStyleAttr) {
-        // Read style attribute defined in XML layout.
-        int style = null == attrs ? 0 : attrs.getStyleAttribute();
-        if (0 == style) {
-            // Not found? Read global ImageCardView style from Theme attribute.
-            TypedArray styledAttrs =
-                    context.obtainStyledAttributes(
-                            R.styleable.LeanbackTheme);
-            style = styledAttrs.getResourceId(
-                    R.styleable.LeanbackTheme_imageCardViewStyle, 0);
-            styledAttrs.recycle();
-        }
-        return style;
     }
 
     public IconCardView(Context context) {

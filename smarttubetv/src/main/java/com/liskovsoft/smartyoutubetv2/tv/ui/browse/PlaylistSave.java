@@ -22,6 +22,24 @@ import io.reactivex.schedulers.Schedulers;
 /** Saves to the signed-in account independently of the local or cast playback queue. */
 final class PlaylistSave {
     private final Activity host;
+    // Edits may outlive the sheet. Scope subscriptions to the host view.
+    private final io.reactivex.disposables.SerialDisposable edit=new io.reactivex.disposables.SerialDisposable();
+    private final android.view.View.OnAttachStateChangeListener detach=new android.view.View.OnAttachStateChangeListener(){
+        public void onViewAttachedToWindow(android.view.View v){}
+        public void onViewDetachedFromWindow(android.view.View v){
+            v.removeOnAttachStateChangeListener(this);
+            edit.dispose();
+        }
+    };
+    private void track(Disposable request){
+        edit.set(request);
+        android.view.View decor=host.getWindow().getDecorView();
+        if(!decor.isAttachedToWindow()){edit.dispose();return;}
+        if(!request.isDisposed())decor.addOnAttachStateChangeListener(detach);
+    }
+    private void finished(){
+        host.getWindow().getDecorView().removeOnAttachStateChangeListener(detach);
+    }
     private final String videoId;
     private final AppPrefs prefs;
     private final MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
@@ -45,7 +63,12 @@ final class PlaylistSave {
         return !host.isFinishing() && !host.isDestroyed() && Objects.equals(owner,account())
                 && !GeneralData.instance(host).isChildModeEnabled();
     }
-    private void load(boolean quick){
+    static void watchLater(Activity host,Video video){
+        if(video==null || TextUtils.isEmpty(video.videoId) || GeneralData.instance(host).isChildModeEnabled())return;
+        new PlaylistSave(host,video.videoId).load(true,true);
+    }
+    private void load(boolean quick){load(quick,false);}
+    private void load(boolean quick,boolean watchLater){
         if(!active())return;
         YourTubeDialog wait=new YourTubeDialog.Builder(host).setTitle("Save to playlist")
             .setView(new LoadingLogo(host)).setNegativeButton("Cancel",null).show();
@@ -56,7 +79,7 @@ final class PlaylistSave {
                 if(!active())return;
                 if(quick){
                     PlaylistInfo fallback=null;
-                    String last=prefs.getProfileData(key);
+                    String last=watchLater?"WL":prefs.getProfileData(key);
                     for(PlaylistInfo item:items){
                         if("WL".equals(item.getPlaylistId()))fallback=item;
                         if(!TextUtils.isEmpty(last) && last.equals(item.getPlaylistId())){fallback=item;break;}
@@ -64,15 +87,30 @@ final class PlaylistSave {
                     if(fallback!=null){
                         String title=fallback.getTitle();
                         if(fallback.isSelected())saved(title);
+                        else if(watchLater)addWatchLater();
                         else apply(Collections.singletonList(fallback),title);
                         return;
                     }
                 }
+                if(watchLater){PhoneNotice.show(host,"Watch later unavailable. Check your sign-in.");return;}
                 choose(items);
             },error->{wait.dismiss();if(active())PhoneNotice.show(host,"Check your connection and sign in to see playlists");});
         wait.setOnDismissListener(dialog->request.dispose());
     }
 
+    private void addWatchLater(){
+        if(!active())return;
+        track(api.addToPlaylistObserve("WL",videoId).ignoreElements()
+            .andThen(Observable.defer(()->active()?api.getPlaylistsInfoObserve(videoId):Observable.empty()))
+            .firstOrError().subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+            .doFinally(this::finished).subscribe(items->{
+                if(!active())return;
+                for(PlaylistInfo item:items){
+                    if("WL".equals(item.getPlaylistId()) && item.isSelected()){saved(item.getTitle());return;}
+                }
+                failed();
+            },error->failed()));
+    }
     private void choose(List<PlaylistInfo> items){
         LinearLayout rows=new LinearLayout(host);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -87,10 +125,10 @@ final class PlaylistSave {
             // Keep native CheckBox semantics even on TVs that disable RTL layouts.
             android.graphics.drawable.Drawable icon=box.getCompoundDrawablesRelative()[0];
             box.setButtonDrawable((android.graphics.drawable.Drawable)null);
-            android.graphics.drawable.Drawable check=host.getDrawable(com.liskovsoft.smartyoutubetv2.tv.R.drawable.yt_playlist_check).mutate();
+            android.graphics.drawable.Drawable check=androidx.core.content.ContextCompat.getDrawable(host,com.liskovsoft.smartyoutubetv2.tv.R.drawable.yt_playlist_check).mutate();
             int size=Math.round(23*unit);
             check.setBounds(0,0,size,size);
-            box.setGravity(android.view.Gravity.LEFT|android.view.Gravity.CENTER_VERTICAL);
+            box.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
             box.setCompoundDrawables(icon,null,check,null);
             box.setPadding(Math.round(4*unit),0,Math.round(10*unit),0);
             box.setChecked(item.isSelected());
@@ -120,31 +158,31 @@ final class PlaylistSave {
                 String title=name.getText().toString().trim();
                 if(!active())return;
                 if(title.isEmpty()){create();return;}
-                Observable.fromCallable(()->{
+                track(Observable.fromCallable(()->{
                     String id=com.liskovsoft.youtubeapi.service.YouTubeMediaItemService.instance().createPlaylist(title,videoId);
                     return id==null?"":id;
-                }).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).subscribe(id->{
+                }).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).doFinally(this::finished).subscribe(id->{
                     if(!active())return;
                     if(!id.isEmpty())prefs.setProfileData(key,id);
                     saved(title);
-                },error->failed());
+                },error->failed()));
             }).show();
     }
 
     private void apply(List<PlaylistInfo> changes,String quickTitle){
         if(!active())return;
-        Observable.fromIterable(changes).concatMap(item->{
+        track(Observable.fromIterable(changes).concatMap(item->{
             if(!active())return Observable.<Void>empty();
             String id=item.getPlaylistId();
             return (item.isSelected()?api.removeFromPlaylistObserve(id,videoId):api.addToPlaylistObserve(id,videoId))
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).doOnComplete(()->{
                     if(active() && !item.isSelected())prefs.setProfileData(key,id);
                 });
-        },1).observeOn(AndroidSchedulers.mainThread()).subscribe(ignored->{},error->failed(),()->{
+        },1).observeOn(AndroidSchedulers.mainThread()).doFinally(this::finished).subscribe(ignored->{},error->failed(),()->{
             if(!active())return;
             if(quickTitle!=null)saved(quickTitle);
             else PhoneNotice.show(host,"Playlists updated");
-        });
+        }));
     }
     private void saved(String title){
         if(active())PhoneNotice.show(host,"Saved to "+title,()->load(false));

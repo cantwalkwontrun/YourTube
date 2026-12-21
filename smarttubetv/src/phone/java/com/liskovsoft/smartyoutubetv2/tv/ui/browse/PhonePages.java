@@ -46,10 +46,10 @@ final class PhonePages {
         final PhoneFeed feed=new PhoneFeed();
         boolean searched;
         Page(int number,String query){this.number=number;this.query=query;}
-        boolean tab(){return PhoneTabs.DEFAULTS.contains(number) && query.isEmpty();}
+        boolean tab(){return PhoneTabs.ALL.contains(number) && query.isEmpty();}
     }
 
-    private final Page[] tabs=new Page[PhoneTabs.DOWNLOADS+1];
+    private final Page[] tabs=new Page[PhoneTabs.TRENDING+1];
     private final ArrayDeque<Page> parents=new ArrayDeque<>();
     Page current;
 

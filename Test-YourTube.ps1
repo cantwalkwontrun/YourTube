@@ -11,6 +11,12 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.data;
 public class Video {
  public String videoId, playlistId, remotePlaylistId, playlistParams;
  public int playlistIndex=-1;
+ public boolean fromQueue;
+ public static Video from(Video v){
+  Video copy=new Video(v.videoId);copy.playlistId=v.playlistId;copy.playlistIndex=v.playlistIndex;
+  copy.remotePlaylistId=v.remotePlaylistId;copy.playlistParams=v.playlistParams;copy.fromQueue=v.fromQueue;
+  return copy;
+ }
  public static Video from(String id){return new Video(id);}
  // Real Video equality compares hashes and mix status. These fixtures are all non-mix IDs.
  @Override public int hashCode(){return videoId.hashCode();}
@@ -147,8 +153,9 @@ foreach ($ram in @('true','false')) {
  if($LASTEXITCODE){throw "Queue test failed"}
 }
 $data=Get-Content "$b/SuiteFiles.java" -Raw
-$codec=$data.Substring($data.IndexOf('static JSONObject encode'),$data.IndexOf('private void export')-$data.IndexOf('static JSONObject encode'))
+$codec=$data.Substring($data.IndexOf('private static final String NATIVE'),$data.IndexOf('private void export')-$data.IndexOf('private static final String NATIVE'))
 @"
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import java.util.*; import org.json.*; import com.liskovsoft.smartyoutubetv2.common.app.models.data.*;
 public class Check {
  static final String FORMAT="youtube-master-suite-channel-filters";
@@ -203,8 +210,6 @@ public class Check {
  System.out.println("Channel round trip, fixed days, source units and duplicate rejection passed");
  }}
 "@|Set-Content "$out/Check.java"
-javac -cp "$cp" -d "$out" $l "$out/Check.java" "$out/Utils.java" "$out/Video.java";if($LASTEXITCODE -eq 0){java -ea -cp "$out;$cp" Check}
-if($LASTEXITCODE){throw "Suite tests failed"}
 @"
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import java.util.*; import org.json.*;
@@ -213,7 +218,9 @@ class SuiteFiles {
  $codec
 }
 "@ | Set-Content "$out/SuiteFiles.java" -Encoding Ascii
-javac -encoding UTF-8 -cp "$cp" -d "$out" "$out/SuiteFiles.java" "$b/SettingsSearch.java" "$b/HomeFilters.java" "$b/SettingsSchema.java" "$test/SettingsChecks.java"
+javac -encoding UTF-8 -cp "$cp" -d "$out" $l "$out/Check.java" "$out/Utils.java" "$out/Video.java" "$out/SuiteFiles.java" "$b/SettingsSearch.java" "$b/HomeFilters.java" "$b/SettingsSchema.java" "$test/SettingsChecks.java"
 if($LASTEXITCODE){throw "Settings checks failed to compile"}
+java -ea -cp "$out;$cp" com.liskovsoft.smartyoutubetv2.tv.ui.browse.Check
+if($LASTEXITCODE){throw "Suite tests failed"}
 java -ea -cp "$out;$cp" com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsChecks
 if($LASTEXITCODE){throw "Settings checks failed"}

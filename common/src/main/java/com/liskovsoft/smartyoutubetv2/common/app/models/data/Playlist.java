@@ -16,6 +16,26 @@ public class Playlist {
     private final List<Video> mPlaylist;
     private final List<Video> mSyncedItems;
     private int mCurrentIndex;
+    private boolean loopQueue;
+
+    public boolean isLoopingQueue() { return loopQueue && mPlaylist.size() > 1; }
+
+    public boolean queueControl(long expected, String action) {
+        if (expected != mOrderRevision || mPlaylist.size() < 2) return false;
+        if ("shuffleQueue".equals(action)) {
+            // Shuffle the remaining run, preserving every occurrence and the playing object.
+            int from = mCurrentIndex + 1;
+            if (mPlaylist.size() - from < 2) return false;
+            List<Video> tail = mPlaylist.subList(from, mPlaylist.size());
+            Video first = tail.get(0);
+            Collections.shuffle(tail);
+            if (tail.get(0) == first) Collections.rotate(tail, 1);
+        } else if ("loopQueue".equals(action)) {
+            loopQueue = !loopQueue;
+        } else return false;
+        changed();
+        return true;
+    }
     private static Playlist sInstance;
 
     private Playlist() {
@@ -37,6 +57,44 @@ public class Playlist {
     // Playback progress changes are not structural queue changes.
     private long mOrderRevision;
     public long orderRevision() { return mOrderRevision; }
+
+    /** Resolve a selection against the same snapshot the user saw. */
+    public Video selectQueueRow(long revision, int index, String videoId) {
+        if (revision != mOrderRevision || index < 0 || index >= mPlaylist.size()) return null;
+        Video item = mPlaylist.get(index);
+        if (item == null || videoId == null || !videoId.equals(item.videoId)) return null;
+        // A retained browse card can have been queued again. In that case
+        // give the selected occurrence its own identity through player dispatch.
+        for (int i = 0; i < mPlaylist.size(); i++) {
+            if (i != index && mPlaylist.get(i) == item) {
+                item = Video.from(item);
+                mPlaylist.set(index, item);
+                mUpcoming = null;
+                break;
+            }
+        }
+        item.fromQueue = true;
+        return item;
+    }
+
+    /** Absolute row edits keep playback on the exact occurrence, even with repeated IDs. */
+    public boolean editQueueRow(long revision, int index, String videoId, int delta) {
+        if (revision != mOrderRevision || index < 0 || index >= mPlaylist.size() ||
+                delta < -index || delta >= mPlaylist.size() - index) return false;
+        Video item = mPlaylist.get(index);
+        if (item == null || videoId == null || !videoId.equals(item.videoId)) return false;
+        if (index == mCurrentIndex && delta == 0) return false;
+        int target = index + delta;
+        mPlaylist.remove(index);
+        if (delta != 0) mPlaylist.add(target, item);
+        if (index == mCurrentIndex) mCurrentIndex = target;
+        else {
+            if (index < mCurrentIndex) mCurrentIndex--;
+            if (delta != 0 && target <= mCurrentIndex) mCurrentIndex++;
+        }
+        changed();
+        return true;
+    }
 
     public boolean editOccurrence(long revision, int index, String videoId, int delta) {
         if (revision != mOrderRevision || index < 0 || index >= mPlaylist.size() - mCurrentIndex - 1) return false;
@@ -62,15 +120,21 @@ public class Playlist {
     }
 
     private void changed() {
+        if (mPlaylist.size() < 2) loopQueue = false;
         mOrderRevision++;
-        // Never evict current or upcoming items. A long phone queue is authoritative.
+        mRevision++;
+        mUpcoming = null;
+    }
+
+    private void advanced() {
+        // Moving a row above the cursor is not a playback advance.
+        // Only prune previous rows on forward playback transitions.
         int excess = Math.min(mCurrentIndex, mPlaylist.size() - mPlaylistMaxSize);
         if (excess > 0) {
             mPlaylist.subList(0, excess).clear();
             mCurrentIndex -= excess;
         }
-        mRevision++;
-        mUpcoming = null;
+        changed();
     }
 
     public void clear() {
@@ -125,7 +189,7 @@ public class Playlist {
             mPlaylist.subList(mCurrentIndex + 1, selected < 0 ? mPlaylist.size() : selected + 1).clear();
             mPlaylist.add(++mCurrentIndex, video);
         }
-        changed();
+        advanced();
         stripPrevItem();
     }
 
@@ -227,6 +291,7 @@ public class Playlist {
      * @return The next video in the playlist.
      */
     public Video getNext() {
+        if (isLoopingQueue() && mCurrentIndex == mPlaylist.size() - 1) return mPlaylist.get(0);
         if (mCurrentIndex >= 0 && (mCurrentIndex + 1) < mPlaylist.size()) {
             return mPlaylist.get(mCurrentIndex + 1);
         }
@@ -257,7 +322,7 @@ public class Playlist {
         // A direct queue selection carries the actual object. Prefer it to equals().
         int index = -1;
         if (video == getCurrent()) return;
-        if (video == getNext()) index = mCurrentIndex + 1;
+        if (video == getNext()) index = (mCurrentIndex + 1) % mPlaylist.size();
         if (index < 0) {
             for (int i = mPlaylist.size() - 1; i >= 0; i--) {
                 if (video == mPlaylist.get(i)) { index = i; break; }
@@ -277,8 +342,10 @@ public class Playlist {
             mPlaylist.add(video);
             index = mPlaylist.size() - 1;
         }
+        boolean forward = index > mCurrentIndex;
         mCurrentIndex = index;
-        changed();
+        if (forward) advanced();
+        else changed();
         stripPrevItem();
     }
 

@@ -1,8 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters.settings;
 
 import android.content.Context;
-import android.text.TextUtils;
-import androidx.core.content.ContextCompat;
+import com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.SegmentAction;
@@ -42,7 +41,7 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         appendActionsCategory(settingsPresenter);
         appendColorMarkersCategory(settingsPresenter);
         appendIgnoreShortSegmentsCategory(settingsPresenter);
-        appendMiscCategory(settingsPresenter);
+        appendPlaybackAndServerSwitches(settingsPresenter);
         appendLinks(settingsPresenter);
 
         settingsPresenter.showDialog(getContext().getString(R.string.content_block_provider), () -> {
@@ -77,7 +76,7 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         for (SegmentAction action : actions) {
             if (com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment.CATEGORY_POI_HIGHLIGHT.equals(action.segmentCategory)) continue;
             options.add(UiOptionItem.from(
-                    getColoredString(mSponsorBlockData.getLocalizedRes(action.segmentCategory), mSponsorBlockData.getColorRes(action.segmentCategory)),
+                    categoryLabel(action.segmentCategory),
                     optionItem -> {
                         AppDialogPresenter dialogPresenter = AppDialogPresenter.instance(getContext());
 
@@ -112,7 +111,7 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         List<OptionItem> options = new ArrayList<>();
 
         for (String segmentCategory : mSponsorBlockData.getAllCategories()) {
-            options.add(UiOptionItem.from(getColoredString(mSponsorBlockData.getLocalizedRes(segmentCategory), mSponsorBlockData.getColorRes(segmentCategory)),
+            options.add(UiOptionItem.from(categoryLabel(segmentCategory),
                     optionItem -> {
                         if (optionItem.isSelected()) {
                             mSponsorBlockData.enableColorMarker(segmentCategory);
@@ -142,23 +141,15 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendSingleButton(webSiteOption);
     }
 
-    private void appendMiscCategory(AppDialogPresenter settingsPresenter) {
-        List<OptionItem> options = new ArrayList<>();
-        
-        options.add(UiOptionItem.from(getContext().getString(R.string.paid_content_notification),
+    private void appendPlaybackAndServerSwitches(AppDialogPresenter settingsPresenter) {
+        settingsPresenter.appendSingleSwitch(UiOptionItem.from(getContext().getString(R.string.paid_content_notification),
                 optionItem -> mSponsorBlockData.setPaidContentNotificationEnabled(optionItem.isSelected()),
                 mSponsorBlockData.isPaidContentNotificationEnabled()));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.skip_each_segment_once),
+        settingsPresenter.appendSingleSwitch(UiOptionItem.from(getContext().getString(R.string.skip_each_segment_once),
                 optionItem -> mSponsorBlockData.setDontSkipSegmentAgainEnabled(optionItem.isSelected()),
                 mSponsorBlockData.isDontSkipSegmentAgainEnabled()));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.content_block_alt_server),
-                getContext().getString(R.string.content_block_alt_server_desc),
-                optionItem -> mSponsorBlockData.enableAltServer(optionItem.isSelected()),
-                mSponsorBlockData.isAltServerEnabled()));
-
-        settingsPresenter.appendCheckedCategory(getContext().getString(R.string.player_other), options);
     }
 
     private void appendExcludeChannelButton(AppDialogPresenter settingsPresenter) {
@@ -171,9 +162,7 @@ public class SponsorBlockSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendSingleButton(AppDialogUtil.createExcludeFromContentBlockButton(getContext(), video, MediaServiceManager.instance(), settingsPresenter::closeDialog));
     }
 
-    private CharSequence getColoredString(int strResId, int colorResId) {
-        String origin = getContext().getString(strResId);
-        CharSequence colorMark = Utils.color("●", ContextCompat.getColor(getContext(), colorResId));
-        return TextUtils.concat( colorMark, " ", origin);
+    private CharSequence categoryLabel(String key) {
+        return SponsorCategoryIcons.label(getContext(),key,getContext().getString(mSponsorBlockData.getLocalizedRes(key)));
     }
 }

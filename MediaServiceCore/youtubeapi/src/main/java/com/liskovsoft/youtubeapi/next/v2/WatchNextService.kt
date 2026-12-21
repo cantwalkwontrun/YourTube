@@ -21,6 +21,7 @@ import com.liskovsoft.youtubeapi.next.v2.gen.getLikeCount
 import com.liskovsoft.youtubeapi.next.v2.gen.isEmpty
 import com.liskovsoft.youtubeapi.next.v2.impl.MediaItemMetadataImpl
 import com.liskovsoft.youtubeapi.service.YouTubeSignInService
+import com.liskovsoft.youtubeapi.service.AvatarCandidates
 
 internal open class WatchNextService {
     private var mWatchNextApi = RetrofitHelper.create(WatchNextApi::class.java)
@@ -29,14 +30,22 @@ internal open class WatchNextService {
     // Reading an avatar must never run the playback subscription reconciliation.
     fun getCardAvatar(videoId: String, channelId: String?): String? {
         if (!channelId.isNullOrEmpty()) {
-            ChannelGroupServiceImpl.getSubscribedChannelGroup().findItem(channelId)?.iconUrl
-                ?.takeIf { it.isNotBlank() }?.let { return it }
+            runCatching { ChannelGroupServiceImpl.subscribedAvatar(channelId) }
+                .getOrNull()?.takeIf { AvatarCandidates.usable(it) }?.let { return it }
         }
-        val result = getWatchNext(videoId, null, 0, null) ?: return null
-        val info = MediaItemMetadataImpl(result)
-        if (!info.getVideoId().isNullOrEmpty() && info.getVideoId() != videoId) return null
-        if (!channelId.isNullOrEmpty() && !info.getChannelId().isNullOrEmpty() && channelId != info.getChannelId()) return null
-        return info.getAuthorImageUrl()
+        val info = runCatching { getWatchNext(videoId, null, 0, null)?.let { MediaItemMetadataImpl(it) } }.getOrNull()
+        if (info != null && (info.getVideoId().isNullOrEmpty() || info.getVideoId() == videoId) &&
+            (channelId.isNullOrEmpty() || info.getChannelId().isNullOrEmpty() || channelId == info.getChannelId())) {
+            info.getAuthorImageUrl()?.takeIf { AvatarCandidates.usable(it) }?.let { return it }
+            return channelAvatar(channelId ?: info.getChannelId())
+        }
+        return channelAvatar(channelId)
+    }
+
+    private fun channelAvatar(channelId: String?): String? {
+        if (channelId == null || !channelId.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) return null
+        return com.liskovsoft.googleapi.youtubedata3.YouTubeDataServiceInt
+            .getChannelMetadata(channelId)?.firstOrNull()?.cardImageUrl?.takeIf { AvatarCandidates.usable(it) }
     }
 
     fun getMetadata(videoId: String): MediaItemMetadata? {

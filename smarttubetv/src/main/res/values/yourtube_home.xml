@@ -120,8 +120,4 @@
         <item>Hide videos with an AI or synthetic content disclosure from YouTube.</item>
     </string-array>
     <string name="yt_scope">Larger percentages show bigger thumbnails and fewer videos per row in the library. For Home, change Grid size under Screen and player.</string>
-    <string name="yt_all">All videos</string>
-    <string name="yt_filter_count">Home filters · %1$d active</string>
-    <string name="yt_unwatched">Unwatched</string>
-    <string name="yt_watched_limit">Under %1$d%% watched</string>
 </resources>

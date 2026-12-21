@@ -1,0 +1,3 @@
+<resources>
+    <item name="app_icon_alt" type="mipmap">@mipmap/app_icon</item>
+</resources>

@@ -17,7 +17,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.preference;
 
 import android.app.Fragment;
-import android.os.Build;
 import androidx.preference.DialogPreference;
 import androidx.preference.Preference;
 
@@ -29,9 +28,7 @@ public class LeanbackPreferenceDialogFragment extends Fragment {
     private DialogPreference mPreference;
 
     public LeanbackPreferenceDialogFragment() {
-        if (Build.VERSION.SDK_INT >= 21) {
-            LeanbackPreferenceFragmentTransitionHelperApi21.addTransitions(this);
-        }
+        LeanbackPreferenceFragmentTransitionHelperApi21.addTransitions(this);
     }
 
     // MOD: Fix Android 9 error by allowing null fragments

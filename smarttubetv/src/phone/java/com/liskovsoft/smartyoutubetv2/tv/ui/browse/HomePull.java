@@ -10,6 +10,8 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
 /** Drag feedback is independent of whether a network refresh is allowed. */
+// Created only in code with required runtime dependencies. No XML inflation.
+@android.annotation.SuppressLint("ViewConstructor")
 final class HomePull extends FrameLayout {
     interface Home {
         boolean visible();
@@ -103,6 +105,8 @@ final class HomePull extends FrameLayout {
         return false;
     }
 
+    // Intercepted scroll gestures only. Taps go to the child controls.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e){
         if(swiping){
             float dx=e.getX()-x;

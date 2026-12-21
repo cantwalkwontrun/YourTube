@@ -33,7 +33,7 @@ final class UpdateWelcome {
         logo.setImageResource(R.mipmap.yourtube_wordmark);
         panel.addView(logo,(int)(210*scale),(int)(60*scale));
         TextView title=new TextView(host);
-        title.setText("Updated to v"+app.versionName);
+        title.setText(host.getString(R.string.yt_ui_updated,app.versionName));
         title.setTextColor(0xffffffff);
         title.setTextSize(20);
         title.setGravity(Gravity.CENTER);

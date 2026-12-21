@@ -85,6 +85,7 @@ public class RadioListPreferenceDialogFragment extends LeanbackListPreferenceDia
             if (index == RecyclerView.NO_POSITION) {
                 return;
             }
+            final CharSequence previous = mSelectedValue;
             final CharSequence entry = mEntryValues[index];
             final ListPreference preference = (ListPreference) getPreference();
             if (index >= 0 && preference != null) {
@@ -95,7 +96,9 @@ public class RadioListPreferenceDialogFragment extends LeanbackListPreferenceDia
                 }
             }
 
-            notifyDataSetChanged();
+            for (int i = 0; i < mEntryValues.length; i++) {
+                if (i == index || mEntryValues[i].equals(previous)) notifyItemChanged(i);
+            }
         }
     }
 }

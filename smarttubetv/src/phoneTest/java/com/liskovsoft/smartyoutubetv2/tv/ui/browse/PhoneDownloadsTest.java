@@ -9,6 +9,19 @@ import static org.junit.Assert.*;
 public class PhoneDownloadsTest {
     @Rule public final TemporaryFolder temp=new TemporaryFolder();
 
+    @Test public void unknownLengthTransferCannotSpendReserve(){
+        long mib=1024L*1024;
+        assertEquals(36*mib,PhoneDownloads.budget(100*mib));
+        assertEquals(0,PhoneDownloads.budget(64*mib));
+        assertEquals(0,PhoneDownloads.budget(8*mib));
+    }
+
+    @Test public void rejectsMismatchedOrLiveDownload(){
+        assertFalse(PhoneDownloads.matchingVideo("original","trailer",false));
+        assertFalse(PhoneDownloads.matchingVideo("original","original",true));
+        assertTrue(PhoneDownloads.matchingVideo("original","original",false));
+    }
+
     @Test public void removesOnlyUnpairedFilesInCurrentDirectory() throws Exception {
         File dir=temp.newFolder("current");
         File other=temp.newFolder("other");

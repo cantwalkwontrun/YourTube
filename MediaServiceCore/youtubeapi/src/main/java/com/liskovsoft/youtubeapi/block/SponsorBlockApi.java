@@ -10,15 +10,7 @@ import retrofit2.http.Query;
 @WithJsonPath
 public interface SponsorBlockApi {
     String ACTIONS = "?actionType=skip&actionType=mute&actionType=poi&actionType=chapter&actionType=full";
-    @GET(SponsorBlockApiHelper.SEGMENTS_URL)
-    Call<SegmentList> getSegments(@Query("videoID") String videoId);
-
-    @GET(SponsorBlockApiHelper.SEGMENTS_URL + ACTIONS)
-    Call<SegmentList> getSegments(@Query("videoID") String videoId, @Query(value = "categories", encoded = true) String categoriesJsonArray);
-
-    @GET(SponsorBlockApiHelper.SEGMENTS_URL2)
-    Call<SegmentList> getSegments2(@Query("videoID") String videoId);
-
-    @GET(SponsorBlockApiHelper.SEGMENTS_URL2 + ACTIONS)
-    Call<SegmentList> getSegments2(@Query("videoID") String videoId, @Query(value = "categories", encoded = true) String categoriesJsonArray);
+    @GET
+    Call<SegmentList> read(@retrofit2.http.Url String url, @Query("videoID") String videoId,
+                           @Query("categories") String categories);
 }

@@ -83,13 +83,13 @@ public final class CastJournal {
 
     private static byte[] boundedLine(String line) {
         // Rotation alone cannot contain an event that exceeds an entire file.
-        byte[] text=line.substring(0,Math.min(line.length(),LIMIT)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] text=line.substring(0,Math.min(line.length(),LIMIT)).getBytes(java.nio.charset.Charset.forName("UTF-8"));
         if (text.length<LIMIT) {
             byte[] result=java.util.Arrays.copyOf(text,text.length+1);
             result[text.length]='\n';
             return result;
         }
-        byte[] suffix=" [truncated]\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] suffix=" [truncated]\n".getBytes(java.nio.charset.Charset.forName("UTF-8"));
         int end=LIMIT-suffix.length;
         while (end>0 && (text[end]&0xc0)==0x80) end--;
         byte[] result=java.util.Arrays.copyOf(text,end+suffix.length);

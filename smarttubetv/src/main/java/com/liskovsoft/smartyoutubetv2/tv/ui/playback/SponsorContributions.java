@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions;
+import com.liskovsoft.youtubeapi.block.SponsorBlockService;
 import android.util.AtomicFile;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
@@ -17,7 +19,16 @@ import javax.net.ssl.HttpsURLConnection;
 final class SponsorContributions {
     private static final AtomicBoolean pending = new AtomicBoolean();
     private final AtomicFile draft, identity;
-    private final String video, profile, agent;
+    private final String video, profile, agent,server;
+    private final Context app;
+    private final File dir;
+    java.util.List<String> drafts(){
+        java.util.Set<String> ids=new java.util.TreeSet<>();
+        String[] files=dir.list();
+        if(files!=null && sameProfile())for(String name:files)
+            if(name.matches("[A-Za-z0-9_-]{11}[.]json([.]bak)?"))ids.add(name.substring(0,11));
+        return new java.util.ArrayList<>(ids);
+    }
 
     SponsorContributions(Context context) { this(context,null); }
 
@@ -25,7 +36,9 @@ final class SponsorContributions {
         if (video!=null && !video.matches("[A-Za-z0-9_-]{11}")) throw new IllegalArgumentException();
         this.video=video;
         profile=owner();
-        File dir=new File(context.getNoBackupFilesDir(),"segments/"+profile);
+        app=context.getApplicationContext();
+        server=SponsorServiceOptions.base(app);
+        dir=new File(context.getNoBackupFilesDir(),(SponsorServiceOptions.beta(app)?"test-segments/":"segments/")+profile);
         identity=new AtomicFile(new File(dir,"contributor"));
         draft=video==null?null:new AtomicFile(new File(dir,video+".json"));
         String version="1";
@@ -39,7 +52,7 @@ final class SponsorContributions {
         return a==null || a.isEmpty()?"guest":AppPrefs.accountKey(a);
     }
 
-    boolean sameProfile() { return profile.equals(owner()); }
+    boolean sameProfile() { return profile.equals(owner()) && server.equals(SponsorServiceOptions.base(app)); }
 
     private static void write(AtomicFile file,String value) throws IOException {
         File dir=file.getBaseFile().getParentFile();
@@ -150,6 +163,7 @@ final class SponsorContributions {
 
     // Invoked only by an explicit confirmation. Never retry, follow redirects or log requests.
     private void send(StudioDrafts value,long duration,String uuid,int type,String category,Callback callback) {
+        if (SponsorServiceOptions.custom(app)){callback.result(false,"Custom servers are read-only.");return;}
         if (video==null || !sameProfile() || !pending.compareAndSet(false,true)) {
             callback.result(false,"Profile changed or another contribution is in progress.");
             return;
@@ -164,7 +178,7 @@ final class SponsorContributions {
                         SponsorDraft.voteQuery(uuid,video,id,type,category);
                 byte[] data=value!=null?value.submission(video,id,duration,agent).toString()
                         .getBytes(StandardCharsets.UTF_8):new byte[0];
-                connection=(HttpsURLConnection)new URL("https://sponsor.ajay.app/api/"+endpoint).openConnection();
+                connection=(HttpsURLConnection)new URL((SponsorBlockService.BETA.equals(server)?server:SponsorBlockService.MAIN)+"/api/"+endpoint).openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false);
                 connection.setRequestMethod("POST");
@@ -191,7 +205,10 @@ final class SponsorContributions {
                     status==403?"SponsorBlock declined this action. Check permissions and guidelines.":
                     status==400?"SponsorBlock rejected these details. Check the category and times.":
                     "Result unknown. Check SponsorBlock before trying again.";
-            callback.result(success,message);
+            if(success && value==null && category==null)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(sameProfile())SponsorServiceOptions.vote(app,uuid,type);
+            });
+            callback.result(success,SponsorBlockService.BETA.equals(server)?"Test server · "+message:message);
         },"SponsorBlock manual contribution").start();
     }
 }

@@ -20,6 +20,11 @@ public final class SponsorAccount {
         Access valid=()->!host.isFinishing() && !host.isDestroyed() && access.active() &&
                 !GeneralData.instance(host).isChildModeEnabled() && store.sameProfile();
         if (!valid.active()) return;
+        if(com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.beta(host) ||
+                com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.custom(host)){
+            Toast.makeText(host,"Switch to the official service to manage your contributor ID.",Toast.LENGTH_LONG).show();
+            return;
+        }
         boolean linked=store.linked();
         new YourTubeDialog.Builder(host).setTitle("SponsorBlock   ·   Contributor account")
             .setMessage(linked?"Private ID saved for this profile. Submissions and votes use this account.":

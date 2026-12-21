@@ -5,6 +5,12 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class SegmentStudioTest {
+    @Test public void skipOrMuteMustReachInsideWindowBeforeEnd() {
+        assertTrue(SegmentStudio.missedWindow("skip",10120,10100));
+        assertTrue(SegmentStudio.missedWindow("mute",10100,10100));
+        assertFalse(SegmentStudio.missedWindow("mute",10099,10100));
+        assertFalse(SegmentStudio.missedWindow("poi",10100,10100));
+    }
     private static final String ID="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final long LENGTH=600000;
     private final StudioDrafts group=new StudioDrafts();

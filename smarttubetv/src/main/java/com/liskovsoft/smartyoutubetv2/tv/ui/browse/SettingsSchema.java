@@ -113,6 +113,11 @@ final class SettingsSchema {
         }
 
         JSONObject channels=value.getJSONObject("channels");
+        validateChannels(channels);
+        return value;
+    }
+
+    static void validateChannels(JSONObject channels) throws JSONException {
         for (Iterator<String> it=channels.keys();it.hasNext();) {
             String key=it.next();
             require(!key.trim().isEmpty() && key.length()<=320);
@@ -128,7 +133,6 @@ final class SettingsSchema {
             for (Iterator<String> keys=rule.keys();keys.hasNext();)
                 require(Arrays.asList("name","age","enabled","blockedAge","sourceUnit").contains(keys.next()));
         }
-        return value;
     }
 
     private static String label(String key) {

@@ -14,7 +14,8 @@ import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService
 
 internal object FormatInfoWrapper {
     private enum class ProviderType { INNERTUBE, LEGACY }
-    private var mCachedFormatInfo: MediaItemFormatInfo? = null
+    private var cachedGeneration = -1L
+    @Volatile private var mCachedFormatInfo: MediaItemFormatInfo? = null
     private val mInnertubeProvider: (AppClient, String, String?) -> MediaItemFormatInfo? =
         { client, videoId, clickTrackingParams -> getFormatInfoInnertube(client, videoId, clickTrackingParams) }
     private val mLegacyProvider: (AppClient, String, String?) -> MediaItemFormatInfo? =
@@ -51,10 +52,11 @@ internal object FormatInfoWrapper {
             synchronized(lock) {
                 //videoId = "K04WmBtVsOs"; // the testing video: Memories of Memories
 
+                val owner = MediaServicePrefs.generation
                 val cachedFormatInfo = getCachedFormatInfo(videoId)
 
                 if (cachedFormatInfo != null) {
-                    return cachedFormatInfo
+                    return cachedFormatInfo.takeIf { owner == MediaServicePrefs.generation }
                 }
 
                 checkSigned()
@@ -63,6 +65,8 @@ internal object FormatInfoWrapper {
 
                 mIsUnplayable = formatInfo?.isUnplayable ?: true
 
+                if (owner != MediaServicePrefs.generation) return null
+                cachedGeneration = owner
                 setCachedFormatInfo(formatInfo, clickTrackingParams)
 
                 return formatInfo
@@ -84,7 +88,20 @@ internal object FormatInfoWrapper {
     }
 
     @JvmStatic
+    fun getDownloadFormat(videoId: String): MediaItemFormatInfo? = synchronized(lock) {
+        val owner = MediaServicePrefs.generation
+        checkSigned()
+        // A streaming-only cache entry is not a usable offline format.
+        val client = CLIENT_LIST.first { it != mActualClient && it.second == ProviderType.LEGACY }
+        AppService.instance().resetClientPlaybackNonce()
+        getProvider(client)(client.first, videoId, null)?.takeIf {
+            owner == MediaServicePrefs.generation && it.videoId == videoId && !it.isLive
+        }
+    }
+
+    @JvmStatic
     fun resetClient() {
+        invalidateCache()
         resetClientInt()
         PoTokenGate.resetCache()
     }
@@ -169,6 +186,7 @@ internal object FormatInfoWrapper {
     }
 
     private fun getCachedFormatInfo(videoId: String?): MediaItemFormatInfo? {
+        if (cachedGeneration != MediaServicePrefs.generation) return null
         return mCachedFormatInfo?.takeIf { videoId != null && it.getVideoId() == videoId && it.isCacheActual() }
     }
 

@@ -78,8 +78,9 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
         for(int i=0;i<feed.getChildCount();i++){
             View other=feed.getChildAt(i);
             if(other==row)continue;
-            float middle=other.getTop()+other.getHeight()/2f;
-            boolean before=i<from && centre<middle,after=i>from && centre>middle;
+            // Move as soon as the dragged centre enters the target row.
+            boolean before=i<from && centre<other.getBottom();
+            boolean after=i>from && centre>=other.getTop();
             if(before)to=Math.min(to,i);
             if(after)to=i;
             other.setTranslationY(before?row.getHeight():after?-row.getHeight():0);

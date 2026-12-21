@@ -33,7 +33,7 @@ public final class PhoneNotice {
         lp.bottomMargin=unit*13;
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(change!=null){
-            toast.setText(text+"     Change");
+            toast.setText(host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_ui_change,text));
             toast.setOnClickListener(v->{root.removeView(toast);change.run();});
         }
         root.addView(toast,lp);

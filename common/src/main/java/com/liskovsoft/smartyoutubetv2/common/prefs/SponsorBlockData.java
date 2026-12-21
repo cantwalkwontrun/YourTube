@@ -78,7 +78,7 @@ public class SponsorBlockData {
         mSegmentColorMapping.put(SponsorSegment.CATEGORY_MUSIC_OFF_TOPIC, R.color.orange_peel);
         mSegmentColorMapping.put(SponsorSegment.CATEGORY_PREVIEW_RECAP, R.color.light_blue);
         mSegmentColorMapping.put(SponsorSegment.CATEGORY_POI_HIGHLIGHT, R.color.light_pink);
-        mSegmentColorMapping.put(SponsorSegment.CATEGORY_HOOK, R.color.orange_peel);
+        mSegmentColorMapping.put(SponsorSegment.CATEGORY_HOOK, R.color.sponsor_hook);
         mSegmentColorMapping.put(SponsorSegment.CATEGORY_FILLER, R.color.electric_violet);
     }
 
@@ -248,7 +248,10 @@ public class SponsorBlockData {
     }
 
     private void restoreState() {
-        String data = mAppPrefs.readAppData(SPONSOR_BLOCK_DATA);
+        restoreState(mAppPrefs.readAppData(SPONSOR_BLOCK_DATA));
+    }
+
+    private void restoreState(String data) {
 
         String[] split = Helpers.splitData(data);
 
@@ -308,6 +311,12 @@ public class SponsorBlockData {
                 }
             }
         }
+    }
+
+    public void resetPlaybackDefaults(){
+        mActions.clear();
+        restoreState(null);
+        persistState();
     }
 
     private void persistState() {

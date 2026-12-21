@@ -1093,43 +1093,37 @@ public class AppDialogUtil {
         List<OptionItem> options = new ArrayList<>();
 
         for (PlaylistInfo playlistInfo : playlistInfos) {
-            options.add(UiOptionItem.from(
-                    playlistInfo.getTitle(),
-                    (item) -> {
-                        if (playlistInfo instanceof YouTubePlaylistInfo) {
-                            ((YouTubePlaylistInfo) playlistInfo).setSelected(item.isSelected());
-                        }
-                        addRemoveFromPlaylist(context, video, callback, playlistInfo.getPlaylistId(), item.isSelected());
-                        GeneralData.instance(context).setLastPlaylistId(playlistInfo.getPlaylistId());
-                        GeneralData.instance(context).setLastPlaylistTitle(playlistInfo.getTitle());
-                    },
-                    playlistInfo.isSelected() || Helpers.equals(playlistInfo.getPlaylistId(), video.playlistId)));
+            String id = playlistInfo.getPlaylistId();
+            boolean[] selected = {playlistInfo.isSelected() || Helpers.equals(id, video.playlistId)};
+            boolean[] pending = {false};
+            long generation = com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration();
+            options.add(UiOptionItem.confirmedSwitch(playlistInfo.getTitle(), null, item -> {
+                if (pending[0] || video == null || generation != com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration()) return;
+                boolean add = item.isSelected();
+                MediaItemService api = YouTubeMediaItemService.instance();
+                Observable<Void> edit = add ? api.addToPlaylistObserve(id,
+                        video.mediaItem != null ? video.mediaItem : SimpleMediaItem.from(video))
+                        : api.removeFromPlaylistObserve(id, video.videoId);
+                pending[0] = true;
+                RxHelper.execute(edit, error -> {
+                    pending[0] = false;
+                    MessageHelpers.showLongMessage(context, "Could not confirm playlist change");
+                }, () -> {
+                    pending[0] = false;
+                    if (generation != com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration()) return;
+                    selected[0] = add;
+                    if (playlistInfo instanceof YouTubePlaylistInfo) ((YouTubePlaylistInfo) playlistInfo).setSelected(add);
+                    GeneralData.instance(context).setLastPlaylistId(id);
+                    GeneralData.instance(context).setLastPlaylistTitle(playlistInfo.getTitle());
+                    if (!add && callback != null && Helpers.equals(video.playlistId, id)) {
+                        callback.onItemAction(video, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
+                    }
+                    MessageHelpers.showMessage(context, context.getString(add ? R.string.added_to : R.string.removed_from, playlistInfo.getTitle()));
+                });
+            }, () -> selected[0]));
         }
 
         dialogPresenter.appendCheckedCategory(context.getString(R.string.dialog_add_to_playlist), options);
-    }
-
-    private static void addRemoveFromPlaylist(Context context, Video video, VideoMenuCallback callback, String playlistId, boolean add) {
-        if (video == null) {
-            return;
-        }
-
-        Observable<Void> editObserve;
-        MediaItemService itemManager = YouTubeMediaItemService.instance();
-
-        if (add) {
-            MediaItem mediaItem = video.mediaItem != null ? video.mediaItem : SimpleMediaItem.from(video);
-            editObserve = itemManager.addToPlaylistObserve(playlistId, mediaItem);
-        } else {
-            // Check that the current video belongs to the right section
-            if (callback != null && Helpers.equals(video.playlistId, playlistId)) {
-                callback.onItemAction(video, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
-            }
-            editObserve = itemManager.removeFromPlaylistObserve(playlistId, video.videoId);
-        }
-
-        // Handle error: Maximum playlist size exceeded (> 5000 items)
-        RxHelper.execute(editObserve, error -> MessageHelpers.showLongMessage(context, error.getMessage()));
     }
 
     public static void showPlaylistOrderDialog(Context context, Video video, Runnable onClose) {

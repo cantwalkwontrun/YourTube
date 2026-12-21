@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.vineyard.videoview;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.vineyard.LeanbackCardStyle;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
@@ -34,7 +35,7 @@ public class VideoCardView extends BaseCardView {
 
     public VideoCardView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(getStyledContext(context, attrs, defStyleAttr), attrs, defStyleAttr);
-        buildImageCardView(getImageCardViewStyle(context, attrs, defStyleAttr));
+        buildImageCardView(LeanbackCardStyle.resolve(context, attrs));
     }
 
     @Override
@@ -70,7 +71,7 @@ public class VideoCardView extends BaseCardView {
         mInfoArea = view.findViewById(R.id.info_field);
 
         TypedArray cardAttrs =
-                getContext().obtainStyledAttributes(styleResId, R.styleable.lbImageCardView);
+                LeanbackCardStyle.obtain(getContext(), styleResId);
         int cardType =
                 cardAttrs.getInt(
                         R.styleable.lbImageCardView_lbImageCardViewType, CARD_TYPE_FLAG_IMAGE_ONLY);
@@ -110,20 +111,8 @@ public class VideoCardView extends BaseCardView {
     }
 
     private static Context getStyledContext(Context context, AttributeSet attrs, int defStyleAttr) {
-        int style = getImageCardViewStyle(context, attrs, defStyleAttr);
+        int style = LeanbackCardStyle.resolve(context, attrs);
         return new ContextThemeWrapper(context, style);
-    }
-
-    private static int getImageCardViewStyle(Context context, AttributeSet attrs, int defStyleAttr) {
-        // Read style attribute defined in XML layout.
-        int style = null == attrs ? 0 : attrs.getStyleAttribute();
-        if (0 == style) {
-            // Not found? Read global ImageCardView style from Theme attribute.
-            TypedArray styledAttrs = context.obtainStyledAttributes(R.styleable.LeanbackTheme);
-            style = styledAttrs.getResourceId(R.styleable.LeanbackTheme_imageCardViewStyle, 0);
-            styledAttrs.recycle();
-        }
-        return style;
     }
 
     public VideoCardView(Context context) {

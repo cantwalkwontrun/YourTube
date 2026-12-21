@@ -126,18 +126,25 @@ public class SettingsSurfaceTest {
         grid.setAccessible(true);
         View list=(View)grid.get(surface);
         list.requestFocus();
-        assertEquals(View.GONE,((View)top.get(surface)).getVisibility());
+        assertEquals(View.INVISIBLE,((View)top.get(surface)).getVisibility());
         assertTrue(((View)end.get(surface)).isShown());
         list.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_DOWN));
         assertTrue(((View)end.get(surface)).hasFocus());
         list.requestFocus();
+        int[] before=new int[2];list.getLocationInWindow(before);
+        int height=list.getHeight();
         android.os.SystemClock.sleep(30000);
         surface.onWindowFocusChanged(true);
         layout(surface);
-        assertTrue(((View)top.get(surface)).isShown());
+        assertFalse(((View)top.get(surface)).isShown());
+        int[] after=new int[2];list.getLocationInWindow(after);
+        assertEquals(before[1],after[1]);
+        assertEquals(height,list.getHeight());
         assertTrue(list.hasFocus());
         list.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_UP));
-        assertTrue(((View)top.get(surface)).hasFocus());
+        assertTrue(list.hasFocus());
+        list.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_UP));
+        assertFalse(list.hasFocus());
     }
 
     @org.junit.After public void dispose() {

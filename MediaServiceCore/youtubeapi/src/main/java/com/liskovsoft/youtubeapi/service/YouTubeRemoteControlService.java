@@ -8,6 +8,8 @@ import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.youtubeapi.lounge.LoungeService;
 import com.liskovsoft.youtubeapi.service.data.YouTubeCommand;
 import io.reactivex.Observable;
+import io.reactivex.android.schedulers.AndroidSchedulers;
+import io.reactivex.schedulers.Schedulers;
 
 class YouTubeRemoteControlService implements RemoteControlService {
     private static final String TAG = YouTubeRemoteControlService.class.getSimpleName();
@@ -47,16 +49,22 @@ class YouTubeRemoteControlService implements RemoteControlService {
 
     @Override
     public Observable<Command> getCommandObserve(long pausedPositionMs, long durationMs) {
-        return RxHelper.createLong(emitter -> {
-            LoungeService.Stream stream = new LoungeService.Stream(pausedPositionMs, durationMs);
-            emitter.setCancellable(stream::cancel);
-            getLoungeService().startListening(stream, info -> {
-                if (emitter.isDisposed()) return;
-                Command command = YouTubeCommand.from(info);
-                if (command != null) emitter.onNext(command);
-            });
-            if (!emitter.isDisposed()) emitter.onComplete();
-        });
+        // Deliver already accepted commands before a reconnect error.
+        return Observable.<Command>create(emitter -> {
+            try {
+                LoungeService.Stream stream = new LoungeService.Stream(pausedPositionMs, durationMs);
+                emitter.setCancellable(stream::cancel);
+                getLoungeService().startListening(stream, info -> {
+                    if (emitter.isDisposed()) return;
+                    Command command = YouTubeCommand.from(info);
+                    if (command != null) emitter.onNext(command);
+                });
+                if (!emitter.isDisposed()) emitter.onComplete();
+            } catch (Exception error) {
+                if (!emitter.isDisposed()) throw error;
+            }
+        }).subscribeOn(Schedulers.newThread())
+          .observeOn(AndroidSchedulers.mainThread(), true);
     }
 
     @Override

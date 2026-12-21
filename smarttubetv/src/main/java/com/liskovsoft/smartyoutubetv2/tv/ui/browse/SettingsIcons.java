@@ -12,7 +12,7 @@ final class SettingsIcons {
     static void attach(TextView label,String name,int size,int gap){
         int icon=resolve(name.toLowerCase(Locale.ROOT));
         if(icon==0)return;
-        Drawable glyph=label.getContext().getDrawable(icon).mutate();
+        Drawable glyph=androidx.core.content.ContextCompat.getDrawable(label.getContext(),icon).mutate();
         if(icon==R.drawable.yt_dearrow){
             // Preserve ring contrast in the logo from https://dearrow.ajay.app/icons/icon-96x96.png
             ColorMatrix grey=new ColorMatrix();
@@ -27,9 +27,26 @@ final class SettingsIcons {
         label.setCompoundDrawablePadding(gap);
     }
     static int resolve(String name){
+        if(name.contains("licences"))return R.drawable.yt_pref_info;
+        if(name.equals("nearby link"))return R.drawable.yt_pref_cast;
         if(name.contains("voice search") || name.contains("microphone"))return R.drawable.yt_pref_mic;
         if(name.contains("nearby") || name.contains("bluetooth"))return R.drawable.yt_pref_bluetooth;
         if(name.contains("backup") || name.contains("restore") || name.contains("import") || name.contains("export") || name.equals("yourtube preferences"))return R.drawable.yt_pref_exchange;
+        if(name.startsWith("reset"))return R.drawable.ic_refresh_white;
+        if(name.contains("gesture"))return R.drawable.yt_pref_nav;
+        if(name.contains("repeat while"))return R.drawable.yt_pref_volume;
+        if(name.contains("linked devices"))return R.drawable.yt_pref_bluetooth;
+        if(name.equals("about sponsorblock"))return R.drawable.yt_pref_info;
+        if(name.equals("paid content notification"))return R.drawable.yt_action_bell;
+        if(name.equals("skip only once"))return R.drawable.yt_action_next;
+        if(name.equals("minimum length"))return R.drawable.yt_pref_history;
+        if(name.equals("service and drafts"))return R.drawable.yt_pref_exchange;
+        if(name.contains("chapter"))return R.drawable.yt_pref_list;
+        if(name.contains("advanced skip"))return R.drawable.yt_pref_filter;
+        if(name.contains("exclusive access"))return R.drawable.yt_pref_lock;
+        if(name.contains("mute segments"))return R.drawable.yt_pref_volume;
+        if(name.contains("ask before skipping"))return R.drawable.yt_action_bell;
+        if(name.equals("service status"))return R.drawable.yt_pref_live;
         if(name.contains("sponsorblock"))return R.drawable.yt_sponsor;
         if(name.contains("dearrow"))return R.drawable.yt_dearrow;
         if(name.equals("app updates"))return R.drawable.yt_pref_download;

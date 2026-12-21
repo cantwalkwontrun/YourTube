@@ -1,0 +1,4 @@
+<resources>
+    <string name="yt_ui_downloading">"Download läuft%1$s"</string>
+    <string name="yt_ui_times">"%1$s / %2$s"</string>
+</resources>

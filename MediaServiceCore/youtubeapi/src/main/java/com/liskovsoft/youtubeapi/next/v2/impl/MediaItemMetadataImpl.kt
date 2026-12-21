@@ -110,7 +110,8 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
     private val videoAuthor by lazy { videoDetails?.getUserName() }
     private val subscriberCountItem by lazy { videoOwner?.getSubscriberCount() ?: collaboratorPanel?.getSubscribersCount() }
     private val videoAuthorImageUrl by lazy {
-        (videoOwner?.getThumbnails() ?: channelOwner?.getThumbnails() ?: collaboratorPanel?.getThumbnails())?.getOptimalResThumbnailUrl()
+        avatarUrls(videoOwner?.getThumbnails(), channelOwner?.getThumbnails(), collaboratorPanel?.getThumbnails())
+            .firstOrNull { com.liskovsoft.youtubeapi.service.AvatarCandidates.usable(it) }
     }
     private val suggestionList by lazy {
         // NOTE: the result also contains unnamed sections (new suggestions type)
@@ -171,6 +172,7 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
     private val chapterList by lazy {
         watchNextResult.getChapters()?.map {
             object: ChapterItem {
+                override fun isAutomatic() = watchNextResult.hasAutoChapters()
                 override fun getTitle() = it?.getTitle()
                 override fun getStartTimeMs() = it?.getStartTimeMs() ?: -1
                 override fun getCardImageUrl() = it?.getThumbnailUrl()
@@ -314,3 +316,16 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
         return badgeTextItem
     }
 }
+
+// The legacy thumbnail helper rewrites yt3 to yt4. Keep the original CDN
+// and other sizes available when that host or the preferred image fails.
+internal fun avatarUrls(vararg items: ThumbnailItem?): Sequence<String> = sequence {
+    for (item in items.filterNotNull()) {
+        item.getOptimalResThumbnailUrl()?.let { yield(it) }
+        for (image in item.thumbnails.orEmpty() + item.sources.orEmpty()) {
+            val url = image?.url?.trim() ?: continue
+            yield(if (url.startsWith("//")) "https:$url" else url)
+            image.getUrl()?.let { yield(it) }
+        }
+    }
+}.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()

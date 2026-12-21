@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <attr name="brandColor" format="reference"/>
     <attr name="brandAccentColor" format="reference"/>
     <attr name="shelfBackground" format="reference"/>
@@ -33,7 +33,7 @@
         <item name="cardDefaultBackground">@color/card_default_background_dark</item>
         <item name="cardSelectedBackground">@color/card_selected_background_white</item>
         <item name="cardProgressStyle">?android:attr/progressBarStyleHorizontal</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/fastlane_background</item>
+        <item name="android:colorAccent">@color/fastlane_background</item>
         <item name="itemsVerticalGridStyle">@style/GridViewStyle</item>
         <item name="rowHorizontalGridStyle">@style/RowViewStyle</item>
         <!-- Disable activity transition animations -->
@@ -41,9 +41,9 @@
         <!-- Make activity fullscreen -->
         <item name="android:windowFullscreen">true</item>
         <!-- Overlay bottom bar (can't hide it from styles) -->
-        <item tools:targetApi="19" name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
         <!-- Fix 'screen off' mode on some devices? -->
-        <item tools:targetApi="18" name="android:windowOverscan">true</item>
+        <item name="android:windowOverscan">true</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
     <style name="App.Theme.Leanback.Browse" parent="Theme.Leanback.Browse">
@@ -55,7 +55,7 @@
         <item name="cardSelectedBackground">@color/card_selected_background_white</item>
         <item name="cardProgressStyle">?android:attr/progressBarStyleHorizontal</item>
         <item name="appLogo">@mipmap/app_logo</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/fastlane_background</item>
+        <item name="android:colorAccent">@color/fastlane_background</item>
         <item name="itemsVerticalGridStyle">@style/GridViewStyle</item>
         <item name="rowHorizontalGridStyle">@style/RowViewStyle</item>
         <item name="headersVerticalGridStyle">@style/BrowseHeaderStyle</item>
@@ -64,9 +64,9 @@
         <!-- Make activity fullscreen -->
         <item name="android:windowFullscreen">true</item>
         <!-- Overlay bottom bar (can't hide it from styles) -->
-        <item tools:targetApi="19" name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
         <!-- Fix 'screen off' mode on some devices? -->
-        <item tools:targetApi="18" name="android:windowOverscan">true</item>
+        <item name="android:windowOverscan">true</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
     <style name="App.Theme.Leanback.GuidedStep" parent="Theme.Leanback.GuidedStep">
@@ -77,7 +77,7 @@
         <!-- Make activity fullscreen -->
         <item name="android:windowFullscreen">true</item>
         <!-- Overlay bottom bar (can't hide it from styles) -->
-        <item tools:targetApi="19" name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
     </style>
     <!-- AppDialogFragment style -->
     <style name="App.Theme.Leanback.Preferences.Base" parent="Theme.Leanback">
@@ -86,14 +86,14 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <!-- AppDialogFragment background dimming -->
         <item name="android:backgroundDimEnabled">false</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/fastlane_background</item>
-        <item name="android:colorPrimary" tools:targetApi="21">@color/fastlane_background_dark</item>
+        <item name="android:colorAccent">@color/fastlane_background</item>
+        <item name="android:colorPrimary">@color/fastlane_background_dark</item>
         <!-- Disable activity transition animations -->
         <item name="android:windowAnimationStyle">@null</item>
         <!-- Make activity fullscreen -->
         <item name="android:windowFullscreen">true</item>
         <!-- Overlay bottom bar (can't hide it from styles) -->
-        <item tools:targetApi="19" name="android:windowTranslucentNavigation">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
     </style>
     <!-- Give ability to override style for different api -->
     <style name="App.Theme.Leanback.Preferences" parent="App.Theme.Leanback.Preferences.Base" />
@@ -112,7 +112,7 @@
         <item name="cardProgressStyle">@style/ProgressBarHorizontal.Dark</item>
         <item name="shelfBackground">@color/scheme_grey_shelf_background_dark</item>
         <item name="cardDefaultBackground">@color/scheme_grey_card_background_dark</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/semi_red</item>
+        <item name="android:colorAccent">@color/semi_red</item>
     </style>
     <style name="App.Theme.DarkGrey.Browse" parent="App.Theme.Leanback.Browse">
         <item name="android:windowBackground">@color/scheme_grey_shelf_background_dark</item>
@@ -127,8 +127,8 @@
         <item name="android:progressDrawable">@drawable/progress_bar_red</item>
     </style>
     <style name="App.Theme.DarkGrey.Preferences" parent="App.Theme.Leanback.Preferences">
-        <item name="android:colorPrimary" tools:targetApi="21">@color/scheme_grey_background</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/semi_red</item>
+        <item name="android:colorPrimary">@color/scheme_grey_background</item>
+        <item name="android:colorAccent">@color/semi_red</item>
     </style>
     <style name="App.Theme.DarkGrey.GuidedStep" parent="App.Theme.Leanback.GuidedStep">
         <item name="android:windowBackground">@color/scheme_grey_shelf_background_dark</item>
@@ -144,7 +144,7 @@
         <item name="cardProgressStyle">@style/ProgressBarHorizontal.Red</item>
         <item name="shelfBackground">@color/scheme_red_shelf_background_dark</item>
         <item name="cardDefaultBackground">@color/scheme_red_card_background_dark</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/semi_red</item>
+        <item name="android:colorAccent">@color/semi_red</item>
     </style>
     <style name="App.Theme.Red.Browse" parent="App.Theme.Leanback.Browse">
         <item name="android:windowBackground">@color/scheme_red_shelf_background_dark</item>
@@ -156,8 +156,8 @@
         <item name="appLogo">@mipmap/app_logo_semi_red</item>
     </style>
     <style name="App.Theme.Red.Preferences" parent="App.Theme.Leanback.Preferences">
-        <item name="android:colorPrimary" tools:targetApi="21">@color/scheme_red_background_dark</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/semi_red</item>
+        <item name="android:colorPrimary">@color/scheme_red_background_dark</item>
+        <item name="android:colorAccent">@color/semi_red</item>
     </style>
     <style name="App.Theme.Red.GuidedStep" parent="App.Theme.Leanback.GuidedStep">
         <item name="android:windowBackground">@color/scheme_red_shelf_background_dark</item>
@@ -203,7 +203,7 @@
         <item name="playbackProgressPrimaryColor">@color/semi_grey</item>
         <item name="playbackProgressSecondaryColor">@color/light_grey</item>
         <item name="playbackControlsIconHighlightColor">@color/grey</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/grey</item>
+        <item name="android:colorAccent">@color/grey</item>
         <item name="brandColor">@color/grey</item>
         <item name="cardDefaultBackground">@color/grey</item>
         <item name="cardProgressStyle">@style/ProgressBarHorizontal.Grey</item>
@@ -215,10 +215,8 @@
 
     <!--  Color scheme: Dark Blue  -->
     <style name="App.Theme.Leanback.Blue.Browse" parent="App.Theme.Leanback.Browse">
-        <!--<item name="brandColor">@color/scheme_blue_background_dark</item>-->
         <item name="brandAccentColor">@color/scheme_blue_background</item>
-        <!--<item name="cardDefaultBackground">@color/scheme_blue_background_dark</item>-->
-        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_blue_background</item>
+        <item name="android:colorAccent">@color/scheme_blue_background</item>
         <item name="android:windowBackground">@color/scheme_grey_shelf_background_dark</item>
         <item name="brandColor">@color/scheme_grey_background_dark</item>
         <item name="shelfBackground">@color/scheme_grey_shelf_background_dark</item>
@@ -227,14 +225,12 @@
     <style name="App.Theme.Leanback.Blue.Player" parent="App.Theme.Leanback.Player">
         <item name="shelfBackground">@color/scheme_grey_shelf_background_dark</item>
         <!--<item name="cardDefaultBackground">@color/scheme_grey_card_background_dark</item>-->
-        <!--<item name="cardDefaultBackground">@color/scheme_blue_background_dark</item>-->
         <item name="cardDefaultBackground">@color/scheme_grey_card_background_dark</item>
-        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_blue_background</item>
+        <item name="android:colorAccent">@color/scheme_blue_background</item>
     </style>
     <style name="App.Theme.Leanback.Blue.Preferences" parent="App.Theme.Leanback.Preferences">
-        <item name="android:colorAccent" tools:targetApi="21">@color/scheme_blue_background</item>
-        <!--<item name="android:colorPrimary" tools:targetApi="21">@color/scheme_blue_background_dark</item>-->
-        <item name="android:colorPrimary" tools:targetApi="21">@color/scheme_grey_background</item>
+        <item name="android:colorAccent">@color/scheme_blue_background</item>
+        <item name="android:colorPrimary">@color/scheme_grey_background</item>
     </style>
     <!--  End Color scheme: Dark Blue  -->
 

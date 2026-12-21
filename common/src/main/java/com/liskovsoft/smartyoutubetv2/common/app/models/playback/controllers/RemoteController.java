@@ -51,6 +51,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     private String pendingCaption;
     private String pendingCaptionVideo;
     private boolean retryingStatus;
+    private boolean retryNeedsIdentity;
     private final Runnable retryStatus = () -> {
         if (isCastConnected() && !mDisconnecting) reportPlayback();
     };
@@ -239,6 +240,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             }
             return true;
         }
+    }
+
+    boolean pausePending(Video item) {
+        return mLoading.matches(item) && Boolean.FALSE.equals(mLoading.play);
     }
 
     private void applyPendingPlayback(Video item) {
@@ -445,17 +450,21 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         }
         Observable<Void> request = mNextStart != null ? mNextStart : mNextState;
         if (request == null) return;
-        if (mNextStart != null) mNextStart = null;
+        boolean fullSnapshot = mNextStart != null;
+        if (fullSnapshot) mNextStart = null;
         else mNextState = null;
         int generation = mGeneration;
         mPlaybackPost = request.subscribe(ignored -> {}, error -> {
+            if (generation == mGeneration && fullSnapshot) retryNeedsIdentity = true;
             if (generation == mGeneration && !retryingStatus && !mDisconnecting) {
                 retryingStatus = true;
                 Utils.postDelayed(retryStatus, 1000);
             }
             finishPost(generation);
         }, () -> {
-            if (generation == mGeneration) {
+            // A state-only acknowledgement says nothing about the sender's video ID.
+            if (generation == mGeneration && (fullSnapshot || !retryNeedsIdentity)) {
+                retryNeedsIdentity = false;
                 retryingStatus = false;
                 Utils.removeCallbacks(retryStatus);
             }
@@ -697,6 +706,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         ++mGeneration;
         Utils.removeCallbacks(retryStatus);
         retryingStatus = false;
+        retryNeedsIdentity = false;
         RxHelper.disposeActions(mDisconnectPost);
         mDisconnectPost = null;
         mDisconnecting = false;
@@ -715,7 +725,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         Utils.removeCallbacks(mRetryForeground);
         mConnected = false;
         Utils.removeCallbacks(mSaveResume, mConfirmPause);
-        mLoading.clear();
+        // setConnectedBefore(false) synchronously notifies the preferences
+        // listener, which may stop the transport during a pending load. Stopping
+        // that listener must not unpause an already accepted load-specific pause.
+        if (!pausePending(getVideo())) mLoading.clear();
         mSenderQueue.replace(null, -1);
         invalidateTransport();
         unregisterVolumeObserver();
@@ -782,7 +795,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 }
                 return;
             }
-            if (!isConnectedBefore() || getVideo()==null || !getVideo().isRemote || getVideo().videoId==null) {
+            if (!isConnectedBefore() || getVideo()==null || !getVideo().isRemote || getVideo().videoId==null ||
+                    (!hasPlaybackTarget() && !mLoading.matches(getVideo()))) {
                 if (!updateSavedQueue(command)) traceCast("ignored_queue","reason=no_active_remote_target");
                 return;
             }
@@ -799,7 +813,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             case Command.TYPE_DISCONNECTED:
                 if (command.getType() == Command.TYPE_DISCONNECTED) mSenderPresent = false;
                 Utils.removeCallbacks(mRetryForeground);
-                mLoading.clear();
+                // Sender departure does not cancel the loader. Keep accepted controls
+                // tied to this item until load, replacement, explicit Stop or finish.
+                if (type == Command.TYPE_STOP) mLoading.clear();
                 mNextStart = mNextState = null;
                 // stopVideo releases the player. A reconnect snapshot only reports presence.
                 // Neither means the sender deliberately discarded its queue.
@@ -1153,6 +1169,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             }
             if (start >= 0 && !getVideo().isLive) getPlayer().setPositionMs(start);
             if (play != null) getPlayer().setPlayWhenReady(play);
+            // Adopting a local engine does not trigger another onVideoLoaded.
+            if (mConnected && getVideo().isRemote) mRemoteControlData.setLastVideo(getVideo());
             saveResume();
             postStartPlaying(getVideo(), playbackState(getPlayer()));
         } else if (newVideo != null) {

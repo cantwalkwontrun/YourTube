@@ -14,7 +14,7 @@ import android.os.PowerManager;
 public final class PhonePlaybackService extends Service {
     // Service lifecycle and PhoneMedia callbacks run on the main thread.
     private static PhonePlaybackService running;
-    private static Object owner;
+    private static Object owner, pendingPauseOwner;
     private static boolean removeOnStop;
     private static Notification latest;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -28,6 +28,7 @@ public final class PhonePlaybackService extends Service {
     };
 
     static void playing(Context app,Object session,Notification notification){
+        pendingPauseOwner=null;
         removeOnStop=false;
         latest=notification;
         if(owner==session)return;
@@ -49,7 +50,8 @@ public final class PhonePlaybackService extends Service {
     }
 
     static void end(Object session,Notification paused){
-        if(owner!=session)return;
+        if(owner!=session && (owner!=null || session!=pendingPauseOwner || paused!=null))return;
+        pendingPauseOwner=paused!=null && running==null ? session : null;
         removeOnStop=paused==null;
         if(paused!=null)latest=paused;
         owner=null;
@@ -79,7 +81,7 @@ public final class PhonePlaybackService extends Service {
         handler.removeCallbacks(renew);
         if(wake!=null && wake.isHeld())wake.release();
         wake=null;
-        if(running==this){running=null;owner=null;latest=null;}
+        if(running==this){running=null;owner=null;pendingPauseOwner=null;latest=null;}
     }
 
     @SuppressWarnings("deprecation")

@@ -18,12 +18,61 @@ public class FeedOptionsTest {
     private Application app;
     private FeedOptions options;
 
+    @Test public void avatarRetrySurvivesLongerOutageWithoutBusyLoop(){
+        assertEquals(2500L,ChannelPicture.retryDelay(0));
+        assertEquals(20000L,ChannelPicture.retryDelay(3));
+        assertEquals(300000L,ChannelPicture.retryDelay(100));
+    }
+
     @Before public void configure() {
         app = RuntimeEnvironment.getApplication();
         assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app).setProfileData(FeedOptions.KEY,"{}"));
         options = new FeedOptions(app);
         options.f.hideWatched = false;
         assertTrue(options.save(app));
+    }
+
+    @Test public void watchedParentAndOnlyUnwatchedStayConsistent() throws Exception {
+        assertFalse(options.f.freshOnly);
+        options.f.freshOnly=true;
+        assertTrue(options.save(app));
+        FeedOptions reopened=new FeedOptions(app);
+        assertTrue(reopened.f.hideWatched);
+        assertTrue(reopened.f.accepts(0,false,false,false));
+        assertFalse(reopened.f.accepts(25,false,false,false));
+        JSONObject data=reopened.snapshot();
+        FilterExchange.apply(data,new JSONObject().put("watched",false));
+        assertFalse(data.getBoolean("fresh"));
+        FilterExchange.apply(data,new JSONObject().put("fresh",true));
+        assertTrue(data.getBoolean("watched"));
+    }
+
+    @Test public void hiddenShelfDoesNotCountTowardsRefreshBudget() {
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group =
+                new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(0);
+        group.setTitle("Podcasts");
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem item =
+                new com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem();
+        item.setVideoId("abcdefghijk");
+        item.setTitle("Synthetic");
+        group.setMediaItems(java.util.Collections.singletonList(item));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        options.home.set(HomeFilters.Rule.PODCASTS,true);
+        assertFalse(HomeRefresh.enough(java.util.Collections.singletonList(group),seen,
+                java.util.Collections.emptySet(),options,1));
+        assertTrue(seen.isEmpty());
+        group.setTitle("Recommendations");
+        assertTrue(HomeRefresh.enough(java.util.Collections.singletonList(group),seen,
+                java.util.Collections.emptySet(),options,1));
+    }
+
+    @Test public void failedAvatarCanFallBackToDifferentCandidate() {
+        String first="file:///missing-image";
+        com.liskovsoft.youtubeapi.service.AvatarCandidates.failures().put(first,
+                android.os.SystemClock.elapsedRealtime()+1000);
+        assertFalse(com.liskovsoft.youtubeapi.service.AvatarCandidates.usable(first));
+        assertTrue(com.liskovsoft.youtubeapi.service.AvatarCandidates.usable("file:///alternate-image"));
+        com.liskovsoft.youtubeapi.service.AvatarCandidates.failures().remove(first);
     }
 
     @Test public void filterCountExcludesInactiveAndNameOnlyAgeRules() throws Exception {

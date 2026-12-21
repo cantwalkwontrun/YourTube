@@ -1,0 +1,8 @@
+{
+  "SponsorBlock/master/config.json.example": "7e0e15ae887d378e86f5230dc025c6e032ad6df236eef408be14d3137490ac81",
+  "SponsorBlock/master/src/config.ts": "3a8e18271911b305267c0c0e242683317f8a7c9c148ec90f5fe596ac7950ce4f",
+  "SponsorBlock/master/src/utils/skipRule.type.ts": "26e33465578399d14ca514d204271ecbfa26dd4489dd580958ebf48e207caa4b",
+  "SponsorBlockServer/master/src/routes/getSkipSegments.ts": "1388cbb54c28bf09bbe94b8ba35de4ca5237a3efd008f533409a630013eecada",
+  "SponsorBlockServer/master/src/routes/getSkipSegmentsByHash.ts": "1e18c587004cbc9fe8ceca8383ec66bb6494ff708db6adeee545f9ab61758f9a",
+  "SponsorBlockServer/master/src/routes/postSkipSegments.ts": "5b0edf82a345d62c3180dc73d54330812c2267a0244ef09a6c366a198b60001f"
+}

@@ -11,7 +11,7 @@ import android.widget.Toast;
 import androidx.core.content.FileProvider;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
-import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import android.view.View;
 import java.io.*;
 import java.net.*;
 import java.security.MessageDigest;
@@ -55,6 +55,16 @@ public final class RepoUpdates {
     static String available(Context c) {
         String tag=prefs(c).getString("available","");
         return !tag.isEmpty() && newerTag(BuildConfig.VERSION_NAME,tag)?tag:"";
+    }
+    private static File pendingFile(Context ctx,String digest) {
+        if(digest==null || !digest.matches("sha256:[0-9a-f]{64}"))return null;
+        return new File(new File(ctx.getCacheDir(),"signed-updates"),digest.substring(7)+".apk");
+    }
+    static String ready(Context ctx){
+        SharedPreferences p=prefs(ctx);
+        if(p.getInt("readyCode",0)<=BuildConfig.VERSION_CODE)return "";
+        File file=pendingFile(ctx,p.getString("readyDigest",""));
+        return file!=null && file.isFile()?p.getString("readyVersion",""):"";
     }
     static JSONObject asset(JSONObject release,String name) throws JSONException {
         if (name==null || release.optBoolean("draft",true) || release.optBoolean("prerelease",true)) return null;
@@ -110,10 +120,20 @@ public final class RepoUpdates {
         return s.toString();
     }
     @SuppressWarnings("deprecation")
+    private static int signatureFlags(){
+        return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+    }
+    @SuppressWarnings("deprecation")
+    private static android.content.pm.Signature[] signers(PackageInfo info){
+        if(Build.VERSION.SDK_INT>=28 && info.signingInfo!=null)return info.signingInfo.getApkContentsSigners();
+        return info.signatures;
+    }
     static boolean signedByInstalled(PackageInfo app,PackageInfo apk) {
-        return apk!=null && ("app.yourtube.tv".equals(apk.packageName) || "app.yourtube.mobile".equals(apk.packageName)) && apk.packageName.equals(app.packageName) &&
-                app.signatures!=null && app.signatures.length==1 && apk.signatures!=null && apk.signatures.length==1 &&
-                app.signatures[0].equals(apk.signatures[0]);
+        if(app==null || apk==null)return false;
+        android.content.pm.Signature[] installed=signers(app), candidate=signers(apk);
+        return ("app.yourtube.tv".equals(apk.packageName) || "app.yourtube.mobile".equals(apk.packageName)) && apk.packageName.equals(app.packageName) &&
+                installed!=null && installed.length==1 && candidate!=null && candidate.length==1 &&
+                installed[0]!=null && installed[0].equals(candidate[0]);
     }
     static boolean newer(PackageInfo app,PackageInfo next) {
         return signedByInstalled(app,next) && next.versionCode>app.versionCode;
@@ -137,14 +157,26 @@ public final class RepoUpdates {
         if (manual) Toast.makeText(ctx,"Checking GitHub for updates…",Toast.LENGTH_SHORT).show();
         new Thread(()->{
             try {
+                PackageManager pm=ctx.getPackageManager();
+                PackageInfo app=pm.getPackageInfo(ctx.getPackageName(),signatureFlags());
+                if(manual && !ready(ctx).isEmpty()){
+                    String expected=p.getString("readyDigest","");
+                    File cached=pendingFile(ctx,expected);
+                    if(cached!=null && cached.isFile() && expected.equals(hash(cached))){
+                        PackageInfo candidate=pm.getPackageArchiveInfo(cached.getPath(),signatureFlags());
+                        if(newer(app,candidate)){
+                            host.runOnUiThread(()->offer(host,true,cached,candidate.versionCode));
+                            return;
+                        }
+                    }
+                    p.edit().remove("readyDigest").remove("readyCode").remove("readyVersion").remove("readyNotes").apply();
+                }
                 ByteArrayOutputStream body=new ByteArrayOutputStream();
                 fetch(API,body,1048576);
                 JSONObject release=new JSONObject(body.toString("UTF-8"));
                 JSONObject a=asset(release,mobile?mobileName(Build.SUPPORTED_ABIS):name(Build.SUPPORTED_ABIS));
                 if (a==null) throw new IOException();
                 String digest=a.getString("digest");
-                PackageManager pm=ctx.getPackageManager();
-                PackageInfo app=pm.getPackageInfo(ctx.getPackageName(),PackageManager.GET_SIGNATURES);
                 if (mobile) {
                     String tag=release.getString("tag_name");
                     boolean newer=newerTag(app.versionName,tag);
@@ -169,9 +201,12 @@ public final class RepoUpdates {
                         }
                     }
                     if (!digest.equals(hash(apk))) throw new IOException();
-                    PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),PackageManager.GET_SIGNATURES);
+                    PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),signatureFlags());
                     if (!signedByInstalled(app,next)) throw new IOException();
                     if (newer(app,next)) {
+                        p.edit().putString("readyDigest",digest).putInt("readyCode",next.versionCode)
+                            .putString("readyVersion",next.versionName)
+                            .putString("readyNotes",ReleaseNotes.summary(release.optString("body",""),mobile)).putLong("last",now).apply();
                         host.runOnUiThread(()->offer(host,manual,apk,next.versionCode));
                         return;
                     }
@@ -186,15 +221,16 @@ public final class RepoUpdates {
         },"YourTube release check").start();
     }
     private static void offer(Activity host,boolean manual,File file,int code) {
-        if (host.isDestroyed() || host.isFinishing() || !host.hasWindowFocus() ||
+        SharedPreferences p=prefs(host);
+        if (host.isDestroyed() || host.isFinishing() || host.getWindow().getDecorView().getWindowVisibility()!=View.VISIBLE ||
                 GeneralData.instance(host).isChildModeEnabled() || (!manual &&
-                (!enabled(host) || PlaybackPresenter.instance(host).isPlaying()))) return;
-        prefs(host).edit().putLong("last",System.currentTimeMillis()).apply();
-        new YourTubeDialog.Builder(host).setTitle("YourTube update · build "+code)
-            .setMessage("Install the verified public release from GitHub? Your settings stay on this device.")
-            .setPositiveButton("Install",(d,i)->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment
-                    .requestUnlock(host,()->install(host,file)))
-            .setNegativeButton("Later",null).show();
+                (!host.hasWindowFocus() || !enabled(host) || PlaybackPresenter.instance(host).isPlaying()))) return;
+        String version=ready(host);
+        if(version.isEmpty() || p.getInt("readyCode",0)!=code || !file.equals(pendingFile(host,p.getString("readyDigest",""))))return;
+        p.edit().putLong("last",System.currentTimeMillis()).apply();
+        UpdateOffer.show(host,BuildConfig.VERSION_NAME,version,p.getString("readyNotes",""),
+                ()->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment
+                        .requestUnlock(host,()->install(host,file)));
     }
     private static void install(Activity host,File file) {
         try {

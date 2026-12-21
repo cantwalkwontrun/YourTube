@@ -43,6 +43,27 @@ public class PhoneWatchTest {
         bind(false,false);
     }
 
+    @Test public void historyAppendsWithoutRecreatingOriginalRow() throws Exception {
+        Field items=PhoneScreen.class.getDeclaredField("videos"),container=PhoneScreen.class.getDeclaredField("feed");
+        items.setAccessible(true);
+        container.setAccessible(true);
+        java.util.List<Video> videos=(java.util.List<Video>)items.get(screen);
+        ViewGroup list=(ViewGroup)container.get(screen);
+        Method render=PhoneScreen.class.getDeclaredMethod("renderHistory");
+        render.setAccessible(true);
+        View first=null;
+        for(int i=0;i<3;i++) {
+            Video v=Video.from("abcdefghij"+i);
+            v.title="Sample";
+            v.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
+            videos.add(v);
+            render.invoke(screen);
+            assertEquals(i+1,list.getChildCount());
+            if(i==0)first=list.getChildAt(0);
+            else assertSame(first,list.getChildAt(0));
+        }
+    }
+
     private void bind(boolean live, boolean offline) throws Exception {
         Video video=Video.from("abcdefghijk");
         video.title="Test title";
@@ -107,6 +128,56 @@ public class PhoneWatchTest {
         }
     }
 
+    @Test public void completeQueueSharesRowLayoutAndCanMovePlayingVideo() throws Exception {
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist list=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        list.clear();
+        try{
+            for(int i=0;i<6;i++){
+                Video v=Video.from("abcdefghij"+i);
+                v.title="Video "+i;
+                list.schedule(v,false);
+            }
+            Video playing=list.getAll().get(3);
+            list.setCurrent(playing);
+            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
+            expand.setAccessible(true);
+            expand.invoke(screen,true);
+            layout(360,740);
+            Field field=PhoneScreen.class.getDeclaredField("queueRows");
+            field.setAccessible(true);
+            ViewGroup rows=(ViewGroup)field.get(screen);
+            assertEquals(6,rows.getChildCount());
+            assertNotNull(find(screen,"4/6"));
+            for(int i=0;i<6;i++){
+                ViewGroup row=(ViewGroup)rows.getChildAt(i);
+                assertEquals(rows.getChildAt(0).getHeight(),row.getHeight());
+                assertTrue(row.getHeight()>=110);
+                assertEquals(36,row.getChildAt(0).getWidth());
+                assertTrue(row.getChildAt(1).getWidth()>=96);
+                assertNotNull(find(row,"Like Video "+i));
+                assertNotNull(find(row,"Dislike Video "+i));
+                assertNotNull(find(row,"Reorder Video "+i));
+                assertTrue(row.getChildAt(1).getLeft()>row.getChildAt(0).getLeft());
+            }
+            assertNotNull(find(screen,"Current video"));
+            assertNotNull(find(screen,"Repeat queue"));
+            assertNotNull(find(screen,"Shuffle upcoming videos"));
+            find(screen,"Queue options").performClick();
+            android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotNull(find(menu.getWindow().getDecorView(),"Save to playlist"));
+            assertFalse(find(menu.getWindow().getDecorView(),"Sharing unavailable").isEnabled());
+            menu.dismiss();
+            find(screen,"Options for current video").performClick();
+            View sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertNotNull(find(sheet,"Add to Watch later"));
+            find(sheet,"Move to top").performClick();
+            assertSame(playing,list.getCurrent());
+            assertEquals(1,list.currentPosition());
+            assertEquals("abcdefghij0",list.getNext().videoId);
+        }finally{list.clear();}
+    }
+
     @Test public void finalVideoQueueIsPinnedAndExpandsUnderVideo() throws Exception {
         Video playing=Video.from("abcdefghijk");
         playing.title="Test title";
@@ -115,6 +186,18 @@ public class PhoneWatchTest {
         current.set(screen,playing);
         Method queue=PhoneScreen.class.getDeclaredMethod("queue");
         queue.setAccessible(true);
+        queue.invoke(screen);
+        layout(360,740);
+        assertNull(find(screen,"Expand queue"));
+        Field nav=PhoneScreen.class.getDeclaredField("nav");nav.setAccessible(true);
+        assertEquals(View.GONE,((View)nav.get(screen)).getVisibility());
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queueList=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        queueList.clear();
+        try {
+        queueList.schedule(Video.from("zyxwvutsrqp"),false);
+        queueList.schedule(playing,false);
+        queueList.setCurrent(playing);
         queue.invoke(screen);
         layout(360,740);
         assertNotNull(find(screen,"Last video: Test title"));
@@ -129,17 +212,21 @@ public class PhoneWatchTest {
         find(screen,"Options for current video").performClick();
         android.app.Dialog options=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         View sheet=options.getWindow().getDecorView();
-        for(String action:new String[]{"Save to playlist","Download","Share"})assertNotNull(action,find(sheet,action));
-        assertNull(find(sheet,"Move up"));
+        for(String action:new String[]{"Save to playlist","Download video","Share"})assertNotNull(action,find(sheet,action));
+        assertNotNull(find(sheet,"Move up"));
         assertNull(find(sheet,"Remove from queue"));
         options.dismiss();
-        assertEquals(0,((ViewGroup)dock).getChildAt(0).getTop());
+        View grip=((ViewGroup)dock).getChildAt(0);
+        assertEquals(5,grip.getTop());
+        assertEquals(4,grip.getHeight());
+        assertEquals(dock.getWidth()/2,grip.getLeft()+grip.getWidth()/2);
         assertTrue(PhoneScreen.back(host));
         layout(360,740);
         assertNotNull(find(screen,"Expand queue"));
+        }finally{queueList.clear();}
     }
 
-    @Test public void bottomBarOnlyShowsIcons() throws Exception {
+    @Test public void bottomBarIsHiddenInPlayer() throws Exception {
         Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");
         tabs.setAccessible(true);
         tabs.invoke(screen);
@@ -148,7 +235,7 @@ public class PhoneWatchTest {
         field.setAccessible(true);
         ViewGroup bar=(ViewGroup)field.get(screen);
         assertEquals(5,bar.getChildCount());
-        assertTrue(bar.getHeight()>=48);
+        assertEquals(View.GONE,bar.getVisibility());
         for(String name:new String[]{"Home","Subscriptions","Playlist","History","Downloads"}){
             ViewGroup target=(ViewGroup)find(bar,name);
             assertNotNull(name,target);

@@ -23,7 +23,7 @@ internal object WatchNextServiceWrapper: WatchNextService() {
         getCachedGroup(playlistId)?.let { cached ->
             val currentIdx = cached.mediaItems?.indexOfFirst { it.videoId == videoId }.takeIf { it != -1 } ?: playlistIndex
             val currentItem = cached.mediaItems?.getOrNull(currentIdx)
-            YouTubeMediaItemMetadata().apply {
+            val overlay = YouTubeMediaItemMetadata().apply {
                 this.videoId = currentItem?.videoId
                 title = currentItem?.title
                 secondTitle = currentItem?.secondTitle
@@ -38,6 +38,11 @@ internal object WatchNextServiceWrapper: WatchNextService() {
                     override fun getSize() = cached.mediaItems?.size ?: -1
                     override fun getCurrentIndex() = currentIdx
                 }
+            }
+            if (metadata == null) overlay else object : MediaItemMetadata by metadata {
+                override fun getSuggestions() = overlay.suggestions
+                override fun getNextVideo() = overlay.nextVideo
+                override fun getPlaylistInfo() = overlay.playlistInfo
             }
         } ?: metadata
 

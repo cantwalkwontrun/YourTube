@@ -6,6 +6,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.SplashPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SplashView;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 
+// Entry router for launch and deep links. No timed splash or second launch delay.
+@android.annotation.SuppressLint("CustomSplashScreen")
 public class SplashActivity extends MotherActivity implements SplashView {
     private static final String TAG = SplashActivity.class.getSimpleName();
     private Intent mNewIntent;

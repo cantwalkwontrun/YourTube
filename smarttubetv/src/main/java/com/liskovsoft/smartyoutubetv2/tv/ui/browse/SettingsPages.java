@@ -194,7 +194,7 @@ final class SettingsPages implements AppDialogView {
                 (radio?"Select this option for "+label+".":toggle?"Press OK to turn this "+(checked?"off.":"on."):label):
                 option.getDescription().toString();
         int before=panel.rows.getChildCount();
-        panel.optionRow(name,status,help,radio?checked:null,()->{
+        panel.optionRow(name,status,help,radio?checked:null,toggle?checked:null,()->{
             if (page!=stack.peek() || !isShown()) return;
             if (group.type==TYPE_LONG_TEXT) {
                 new YourTubeDialog.Builder(panel.ui.host).setTitle(label).setMessage(name).setNegativeButton("Back",null).show();

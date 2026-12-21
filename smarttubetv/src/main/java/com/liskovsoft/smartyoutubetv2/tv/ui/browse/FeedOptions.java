@@ -92,7 +92,8 @@ public final class FeedOptions {
         homePlayback=index(obj,"homePlayback",0,2);
         gridSize=index(obj,"gridSize",0,SettingsSchema.GRIDS.length-1);
         f.hideWatched = obj.optBoolean("watched",true);
-        f.freshOnly = obj.optBoolean("fresh",true);
+        previouslyHiding = f.hideWatched;
+        f.freshOnly = f.hideWatched && obj.optBoolean("fresh",true);
         f.threshold = obj.optInt("percent",90);
         f.shorts = obj.optBoolean("shorts",true);
         f.live = obj.optBoolean("live",false);
@@ -100,7 +101,14 @@ public final class FeedOptions {
         rules = obj.optJSONObject("channels");
         if (rules == null) rules = new JSONObject();
     }
+    private boolean previouslyHiding;
+
     boolean save(Context context) {
+        // Turning off the parent disables both. Selecting only unwatched enables both.
+        if (!f.hideWatched && f.freshOnly) {
+            if (previouslyHiding) f.freshOnly = false;
+            else f.hideWatched = true;
+        }
         String data=snapshot().toString();
         boolean stale;
         synchronized (prefs) {
@@ -108,6 +116,7 @@ public final class FeedOptions {
                     !Objects.equals(loadedData,prefs.getProfileData(KEY));
             if (!stale && prefs.setProfileData(KEY,data)) {
                 loadedData=data;
+                previouslyHiding=f.hideWatched;
                 return true;
             }
         }
@@ -176,7 +185,7 @@ public final class FeedOptions {
                 v.secondTitle == null ? null : v.secondTitle.toString());
     }
     boolean accept(Video v, long now) {
-        if (!home.accepts(v.mediaItem==null ? null : v.mediaItem.getContentLabels(),v.badge,v.getGroupTitle(),
+        if (!home.accepts(v.mediaItem==null ? null : v.mediaItem.getContentLabels(),v.badge,v.homeShelfTitle!=null?v.homeShelfTitle:v.getGroupTitle(),
                 v.author,v.secondTitle,v.playlistId,v.itemType==com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST,
                 v.isMovie,v.isLiveEnd)) return false;
         float progress = progress(v);

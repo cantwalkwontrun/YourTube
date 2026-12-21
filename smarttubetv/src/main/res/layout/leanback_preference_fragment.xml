@@ -19,7 +19,10 @@
 <!-- MOD: make dialog title multiline -->
 <!-- MOD: only has effect on root dialog -->
 
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- This embedded panel covers playing video behind the dialog. -->
+<LinearLayout xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="Overdraw"
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/main_frame"
     android:layout_width="match_parent"
     android:layout_height="match_parent"

@@ -15,8 +15,12 @@
   ~ limitations under the License
   -->
 
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- This embedded row needs its position-dependent focus selector. -->
+<LinearLayout xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="Overdraw"
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/container"
+    android:baselineAligned="false"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?android:attr/selectableItemBackground"
@@ -42,6 +46,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical" >
         <ImageView
+            android:contentDescription="@null"
             android:id="@android:id/icon"
             android:layout_width="@dimen/lb_preference_item_icon_size"
             android:layout_height="@dimen/lb_preference_item_icon_size"

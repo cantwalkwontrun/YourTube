@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- NOTE: You can't set layout dimension for Presenter's container -->
+<!-- The presenter inflates without a parent and sizes the wrapper independently. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
              xmlns:tools="http://schemas.android.com/tools"
              android:focusableInTouchMode="true"
              android:focusable="true"
              android:layout_width="wrap_content"
              android:layout_height="wrap_content">
-    <LinearLayout
+    <LinearLayout tools:ignore="UselessParent"
                   android:id="@+id/channel_card_wrapper"
                   android:orientation="horizontal"
                   android:layout_width="@dimen/channel_card_width"

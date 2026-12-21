@@ -29,6 +29,15 @@ public interface ContentService {
      */
     MediaGroup getGroup(String reloadPageKey);
     MediaGroup continueGroup(MediaGroup mediaGroup);
+
+    /** Return null at the end of a feed. Throw on a retryable fetch failure. */
+    default MediaGroup continueFeed(MediaGroup cursor) {
+        MediaGroup page = continueGroup(cursor);
+        if (page == null) throw new IllegalStateException("Page unavailable");
+        if (java.util.Objects.equals(cursor.getNextPageKey(), page.getNextPageKey()) &&
+                java.util.Objects.equals(cursor.getMediaItems(), page.getMediaItems())) return null;
+        return page;
+    }
     void enableHistory(boolean enable);
     void clearHistory();
     void clearSearchHistory();

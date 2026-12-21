@@ -1,0 +1,25 @@
+name: SponsorBlock upstream compatibility
+on:
+  schedule:
+    - cron: '27 6 * * 1'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Test-SponsorUpstream.ps1'
+      - 'sponsor-upstream.json'
+      - '.github/workflows/sponsor-compatibility.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check extension and server contracts
+        shell: pwsh
+        run: ./Test-SponsorUpstream.ps1

@@ -480,7 +480,13 @@ public class YouTubeMediaItemService implements MediaItemService {
         return RxHelper.create(emitter -> {
             for (String videoId : videoIds) {
                 if (emitter.isDisposed()) return;
-                DeArrowData result = getDeArrowData(videoId);
+                DeArrowData result;
+                try {
+                    result = getDeArrowData(videoId);
+                } catch (IllegalStateException unavailable) {
+                    // Isolate transient metadata failures. Pending cards can retry on the next bind.
+                    continue;
+                }
                 if (emitter.isDisposed()) return;
                 if (result != null) {
                     emitter.onNext(result);
@@ -548,7 +554,6 @@ public class YouTubeMediaItemService implements MediaItemService {
         return PanelService.INSTANCE;
     }
 
-    @NonNull
     public static String cardAvatar(String videoId,String channelId) {
         return getWatchNextService().getCardAvatar(videoId,channelId);
     }

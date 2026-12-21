@@ -15,7 +15,7 @@ public class SignInActivity extends LeanbackActivity implements com.liskovsoft.s
         showCode(ConnectionFailure.message(failure),"");
         if (ConnectionFailure.isNetwork(failure)) {
             hippo.setVisibility(android.view.View.VISIBLE);
-            code.setText(getString(R.string.yt_offline_tummy) + "\n" + getString(R.string.yt_offline_help));
+            code.setText(this.getString(R.string.yt_ui_offline,getString(R.string.yt_offline_tummy),getString(R.string.yt_offline_help)));
         }
     }
     private android.widget.TextView open, next;

@@ -16,12 +16,15 @@ import com.liskovsoft.youtubeapi.next.v2.WatchNextServiceWrapper;
 import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
 import com.liskovsoft.youtubeapi.playlistgroups.PlaylistGroupServiceImpl;
 
+import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import java.util.ArrayList;
 import java.util.List;
 
 public class PlaylistServiceWrapper extends PlaylistService {
     private static PlaylistServiceWrapper sInstance;
     private @Nullable List<PlaylistInfo> mCachedPlaylistInfos;
+    private long cachedOwner = -1;
+    private static final MediaServicePrefs profiles = MediaServicePrefs.INSTANCE;
 
     public static PlaylistServiceWrapper instance() {
         if (sInstance == null) {
@@ -33,25 +36,35 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     @Override
     public String createPlaylist(String playlistName, String videoId) {
+        long owner = profiles.getGeneration();
         String id = super.createPlaylist(playlistName, videoId);
         // Without a server ID, wait for the next refresh instead of inventing
         // a second, local-only playlist which subsequent edits cannot sync.
         if (id == null || id.isEmpty()) return id;
-        MediaItem video = PlaylistGroupServiceImpl.cachedItem;
-        boolean sameVideo = videoId != null && video != null && videoId.equals(video.getVideoId());
-        ItemGroup playlist = PlaylistGroupServiceImpl.createPlaylistGroup(id, playlistName,
-                sameVideo ? video.getCardImageUrl() : null);
-        if (sameVideo) playlist.add(ItemImpl.fromMediaItem(video));
-        PlaylistGroupServiceImpl.addPlaylistGroup(playlist);
-        return id;
+        synchronized (profiles) {
+            if (owner != profiles.getGeneration()) return id;
+            MediaItem video = PlaylistGroupServiceImpl.cachedItem;
+            boolean sameVideo = videoId != null && video != null && videoId.equals(video.getVideoId());
+            ItemGroup playlist = PlaylistGroupServiceImpl.createPlaylistGroup(id, playlistName,
+                    sameVideo ? video.getCardImageUrl() : null);
+            if (sameVideo) playlist.add(ItemImpl.fromMediaItem(video));
+            PlaylistGroupServiceImpl.addPlaylistGroup(playlist);
+            return id;
+        }
     }
 
     @Override
     public List<PlaylistInfo> getPlaylistsInfo(String videoId) {
-        return getCachedPlaylistInfo(super.getPlaylistsInfo(videoId), videoId);
+        long owner = profiles.getGeneration();
+        List<PlaylistInfo> remote = super.getPlaylistsInfo(videoId);
+        synchronized (profiles) {
+            if (owner != profiles.getGeneration()) throw new IllegalStateException("Account changed");
+            return getCachedPlaylistInfo(remote, videoId);
+        }
     }
 
     private List<PlaylistInfo> getCachedPlaylistInfo(List<PlaylistInfo> playlistsInfos, String videoId) {
+        cachedOwner = profiles.getGeneration();
         mCachedPlaylistInfos = playlistsInfos;
         List<ItemGroup> playlistGroups = PlaylistGroupServiceImpl.getPlaylistGroups();
         if (!playlistGroups.isEmpty()) {
@@ -66,6 +79,8 @@ public class PlaylistServiceWrapper extends PlaylistService {
             int firstIdxShift = -1;
 
             for (ItemGroup itemGroup : playlistGroups) {
+                // A local edit cannot verify Watch Later membership.
+                if ("WL".equals(itemGroup.getId())) continue;
                 firstIdxShift++;
                 // Replace local pl with remote one
                 if (playlistsInfos != null && !playlistsInfos.isEmpty()) {
@@ -110,12 +125,16 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     @Override
     public void addToPlaylist(String playlistId, String videoId) {
+        long owner = profiles.getGeneration();
         if (!isLocal(playlistId)) super.addToPlaylist(playlistId, videoId);
-
-        addToCachedPlaylist(playlistId, videoId);
+        if (owner == profiles.getGeneration()) addToCachedPlaylist(playlistId, videoId, owner);
     }
 
     private void addToCachedPlaylist(String playlistId, String videoId) {
+        addToCachedPlaylist(playlistId, videoId, profiles.getGeneration());
+    }
+
+    private void addToCachedPlaylist(String playlistId, String videoId, long owner) {
         ItemGroup playlistGroup = PlaylistGroupServiceImpl.findPlaylistGroup(playlistId);
 
         if (playlistGroup == null) {
@@ -131,23 +150,38 @@ public class PlaylistServiceWrapper extends PlaylistService {
         MediaItem cachedVideo = PlaylistGroupServiceImpl.cachedItem;
 
         if (cachedVideo != null && Helpers.equals(cachedVideo.getVideoId(), videoId)) {
-            playlistGroup.add(ItemImpl.fromMediaItem(cachedVideo));
-            PlaylistGroupServiceImpl.addPlaylistGroup(playlistGroup); // move to the top
+            synchronized (profiles) {
+                if (profiles.getGeneration() != owner) return;
+                playlistGroup.add(ItemImpl.fromMediaItem(cachedVideo));
+                PlaylistGroupServiceImpl.addPlaylistGroup(playlistGroup); // move to the top
+            }
         } else { // Google api quota exceeded
-            MediaItemMetadata ytMetadata = getWatchNextService().getMetadata(videoId);
+            MediaItemMetadata ytMetadata;
+            try {
+                ytMetadata = getWatchNextService().getMetadata(videoId);
+            } catch (RuntimeException unavailable) {
+                // An optional lookup must not reverse a confirmed server write.
+                ytMetadata = null;
+            }
             String title = ytMetadata != null ? ytMetadata.getTitle() : null;
             CharSequence subtitle = ytMetadata != null ? ytMetadata.getSecondTitle() : null;
             String badgeText = ytMetadata != null ? ytMetadata.getBadgeText() : null;
             String channelId = ytMetadata != null ? ytMetadata.getChannelId() : null;
-            playlistGroup.add(new ItemImpl(channelId, title, null, videoId, subtitle, badgeText, -1));
-            PlaylistGroupServiceImpl.addPlaylistGroup(playlistGroup); // move to the top
+            synchronized (profiles) {
+                if (profiles.getGeneration() != owner) return;
+                playlistGroup.add(new ItemImpl(channelId, title, null, videoId, subtitle, badgeText, -1));
+                PlaylistGroupServiceImpl.addPlaylistGroup(playlistGroup); // move to the top
+            }
         }
     }
 
     @Override
     public void renamePlaylist(String playlistId, String newName) {
+        long owner = profiles.getGeneration();
         if (!isLocal(playlistId)) super.renamePlaylist(playlistId, newName);
-        renameCachedPlaylist(playlistId, newName);
+        synchronized (profiles) {
+            if (owner == profiles.getGeneration()) renameCachedPlaylist(playlistId, newName);
+        }
     }
 
     private static void renameCachedPlaylist(String playlistId, String newName) {
@@ -164,8 +198,11 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     @Override
     public void removePlaylist(String playlistId) {
+        long owner = profiles.getGeneration();
         if (!isLocal(playlistId)) super.removePlaylist(playlistId);
-        PlaylistGroupServiceImpl.removePlaylistGroup(playlistId);
+        synchronized (profiles) {
+            if (owner == profiles.getGeneration()) PlaylistGroupServiceImpl.removePlaylistGroup(playlistId);
+        }
     }
 
     private static boolean isLocal(String playlistId) {
@@ -175,9 +212,12 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     @Override
     public void removeFromPlaylist(String playlistId, String videoId) {
+        long owner = profiles.getGeneration();
         if (!isLocal(playlistId)) super.removeFromPlaylist(playlistId, videoId);
 
-        removeFromCachedPlaylist(playlistId, videoId);
+        synchronized (profiles) {
+            if (owner == profiles.getGeneration()) removeFromCachedPlaylist(playlistId, videoId);
+        }
     }
 
     private void removeFromCachedPlaylist(String playlistId, String videoId) {
@@ -190,12 +230,15 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     @Override
     public void savePlaylist(String playlistId) {
+        long owner = profiles.getGeneration();
         super.savePlaylist(playlistId);
 
         MediaItem cachedList = PlaylistGroupServiceImpl.cachedItem;
 
         if (cachedList != null && Helpers.equals(cachedList.getPlaylistId(), playlistId)) {
-            PlaylistGroupServiceImpl.addPlaylistGroup(ItemGroupImpl.fromMediaItem(cachedList));
+            synchronized (profiles) {
+                if (owner == profiles.getGeneration()) PlaylistGroupServiceImpl.addPlaylistGroup(ItemGroupImpl.fromMediaItem(cachedList));
+            }
         }
     }
 
@@ -204,6 +247,7 @@ public class PlaylistServiceWrapper extends PlaylistService {
     }
 
     private String findCachedTitle(String playlistId) {
+        if (cachedOwner != profiles.getGeneration() || mCachedPlaylistInfos == null) return null;
         PlaylistInfo first = Helpers.findFirst(mCachedPlaylistInfos, item -> Helpers.equals(item.getPlaylistId(), playlistId));
 
         return first != null ? first.getTitle() : null;

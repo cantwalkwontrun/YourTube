@@ -140,9 +140,22 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         Object account = MediaServiceManager.instance().getSelectedAccount();
         SimpleEditDialog.showPassword(host, host.getString(R.string.enter_settings_password), null, value -> {
             // Derivation can be expensive on TV chipsets. Never stall video or remote input.
-            io.reactivex.Single.fromCallable(() -> Utils.passwordMatch(record, value))
+            io.reactivex.disposables.SerialDisposable check = new io.reactivex.disposables.SerialDisposable();
+            androidx.lifecycle.Lifecycle lifecycle = host instanceof androidx.lifecycle.LifecycleOwner
+                    ? ((androidx.lifecycle.LifecycleOwner) host).getLifecycle() : null;
+            androidx.lifecycle.LifecycleEventObserver observer = (owner, event) -> {
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) check.dispose();
+            };
+            if (lifecycle != null) {
+                if (lifecycle.getCurrentState() == androidx.lifecycle.Lifecycle.State.DESTROYED) return true;
+                lifecycle.addObserver(observer);
+            }
+            check.set(io.reactivex.Single.fromCallable(() -> Utils.passwordMatch(record, value))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.computation())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .doFinally(() -> {
+                    if (lifecycle != null) lifecycle.removeObserver(observer);
+                })
                 .subscribe(valid -> {
                     if (host.isFinishing() || host.isDestroyed() ||
                             !AccountsData.instance(host).isPasswordAccepted() ||
@@ -153,7 +166,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
                 }, error -> {
                     if (!host.isFinishing() && !host.isDestroyed())
                         Toast.makeText(host, "Password check unavailable", Toast.LENGTH_SHORT).show();
-                });
+                }));
             return true;
         });
     }

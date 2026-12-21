@@ -192,7 +192,8 @@ public class CommentsController extends BasePlayerController {
         String key=commentItem.getNestedCommentsKey();
         if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
         String original=mCommentsKey;
-        getCommentsService().toggleLikeObserve(key)
+        boolean desired=!commentItem.isLiked();
+        getCommentsService().setLikedObserve(key,desired)
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .doFinally(()->pendingVotes.remove(key))
             .subscribe(ignored->{}, error->{
@@ -201,7 +202,7 @@ public class CommentsController extends BasePlayerController {
             },()->{
                 if (!Helpers.equals(original,mCommentsKey)) return;
                 MyCommentItem updated=MyCommentItem.from(commentItem);
-                updated.setLiked(!updated.isLiked());
+                updated.setLiked(desired);
                 receiver.sync(updated);
             });
     }

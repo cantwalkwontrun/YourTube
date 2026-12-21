@@ -7,17 +7,19 @@ final class PhoneSettingIndex {
     void add(String section,String hint){
         String labels="";
         switch(section){
-            case "Touch controls and miniplayer": labels="Picture-in-picture on Home|PiP|Previous button|Pause on return to Home|Show miniplayer|Double tap to seek|Seek interval|Mirror video|Compact controls|Timeline marker";break;
+            case "Touch controls and miniplayer": labels="Picture-in-picture on Home|PiP|Previous button|Pause on return to Home|Show miniplayer|Full screen gestures|Swipe|Brightness|Hold to seek|Volume|Double tap to seek|Seek interval|Mirror video|Compact controls|Timeline marker";break;
             case "Appearance and accessibility": labels="Compact feed|Larger text|High contrast|Reduce motion|Show watch progress";break;
             case "Search and voice":labels="Voice search|Show keyboard automatically|Typing suggestions|Save search history";break;
             case "Playlist and autoplay":labels="Playback and repeat mode|Respect playback mode for playlist|Skip Shorts during playback|Clear upcoming videos|Save upcoming videos|Restore saved playlist|Remove saved playlist";break;
             case "Home filters":labels="Hide watched|Count as watched|Only unwatched|Hide Shorts|Hide live|Hide upcoming|Minimum views|Members only|Paid content|Featured|Mixes|Films";break;
             case "Channel rules":labels="Upload age|Hide a channel";break;
             case "Comments and live chat":labels="Compact comments|Open live chat automatically|Discussion button";break;
-            case "SponsorBlock":labels="Skip actions and repeats|Markers|Minimum length|Channel profiles|Contributor account|Server";break;
+            case "Bottom navigation":labels="Shorts|Trending|Profile|Tabs";break;
+            case "SponsorBlock":labels="Thumbnail labels|Sponsor badges|Self-promotion|Highlight marker|Intro|Endcards|Credits|Interaction reminder|Non-music|Hook|Filler|Preview|Recap|Enable SponsorBlock|Skip only once|Timeline markers|Minimum length|Channel profiles|Contributor account|Alternative server|Paid content notification|Service status|Mute|Ask first|Highlight|Chapters|Exclusive Access|Advanced skip rules|Presets|Drafts|Category colours|Backup|Reset|Downvotes|Report skip counts|Compatibility|Auto jump";break;
             case "Player, quality and audio":labels="Video presets|Audio language|Sleep timer|Volume|Zoom|Buffer";break;
             case "Accounts and sign-in":labels="Account password|Switch account";break;
-            case "Nearby link":labels="Bluetooth|Casting|Sync";break;
+            case "Reset settings":labels="Reset all settings|Reset this page|Restore defaults";break;
+            case "Nearby link":labels="Watch on TV|Bluetooth|Casting|Sync|Volume buttons|Repeat while held";break;
         }
         entries.put(section,section+"|"+labels+"|"+hint);
     }

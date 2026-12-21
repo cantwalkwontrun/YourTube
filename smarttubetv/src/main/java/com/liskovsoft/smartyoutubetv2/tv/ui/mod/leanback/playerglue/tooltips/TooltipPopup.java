@@ -55,6 +55,8 @@ class TooltipPopup {
     private final int[] mTmpAnchorPos = new int[2];
     private final int[] mTmpAppPos = new int[2];
 
+    // WindowManager supplies the popup layout params directly.
+    @android.annotation.SuppressLint("InflateParams")
     TooltipPopup(Context context) {
         mContext = context;
 
@@ -143,13 +145,10 @@ class TooltipPopup {
             // No meaningful display frame, the anchor view is probably in a subpanel
             // (such as a popup window). Use the screen frame as a reasonable approximation.
             final Resources res = mContext.getResources();
-            final int statusBarHeight;
-            int resourceId = res.getIdentifier("status_bar_height", "dimen", "android");
-            if (resourceId != 0) {
-                statusBarHeight = res.getDimensionPixelSize(resourceId);
-            } else {
-                statusBarHeight = 0;
-            }
+            androidx.core.view.WindowInsetsCompat insets =
+                    androidx.core.view.ViewCompat.getRootWindowInsets(appView);
+            int statusBarHeight = insets == null ? 0 :
+                    insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top;
             final DisplayMetrics metrics = res.getDisplayMetrics();
             mTmpDisplayFrame.set(0, statusBarHeight, metrics.widthPixels, metrics.heightPixels);
         }

@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomeLayoutPolicyTest {
+    @Test public void singleLineVideoStats(){
+        CardMetadata metadata=new CardMetadata("Channel","1.4M views","","3 hours ago");
+        assertEquals("▷1.4M • 3 hours ago",metadata.bylineStats(false,false));
+        assertEquals("▷1.4M • 3h ago",metadata.bylineStats(true,false));
+        assertEquals("▷1.4M • 3h",metadata.bylineStats(true,true));
+        assertEquals("▷1",new CardMetadata(null,"1 view",null).bylineStats(false,false));
+        assertEquals("Today",new CardMetadata(null,null,null,"Today").bylineStats(false,false));
+        assertEquals("",new CardMetadata(null,null,null).bylineStats(false,false));
+    }
     @Test public void separateMetadataLines() {
         assertEquals("Channel\n1.4M views",new CardMetadata("Channel",null,"Channel • 1.4M views • yesterday").description());
         assertEquals("1,243 views",new CardMetadata("1,243 views",null,"1,243 views · yesterday").description());

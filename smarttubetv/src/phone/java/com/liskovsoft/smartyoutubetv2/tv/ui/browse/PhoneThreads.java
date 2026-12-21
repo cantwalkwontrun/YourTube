@@ -38,7 +38,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         TextView chip=text(name,12,-1);
         chip.setGravity(Gravity.CENTER);
         chip.setPadding(dp(13),dp(6),dp(13),dp(6));
-        chip.setMinHeight(dp(34));
+        chip.setMinHeight(dp(48));
         PhoneMotion.responsive(chip);
         return chip;
     }
@@ -134,7 +134,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         TextView t=text(label,13,0xffeeeeee);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(0,0,dp(10),0);
-        t.setMinHeight(dp(44));
+        t.setMinHeight(dp(48));
         PhoneMotion.responsive(t);
         t.setOnClickListener(v->click.run());
         return t;
@@ -187,7 +187,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             super(context);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumWidth(dp(48));
-            setMinimumHeight(dp(compact?34:40));
+            setMinimumHeight(dp(48));
             thumb=new ImageView(context);
             addView(thumb,dp(17),dp(17));
             count=text("",11,Color.WHITE);
@@ -293,7 +293,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         FrameLayout block=new FrameLayout(context);
         LinearLayout words=new LinearLayout(context);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(0,0,dp(30),0);
+        words.setPadding(0,0,dp(48),0);
         TextView byline=text(author+(TextUtils.isEmpty(date)?"":" \u00b7 "+date),11,
             item.isChannelOwner()?0xff8ac7ff:0xffaaaaaa);
         byline.setMaxLines(2);byline.setEllipsize(TextUtils.TruncateAt.END);words.addView(byline);
@@ -307,7 +307,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         menu.setContentDescription("Comment options for "+author);
         menu.setOnClickListener(v->options(item));
         PhoneMotion.responsive(menu);
-        block.addView(menu,new FrameLayout.LayoutParams(dp(36),dp(34),Gravity.END));
+        block.addView(menu,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END));
         body.addView(block,-1,-2);
         if(!TextUtils.isEmpty(item.getNestedCommentsKey()) || !TextUtils.isEmpty(item.getLikeCount())){
             CommentVote vote=new CommentVote(item);
@@ -323,8 +323,8 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 replies.setPadding(dp(5),0,0,0);
                 String title=replyLabel(item.getReplyCount());
                 TextView expand=action(title,()->{});
-                expand.setMinHeight(dp(compact?32:38));
-                android.graphics.drawable.Drawable arrow=context.getDrawable(R.drawable.phone_comment_arrow);
+                expand.setMinHeight(dp(48));
+                android.graphics.drawable.Drawable arrow=androidx.core.content.ContextCompat.getDrawable(context,R.drawable.phone_comment_arrow);
                 arrow.setBounds(0,0,dp(14),dp(14));
                 expand.setCompoundDrawables(null,null,arrow,null);
                 expand.setCompoundDrawablePadding(dp(4));
@@ -346,7 +346,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 bubble.setContentDescription("Toggle thread, "+title);
                 bubble.setOnClickListener(v->expand.performClick());
                 PhoneMotion.responsive(bubble);
-                tools.addView(bubble,dp(42),dp(compact?34:40));
+                tools.addView(bubble,dp(48),dp(48));
                 body.addView(replies,-1,-2);
             }
         }

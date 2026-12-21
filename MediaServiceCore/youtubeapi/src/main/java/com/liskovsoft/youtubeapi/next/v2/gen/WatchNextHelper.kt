@@ -47,6 +47,8 @@ internal fun WatchNextResult.getButtonStateItem() = transportControls?.transport
 internal fun WatchNextResult.getLiveChatToken() =
     getWatchNextResults()?.conversationBar?.liveChatRenderer?.continuations?.getOrNull(0)?.reloadContinuationData?.continuation
 internal fun WatchNextResult.getPlaylistInfo() = getWatchNextResults()?.playlist?.playlist
+internal fun WatchNextResult.hasAutoChapters() = getPlayerOverlays()?.decoratedPlayerBarRenderer?.decoratedPlayerBarRenderer
+    ?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap?.firstOrNull()?.key == "AUTO_CHAPTERS"
 internal fun WatchNextResult.getChapters() = getPlayerOverlays()?.decoratedPlayerBarRenderer?.decoratedPlayerBarRenderer
     ?.playerBar?.multiMarkersPlayerBarRenderer?.markersMap?.firstOrNull()?.value?.chapters
     ?: engagementPanels?.firstNotNullOfOrNull { it?.engagementPanelSectionListRenderer?.content?.macroMarkersListRenderer?.contents }

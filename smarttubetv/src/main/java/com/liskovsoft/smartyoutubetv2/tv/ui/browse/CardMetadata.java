@@ -9,6 +9,7 @@ public final class CardMetadata {
     private static final Pattern COUNT = Pattern.compile(
         "(?i)(?:^|[•·|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
     public final String channel, views, stats;
+    private final String age;
     public CardMetadata(Video video) {
         this(video.getAuthor(), video.mediaItem == null ? null : video.mediaItem.getCardViews(), video.getSecondTitle(),
             video.isUpcoming || video.isLive ? "" : upload(video.mediaItem == null ? -1 : video.mediaItem.getPublishedDate(),
@@ -62,7 +63,21 @@ public final class CardMetadata {
         if (COUNT.matcher(author).find() || author.equals(value)) author = "";
         channel = author;
         views = value;
+        this.age=age==null?"":age;
         stats = value.isEmpty() ? age : age.isEmpty() ? value : value + " \u2022 " + age;
+    }
+    String bylineStats(boolean compact,boolean shortest){
+        String count=views.replaceFirst("(?i)\\s+views?$","");
+        if(count.equalsIgnoreCase("no"))count="0";
+        String time=age;
+        if(compact){
+            time=time.replaceFirst(" minutes? ago$","m ago").replaceFirst(" hours? ago$","h ago")
+                .replaceFirst(" days? ago$","d ago").replaceFirst(" weeks? ago$","w ago")
+                .replaceFirst(" months? ago$","mo ago").replaceFirst(" years? ago$","y ago");
+            if(shortest)time=time.replaceFirst(" ago$","");
+        }
+        if(count.isEmpty())return time;
+        return "▷"+count+(time.isEmpty()?"":" • "+time);
     }
     public String description() {
         return channel.isEmpty() ? stats : stats.isEmpty() ? channel : channel + "\n" + stats;

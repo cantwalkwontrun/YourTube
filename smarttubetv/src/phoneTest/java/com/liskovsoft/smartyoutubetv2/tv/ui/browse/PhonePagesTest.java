@@ -13,6 +13,14 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class PhonePagesTest {
+    @Test public void newTabsAreOptionalAndRemembered(){
+        PhoneTabs tabs=new PhoneTabs("7,1,0");
+        for(int id:new int[]{PhoneTabs.SHORTS,PhoneTabs.PROFILE,PhoneTabs.TRENDING}){
+            assertEquals(-1,tabs.index(id));tabs.toggle(id);
+            assertTrue(new PhonePages().visit(id,"").tab());
+        }
+        assertEquals("7,1,0,11,12,13",new PhoneTabs(tabs.save()).save());
+    }
     @Test public void reorderAndHidePreservesDownloads(){
         PhoneTabs tabs=new PhoneTabs("");
         PhonePages nav=new PhonePages();

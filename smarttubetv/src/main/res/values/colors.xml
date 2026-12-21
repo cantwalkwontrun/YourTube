@@ -32,7 +32,6 @@
 
     <!-- Blue color scheme -->
     <color name="scheme_blue_background">#33B5E5</color>
-    <color name="scheme_blue_background_dark">#207EA1</color>
 
     <!-- Vineyard -->
     <color name="black_87pc">#77000000</color>
@@ -43,7 +42,6 @@
 
     <!-- Tooltip mod: extracted private values -->
     <color name="tooltip_background_dark_mod">#e6616161</color>
-    <color name="tooltip_background_light_mod">#e6FFFFFF</color>
     <color name="foreground_material_dark_mod">@android:color/white</color>
 
     <!-- Default Orb buttons colors: search, accounts, search settings etc -->

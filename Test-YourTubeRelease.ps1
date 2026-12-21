@@ -23,7 +23,7 @@ $tasks = @(
     "-Dyourtube.test.java=$java8", "-Dyourtube.test.android=$AndroidRuntime",
     ':common:testStstableReleaseUnitTest', ':smarttubetv:testStstableReleaseUnitTest',
     ':youtubeapi:testStstableReleaseUnitTest', '--tests', '*ReceiverCommandTest',
-    '--tests', '*ReceiverRegressionTest', '--tests', '*LoungeServiceTest', '--tests', '*VideoDurationParserTest', '--tests', '*DeArrowBrandingTest', '--tests', '*PlaylistMutationTest',
+    '--tests', '*ReceiverRegressionTest', '--tests', '*LoungeServiceTest', '--tests', '*VideoDurationParserTest', '--tests', '*DeArrowBrandingTest', '--tests', '*PlaylistMutationTest', '--tests', '*AvatarUrlsTest', '--tests', '*SponsorOriginTest',
     ':common:lintStstableRelease', ':smarttubetv:lintStstableRelease'
 )
 New-Item -ItemType Directory -Force build | Out-Null

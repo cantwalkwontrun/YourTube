@@ -927,49 +927,25 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void addRemoveFromPlaylist(String playlistId, String playlistTitle, boolean add) {
-        RxHelper.disposeActions(mAddToPlaylistAction);
-        if (add) {
-            Observable<Void> editObserve = mVideo.mediaItem != null ?
-                    mMediaItemService.addToPlaylistObserve(playlistId, mVideo.mediaItem) : mMediaItemService.addToPlaylistObserve(playlistId, mVideo.videoId);
-            // Handle error: Maximum playlist size exceeded (> 5000 items)
-            mAddToPlaylistAction = RxHelper.execute(editObserve, error -> MessageHelpers.showLongMessage(getContext(), error.getMessage()));
-            mDialogPresenter.closeDialog();
-            MessageHelpers.showMessage(getContext(),
-                    getContext().getString(R.string.added_to, playlistTitle));
-        } else {
-            // Check that the current video belongs to the right section
-            if (mCallback != null && Helpers.equals(mVideo.playlistId, playlistId)) {
-                mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
-            }
-            Observable<Void> editObserve = mMediaItemService.removeFromPlaylistObserve(playlistId, mVideo.videoId);
-            mAddToPlaylistAction = RxHelper.execute(editObserve);
-            mDialogPresenter.closeDialog();
-            MessageHelpers.showMessage(getContext(),
-                    getContext().getString(R.string.removed_from, playlistTitle));
-        }
+        if (mAddToPlaylistAction != null && !mAddToPlaylistAction.isDisposed()) return;
+        Video video = mVideo;
+        VideoMenuCallback callback = mCallback;
+        long generation = com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration();
+        Observable<Void> edit = !add ? mMediaItemService.removeFromPlaylistObserve(playlistId, video.videoId)
+                : video.mediaItem != null ? mMediaItemService.addToPlaylistObserve(playlistId, video.mediaItem)
+                : mMediaItemService.addToPlaylistObserve(playlistId, video.videoId);
+        mAddToPlaylistAction = RxHelper.execute(edit,
+                error -> MessageHelpers.showLongMessage(getContext(), "Could not confirm playlist change"),
+                () -> {
+                    if (generation != com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration()) return;
+                    if (!add && callback != null && Helpers.equals(video.playlistId, playlistId)) {
+                        callback.onItemAction(video, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
+                    }
+                    if (getContext() != null) MessageHelpers.showMessage(getContext(),
+                            getContext().getString(add ? R.string.added_to : R.string.removed_from, playlistTitle));
+                });
+        mDialogPresenter.closeDialog();
     }
-
-    //private void addRemoveFromPlaylist(String playlistId, String playlistTitle, boolean add) {
-    //    if (add) {
-    //        Observable<Void> editObserve = mItemManager.addToPlaylistObserve(playlistId, mVideo.videoId);
-    //        mAddToPlaylistAction = RxUtils.execute(editObserve);
-    //        mDialogPresenter.closeDialog();
-    //        MessageHelpers.showMessage(getContext(),
-    //                getContext().getString(R.string.added_to, playlistTitle));
-    //    } else {
-    //        AppDialogUtil.showConfirmationDialog(getContext(), () -> {
-    //            // Check that the current video belongs to the right section
-    //            if (mCallback != null && Helpers.equals(mVideo.playlistId, playlistId)) {
-    //                mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST);
-    //            }
-    //            Observable<Void> editObserve = mItemManager.removeFromPlaylistObserve(playlistId, mVideo.videoId);
-    //            mAddToPlaylistAction = RxUtils.execute(editObserve);
-    //            mDialogPresenter.closeDialog();
-    //            MessageHelpers.showMessage(getContext(),
-    //                    getContext().getString(R.string.removed_from, playlistTitle));
-    //        }, getContext().getString(R.string.dialog_remove_from, playlistTitle));
-    //    }
-    //}
 
     private void toggleSubscribe() {
         if (mVideo == null) {

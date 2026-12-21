@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Leanback supplies both drawable and drawable-v21 versions of
+         lb_control_button_secondary. A drawable-only override loses to the
+         library's more specific v21 resource on every supported device. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/drawable-v21" />
+    </issue>
+</lint>

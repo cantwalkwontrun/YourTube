@@ -551,19 +551,33 @@ class YouTubeContentService implements ContentService {
         return result;
     }
 
+    @Override
+    public MediaGroup continueFeed(MediaGroup mediaGroup) {
+        return checkedPage(mediaGroup, true);
+    }
+
     private MediaGroup continueGroupChecked(MediaGroup mediaGroup) {
+        return checkedPage(mediaGroup, false);
+    }
+
+    private MediaGroup checkedPage(MediaGroup mediaGroup, boolean propagateFailure) {
         MediaGroup result = continueGroupInt(mediaGroup);
 
         if (result == null) {
+            if (propagateFailure) throw new IllegalStateException("Page unavailable");
             return null;
         }
 
         if (Helpers.equals(mediaGroup.getMediaItems(), result.getMediaItems()) &&
                 Helpers.equals(mediaGroup.getNextPageKey(), result.getNextPageKey())) {
-            // Result group is duplicate of the original. Seems that we've reached the end before. Skipping...
+            // A repeated cursor and body indicate exhaustion, not a transport failure.
             return null;
         }
 
+        if (propagateFailure && result instanceof BaseMediaGroup && result.getTitle() == null) {
+            // Continuations often omit the original shelf title used by Home filters.
+            ((BaseMediaGroup) result).setTitle(mediaGroup.getTitle());
+        }
         return result;
     }
 

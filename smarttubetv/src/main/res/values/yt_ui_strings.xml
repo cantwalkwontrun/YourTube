@@ -1,0 +1,26 @@
+<resources>
+    <string name="yt_ui_change">"%1$s     Change"</string>
+    <string name="yt_ui_category">"↑ ↓  Category      OK  Continue      Back  Exit editor"</string>
+    <string name="yt_ui_cut_rules">"%1$s\n\nKeep the cut natural. Check existing segments and listen for clipped speech."</string>
+    <string name="yt_ui_action">"↑ ↓  Choose what happens      OK  Confirm choice      Back  Categories"</string>
+    <string name="yt_ui_move_help">"← →  Move     ↑ ↓  Step size     OK  %1$s     Play  %2$s     Back  Previous     Hold Back  Exit"</string>
+    <string name="yt_ui_details">"%1$s   ·   %2$s   ·   %3$s%4$s"</string>
+    <plurals name="yt_ui_frames">
+        <item quantity="one">%1$d frame</item>
+        <item quantity="other">%1$d frames</item>
+    </plurals>
+    <string name="yt_ui_seconds">"%1$d s"</string>
+    <string name="yt_ui_step_options">"%1$s       %2$s       Menu / ↓ past 1   More"</string>
+    <string name="yt_ui_draft">"↑ ↓  Select a draft or action     OK  Choose     Back  Exit options"</string>
+    <string name="yt_ui_preview_help">"Play / Pause  Control preview     Back  Cancel     Hold OK  Full screen"</string>
+    <string name="yt_ui_loading_preview">"Loading preview…"</string>
+    <string name="yt_ui_preview_clock">"%1$s    ·    %2$s"</string>
+    <string name="yt_ui_preview_details">"%1$s    %2$s    ·    %3$s"</string>
+    <string name="yt_ui_offline">"%1$s\n%2$s"</string>
+    <string name="yt_ui_updated">"Updated to v%1$s"</string>
+    <string name="yt_ui_loading">"Loading videos…"</string>
+    <string name="yt_ui_no_matches">"No matches · Review Home filters"</string>
+    <string name="yt_ui_profile">"%1$s   ›"</string>
+    <string name="yt_ui_refreshing">"Refreshing…"</string>
+    <string name="yt_ui_refresh">"refresh feed"</string>
+</resources>

@@ -306,7 +306,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @SuppressWarnings("deprecation")
     private void enterBackgroundPlayMode() {
-        if (Build.VERSION.SDK_INT >= 21 && Build.VERSION.SDK_INT < 26) {
+        if (Build.VERSION.SDK_INT < 26) {
             if (Build.VERSION.SDK_INT == 21) {
                 // Playback pause fix?
                 mPlaybackFragment.showOverlay(true);

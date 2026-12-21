@@ -67,6 +67,9 @@ final class FilterExchange {
                 }
             }
         }
+        // Respect an explicit disable. A fresh-only delta implies its parent switch.
+        if(changes.has("watched") && !changes.getBoolean("watched")) target.put("fresh",false);
+        else if(changes.optBoolean("fresh",false)) target.put("watched",true);
     }
 
     static JSONObject read(Context ctx) throws JSONException {

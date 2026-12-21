@@ -1,18 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
-/** Count foreground time for one Home result set, including appended pages. */
+/** Distinguish a tap, a cancelled hold and a completed pull on the first row. */
 final class FeedExposure {
-    private long remaining=30_000;
-    private long since=-1;
-
-    long update(long now, boolean visible) {
-        if (since>=0) remaining=Math.max(0, remaining-(now-since));
-        since=visible ? now : -1;
-        return remaining;
-    }
-
-    void reset() {
-        remaining=30_000;
-        since=-1;
-    }
+    static final long HOLD_MS=900;
+    static boolean tap(long held){return held>=0 && held<400;}
+    static float progress(long held){return Math.min(1f,Math.max(0,held-120)/(float)(HOLD_MS-120));}
 }

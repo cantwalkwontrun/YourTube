@@ -99,17 +99,12 @@
     <dimen name="browse_headers_vertical_spacing">10dp</dimen>
 
     <!-- Vine card widget values -->
-    <dimen name="lb_basic_card_main_width">140dp</dimen>
-    <dimen name="lb_basic_card_main_height">188dp</dimen>
     <dimen name="lb_basic_card_info_height">52dp</dimen>
     <dimen name="lb_basic_card_info_padding">6dp</dimen>
     <dimen name="lb_basic_card_info_text_margin">2dp</dimen>
     <dimen name="lb_basic_card_title_text_size">16sp</dimen>
     <dimen name="lb_basic_card_content_text_size">12sp</dimen>
     <dimen name="lb_basic_card_info_badge_size">16dp</dimen>
-
-    <!-- Default screen margins, per the Android Design guidelines. -->
-    <dimen name="activity_vertical_margin">16dp</dimen>
 
     <!-- Tooltip MOD: extracted private values -->
     <dimen name="tooltip_corner_radius_mod">20dp</dimen>

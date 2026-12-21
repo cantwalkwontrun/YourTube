@@ -33,16 +33,37 @@ final class HomeRefresh {
     }
 
     static Observable<HomeRefresh> request(ContentService api, boolean signedIn, Set<String> previous) {
+        return request(api,signedIn,previous,null);
+    }
+
+    static boolean enough(List<MediaGroup> batch, Set<String> found, Set<String> known, FeedOptions options, int limit) {
+        long now=System.currentTimeMillis();
+        for (MediaGroup group:batch) {
+            if(group==null || group.getMediaItems()==null)continue;
+            for(MediaItem item:group.getMediaItems()){
+                if(item==null)continue;
+                String id=item.getVideoId();
+                if(id==null || id.isEmpty() || known.contains(id) || found.contains(id))continue;
+                if(options!=null){
+                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Video v=
+                        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from(item);
+                    v.homeShelfTitle=group.getTitle();
+                    if(!v.hasVideo() || v.isUnplayable || !options.accept(v,now))continue;
+                }
+                found.add(id);
+                if(found.size()>=limit)return true;
+            }
+        }
+        return false;
+    }
+
+    static Observable<HomeRefresh> request(ContentService api, boolean signedIn, Set<String> previous, FeedOptions options) {
         Set<String> known = new HashSet<>(previous);
         return Observable.defer(() -> {
             Set<String> found = new HashSet<>();
             // A paging token on a single shelf says nothing about later Home sections.
             Observable<List<MediaGroup>> home = Observable.defer(api::getHomeObserve)
-                .take(3).takeUntil(batch -> {
-                    for (MediaGroup group : batch) ids(group, found);
-                    found.removeAll(known);
-                    return found.size() >= 16;
-                })
+                .take(3).takeUntil(batch -> { return enough(batch,found,known,options,16); })
                 .takeUntil(Observable.timer(8, TimeUnit.SECONDS))
                 .onErrorResumeNext(Observable.<List<MediaGroup>>empty())
                 .<List<MediaGroup>>collect(ArrayList::new, (rows,batch) -> {

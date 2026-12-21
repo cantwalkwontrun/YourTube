@@ -23,7 +23,6 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
@@ -353,9 +352,15 @@ public final class SeekBar extends View {
     private boolean mIsDragging;
 
     @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getAction()) {
             case MotionEvent.ACTION_DOWN:
+                mScaledTouchSlop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
                 mTouchDownX = event.getX();
                 startDrag(event);
                 break;
@@ -383,6 +388,9 @@ public final class SeekBar extends View {
                     trackTouchEvent(event);
                     onStopTrackingTouch();
                 }
+                if (Math.abs(event.getX() - mTouchDownX) <= mScaledTouchSlop) {
+                    performClick();
+                }
                 // ProgressBar doesn't know to repaint the thumb drawable
                 // in its inactive state when the touch stops (because the
                 // value has not apparently changed)
@@ -409,10 +417,6 @@ public final class SeekBar extends View {
     }
 
     private void setHotspot(float x, float y) {
-        if (VERSION.SDK_INT < 21) {
-            return;
-        }
-
         final Drawable bg = getBackground();
         if (bg != null) {
             bg.setHotspot(x, y);

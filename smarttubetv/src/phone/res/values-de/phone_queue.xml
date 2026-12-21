@@ -1,0 +1,4 @@
+<resources>
+    <string name="phone_play_next_queue">Als Nächstes in der Warteschlange abspielen</string>
+    <string name="phone_download_video">Video herunterladen</string>
+</resources>

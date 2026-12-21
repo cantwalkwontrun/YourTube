@@ -34,5 +34,14 @@ public class QueueDragTest {
             for(int i=0;i<4;i++)assertEquals(0,feed.getChildAt(i).getTranslationY(),0);
         }
         assertEquals(Collections.singletonList(3),moves);
+        for(int[] move:new int[][]{{0,355},{3,-355},{0,61},{3,-61},{0,58}}){
+            View item=feed.getChildAt(move[0]);
+            QueueDrag drag=new QueueDrag(scroll,feed,item,moves::add);
+            int y=item.getTop()+60;
+            drag.onTouch(item,MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,10,y,0));
+            drag.onTouch(item,MotionEvent.obtain(0,100,MotionEvent.ACTION_MOVE,10,y+move[1],0));
+            drag.onTouch(item,MotionEvent.obtain(0,150,MotionEvent.ACTION_UP,10,y+move[1],0));
+        }
+        assertEquals(Arrays.asList(3,3,-3,1,-1),moves);
     }
 }

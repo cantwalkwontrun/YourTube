@@ -105,6 +105,8 @@ public final class Video {
     private int startSegmentNum;
     private long liveDurationMs = -1;
     private long durationMs = -1;
+    // Retain just the shelf name for Home filters when the paged source is released.
+    public String homeShelfTitle;
     private WeakReference<VideoGroup> group; // Memory leak fix. Used to get next page when scrolling.
     public List<NotificationState> notificationStates;
 

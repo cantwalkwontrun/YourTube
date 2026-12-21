@@ -9,7 +9,6 @@ import android.transition.Transition;
 import android.transition.Transition.TransitionListener;
 import android.transition.TransitionValues;
 import android.view.View;
-import androidx.annotation.RequiresApi;
 import androidx.leanback.R;
 
 /**
@@ -18,7 +17,6 @@ import androidx.leanback.R;
  * will not blink out or shift suddenly when the transition is interrupted.
  * @hide
  */
-@RequiresApi(21)
 class TranslationAnimationCreator {
 
     /**

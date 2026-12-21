@@ -8,8 +8,10 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 final class PhoneMotion {
     private PhoneMotion() {}
 
+    // Observer only. Android handles the click because this returns false.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private static final View.OnTouchListener PRESS=(view,event)->{
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN && android.os.Build.VERSION.SDK_INT>=21){
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
             // Recheck on the next press even for menus already open when Reduce motion changed.
             if(YourTubeMotion.enabled(view)!=(view.getStateListAnimator()!=null))
                 YourTubeMotion.responsive(view,true);

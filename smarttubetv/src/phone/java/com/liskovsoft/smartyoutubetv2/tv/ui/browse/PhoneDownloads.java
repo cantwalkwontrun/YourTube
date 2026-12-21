@@ -90,11 +90,34 @@ final class PhoneDownloads {
                 .put("category",s.getCategory()).put("action",s.getAction()).put("duration",s.getVideoDurationMs()));
         return segments;
     }
+    static void repair(Context context,Video v){
+        Context c=context.getApplicationContext();
+        if(!DownloadStore.allowed(c,v) || v.offlineSegments!=null)return;
+        String owner=v.downloadOwner,id=v.videoId,key=owner+":"+id;
+        if(active.putIfAbsent(key,"Repairing")!=null){message(c,"Download busy");return;}
+        WORK.execute(()->{
+            File dir=DownloadStore.directory(c,owner),tmp=file(dir,id,".tmp"),saved=file(dir,id,".json");
+            try {
+                if(!DownloadStore.allowed(c,v) || !file(dir,id,".mp4").isFile())return;
+                JSONObject record;
+                try{record=read(saved);}
+                catch(Exception invalid){record=new JSONObject().put("scope",owner);}
+                String scope=record.optString("scope");
+                if(!owner.equals(scope) && !(owner+"_yt_scope").equals(scope))return;
+                if(record.optString("title").isEmpty())record.put("title",id);
+                write(tmp,record.put("available",false).put("segments",new JSONArray()));
+                if(!DownloadStore.allowed(c,v) || !tmp.renameTo(saved))throw new IOException();
+                message(c,"Download index repaired. Refresh SponsorBlock to restore skips.");
+            }catch(Exception e){message(c,"Could not repair index. Video retained.");}
+            finally{tmp.delete();active.remove(key);revision++;}
+        });
+    }
     static void refresh(Context context,Video v){
         Context c=context.getApplicationContext();
         if(!DownloadStore.allowed(c,v))return;
         String owner=v.downloadOwner,id=v.videoId,key=owner+":"+id;
         Set<String> categories=new HashSet<>(SponsorBlockData.instance(c).getAllCategories());
+        categories.add("chapter");
         if(active.putIfAbsent(key,"Updating skips")!=null){message(c,"Download busy");return;}
         WORK.execute(()->{
             File dir=DownloadStore.directory(c,owner),tmp=file(dir,id,".tmp"),meta=file(dir,id,".json");
@@ -117,8 +140,7 @@ final class PhoneDownloads {
         }
         if(!AccountsData.instance(c).isPasswordAccepted())return;
         String owner=DownloadStore.owner(),key=owner+":"+id;
-        boolean enabled=SponsorBlockData.instance(c).isSponsorBlockEnabled();
-        Set<String> categories=new HashSet<>(SponsorBlockData.instance(c).getAllCategories());
+        long generation=com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration();
         if(active.putIfAbsent(key,"Queued")!=null){message(c,"Already in Downloads");return;}
         WORK.execute(()->{
             File dir=prepare(c,owner);
@@ -130,19 +152,37 @@ final class PhoneDownloads {
                 message(c,"Downloading video");
                 MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
                 MediaItemFormatInfo info=api.getFormatInfo(id);
-                List<String> urls=info!=null && !info.isLive()?info.createUrlList():null;
+                if(info!=null && !matchingVideo(id,info.getVideoId(),info.isLive())){
+                    message(c,"YouTube returned a different video or live stream. Download cancelled.");return;
+                }
+                List<String> urls=info==null?null:info.createUrlList();
+                if(info!=null && (urls==null || urls.isEmpty())){
+                    info=com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper.getDownloadFormat(id);
+                    urls=info==null?null:info.createUrlList();
+                }
+                if(info==null || !matchingVideo(id,info.getVideoId(),info.isLive())){
+                    message(c,"No matching download available");return;
+                }
+                if(generation!=com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration())return;
                 boolean ok=false;
                 if(urls!=null) for(String url:urls) {
                     if(url==null || !url.startsWith("https://"))continue;
-                    try {copy(url,tmp,key);ok=true;break;} catch(IOException | RuntimeException ignored) {}
+                    try {copy(url,tmp,key);ok=true;break;}
+                    catch(StorageFull full){message(c,"Not enough storage. Keep 64 MiB free.");return;}
+                    catch(IOException | RuntimeException ignored) {}
                 }
                 if(!ok) {message(c,"No compatible audio and video download available for this video");return;}
                 JSONArray segments=new JSONArray();
+                if(!owner.equals(DownloadStore.owner()) || generation!=com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration())return;
+                SponsorProfiles profile=new SponsorProfiles(c,info.getChannelId()!=null?info.getChannelId():v.channelId,info.getAuthor());
+                Set<String> categories=profile.categories();
+                boolean enabled=profile.enabled() && !profile.needsChannel() && !categories.isEmpty();
                 boolean failed=false;
                 if(enabled)try{segments=fetch(api,id,categories);}catch(Exception unavailable){failed=true;}
                 JSONObject record=new JSONObject().put("scope",owner).put("title",info.getTitle()!=null?info.getTitle():v.title)
                     .put("channel",info.getChannelId()!=null?info.getChannelId():v.channelId).put("author",info.getAuthor())
                     .put("segments",segments).put("available",enabled && !failed);
+                if(!owner.equals(DownloadStore.owner()) || generation!=com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration())return;
                 write(meta,record);
                 if(!tmp.renameTo(video))throw new IOException();
                 if(!meta.renameTo(saved)){video.delete();throw new IOException();}
@@ -151,17 +191,28 @@ final class PhoneDownloads {
             finally {tmp.delete();meta.delete();active.remove(key);revision++;}
         });
     }
+    static boolean matchingVideo(String requested,String resolved,boolean live){
+        return !live && requested!=null && requested.equals(resolved);
+    }
+    private static final class StorageFull extends IOException {}
+    static long budget(long usable){return Math.max(0L,usable-64L*1024*1024);}
     private static void copy(String url,File tmp,String id) throws IOException {
+        if(tmp.exists() && !tmp.delete())throw new StorageFull();
         HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
         conn.setConnectTimeout(12000);conn.setReadTimeout(18000);
         try {
             if(conn.getResponseCode()!=200) throw new IOException();
             long size=-1;
             try {size=Long.parseLong(conn.getHeaderField("Content-Length"));} catch(NumberFormatException ignored) {}
-            if(size>tmp.getParentFile().getUsableSpace()-67108864) throw new IOException();
+            android.os.StatFs storage=new android.os.StatFs(tmp.getParent());
+            long remaining=budget(storage.getAvailableBytes());
+            if(remaining==0 || size>remaining)throw new StorageFull();
             try(InputStream input=conn.getInputStream(); FileOutputStream out=new FileOutputStream(tmp)) {
                 byte[] buf=new byte[65536];int n;long count=0;
                 while((n=input.read(buf))!=-1) {
+                    storage.restat(tmp.getParent());
+                    if(n>remaining || n>budget(storage.getAvailableBytes()))throw new StorageFull();
+                    remaining-=n;
                     out.write(buf,0,n);count+=n;
                     active.put(id,size>0?count*100/size+"%":count/1048576+" MB");
                 }
@@ -213,7 +264,14 @@ final class PhoneDownloads {
                     });
                 }
                 list.add(v);
-            } catch(Exception ignored) {}
+            } catch(Exception unreadable) {
+                // Retain the private video. The owner can refresh its metadata or remove it.
+                Video broken=Video.from(id);
+                broken.title="Download needs repair · "+id;
+                broken.downloadOwner=owner;broken.playDownload=true;
+                broken.offlineSegments=null; // Never pass an unreadable index to the player.
+                list.add(broken);
+            }
         }
         return list;
     }

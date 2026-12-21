@@ -13,6 +13,8 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment;
 
 /** Floating output of the existing player. Never create a second decoder or playlist. */
+// Created only in code with required runtime dependencies. No XML inflation.
+@android.annotation.SuppressLint("ViewConstructor")
 final class PhoneMini extends FrameLayout {
     private final FrameLayout panel,overlay;
     private boolean revealed,lastPlaying;
@@ -31,6 +33,8 @@ final class PhoneMini extends FrameLayout {
     };
 
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    // touch() invokes performClick for taps.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     PhoneMini(Context context,Runnable expand){
         super(context);
         this.expand=expand;
@@ -70,9 +74,9 @@ final class PhoneMini extends FrameLayout {
         LayoutParams bar=new LayoutParams(-1,dp(2),Gravity.BOTTOM);
         panel.addView(progress,bar);
         close=button(R.drawable.phone_mini_close,"Close player",this::stop);
-        overlay.addView(close,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.RIGHT));
+        overlay.addView(close,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.END));
         ImageView full=button(R.drawable.phone_mini_expand,"Expand player",expand);
-        overlay.addView(full,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.LEFT));
+        overlay.addView(full,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.START));
         panel.setOnClickListener(v->reveal(!revealed || active!=null && !active.getPlayWhenReady()));
         panel.setOnTouchListener(this::touch);
     }
@@ -112,7 +116,7 @@ final class PhoneMini extends FrameLayout {
     }
     private void skip(boolean forward){
         TextView b=new TextView(getContext());
-        b.setText("10");b.setTextSize(11);b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(Color.WHITE);
+        b.setText(String.format(java.util.Locale.getDefault(),"%d",10));b.setTextSize(11);b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(Color.WHITE);
         b.setGravity(Gravity.CENTER);b.setPadding(0,dp(4),0,0);
         b.setBackgroundResource(forward?R.drawable.phone_mini_forward:R.drawable.phone_mini_rewind);
         b.setContentDescription(forward?"Forward 10 seconds":"Back 10 seconds");
