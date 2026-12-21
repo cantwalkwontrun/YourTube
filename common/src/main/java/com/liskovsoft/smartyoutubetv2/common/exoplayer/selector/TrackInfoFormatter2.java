@@ -33,11 +33,11 @@ public class TrackInfoFormatter2 {
         mFpsStr = fpsNum == 0 ? "" : String.valueOf(fpsNum);
 
         String codec = TrackSelectorUtil.extractCodec(format);
-        mCodecStr = codec != null ? codec.toUpperCase() : "";
+        mCodecStr = codec != null ? codec.toUpperCase(java.util.Locale.ROOT) : "";
 
         if (mEnableBitrate) {
             String bitrate = TrackSelectorUtil.extractBitrate(format, 0);
-            mBitrateStr = bitrate.isEmpty() ? "" : bitrate.toUpperCase() + "Mb";
+            mBitrateStr = bitrate.isEmpty() ? "" : bitrate.toUpperCase(java.util.Locale.ROOT) + "Mb";
         }
 
         mHdrStr = TrackSelectorUtil.buildHDRString(format);

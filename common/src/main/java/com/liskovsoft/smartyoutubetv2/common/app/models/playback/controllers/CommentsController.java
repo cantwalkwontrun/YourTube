@@ -26,6 +26,7 @@ public class CommentsController extends BasePlayerController {
     private String mCommentsKey;
     private String mTitle;
     private Pair<String, Backup> mBackup;
+    private long voteRevision;
 
     public CommentsController() {
     }
@@ -40,11 +41,27 @@ public class CommentsController extends BasePlayerController {
     public void onNewVideo(com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video) {
         disposeActions();
         mBackup = null;
+        previewVideoId=video==null?null:video.videoId;
+        previewMetadata=null;
+        firstPage=null;
         mCommentsKey = mLiveChatKey = mTitle = null;
+    }
+
+    private CommentGroup firstPage;
+    public void rememberFirstPage(String key,CommentGroup group){
+        if(key!=null && key.equals(mCommentsKey))firstPage=group;
+    }
+
+    private String previewVideoId;
+    private MediaItemMetadata previewMetadata;
+    public MediaItemMetadata previewFor(String videoId) {
+        return videoId!=null && previewMetadata!=null && videoId.equals(previewMetadata.getVideoId()==null?previewVideoId:previewMetadata.getVideoId()) ? previewMetadata : null;
     }
 
     @Override
     public void onMetadata(MediaItemMetadata metadata) {
+        if(metadata==null || !Helpers.equals(mCommentsKey,metadata.getCommentsKey()))firstPage=null;
+        previewMetadata=metadata;
         mLiveChatKey = metadata != null && metadata.getLiveChatKey() != null ? metadata.getLiveChatKey() : null;
         mCommentsKey = metadata != null && metadata.getCommentsKey() != null ? metadata.getCommentsKey() : null;
         mTitle = metadata != null ? metadata.getTitle() : null;
@@ -66,6 +83,7 @@ public class CommentsController extends BasePlayerController {
         }
 
         final String backupKey = mCommentsKey;
+        final long openedRevision = voteRevision;
 
         if (getPlayer() != null) {
             getPlayer().showControls(false);
@@ -74,6 +92,7 @@ public class CommentsController extends BasePlayerController {
         String title = getPlayer() != null && getPlayer().getVideo() != null ? getPlayer().getVideo().getTitleFull() : mTitle;
 
         CommentsReceiver commentsReceiver = new AbstractCommentsReceiver(getContext()) {
+
             @Override
             public void onLoadMore(CommentGroup commentGroup) {
                 if (commentGroup == null) {
@@ -90,50 +109,55 @@ public class CommentsController extends BasePlayerController {
                     return;
                 }
 
+                if(firstPage!=null){
+                    addCommentGroup(firstPage);
+                    return;
+                }
                 loadComments(this, mCommentsKey);
             }
 
             @Override
             public void onCommentClicked(CommentItem commentItem) {
-                if (commentItem.isEmpty()) {
-                    return;
-                }
+                openReplies(commentItem, 1);
+            }
 
-                CommentsReceiver nestedReceiver = new AbstractCommentsReceiver(getContext()) {
-                    @Override
-                    public void onLoadMore(CommentGroup commentGroup) {
-                        loadComments(this, commentGroup.getNextCommentsKey());
-                    }
-
-                    @Override
-                    public void onStart() {
-                        loadComments(this, commentItem.getNestedCommentsKey());
-                    }
-
-                    @Override
-                    public void onCommentLongClicked(CommentItem commentItem) {
-                        toggleLike(this, commentItem);
-                    }
-                };
-
-                showDialog(nestedReceiver, title);
+            @Override
+            public void onCommentDislike(CommentItem commentItem) {
+                vote(this, commentItem, true);
             }
 
             @Override
             public void onCommentLongClicked(CommentItem commentItem) {
-                toggleLike(this, commentItem);
+                vote(this, commentItem, false);
             }
 
             @Override
             public void onFinish(Backup backup) {
                 super.onFinish(backup);
-                if (Helpers.equals(backupKey, mCommentsKey)) {
+                if (openedRevision == voteRevision && pendingVotes.isEmpty() && Helpers.equals(backupKey, mCommentsKey)) {
                     mBackup = new Pair<>(mCommentsKey, backup);
                 }
             }
         };
 
         showDialog(commentsReceiver, title);
+    }
+
+    private void openReplies(CommentItem parent, int depth) {
+        String key = parent.getNestedCommentsKey();
+        if (parent.isEmpty() || android.text.TextUtils.isEmpty(key) || depth > 2) return;
+        CommentsReceiver replies = new AbstractCommentsReceiver(getContext()) {
+            @Override public void onStart() { loadComments(this, key); }
+            @Override public void onLoadMore(CommentGroup group) {
+                if (group != null) loadComments(this, group.getNextCommentsKey());
+            }
+            @Override public void onCommentClicked(CommentItem reply) {
+                openReplies(reply, depth + 1);
+            }
+            @Override public void onCommentDislike(CommentItem item) { vote(this, item, true); }
+            @Override public void onCommentLongClicked(CommentItem item) { vote(this, item, false); }
+        };
+        showDialog(replies, parent.getAuthorName() == null ? "Replies" : "Replies to " + parent.getAuthorName());
     }
 
     @Override
@@ -165,6 +189,7 @@ public class CommentsController extends BasePlayerController {
     }
 
     private void loadComments(CommentsReceiver receiver, String commentsKey) {
+        if (android.text.TextUtils.isEmpty(commentsKey)) return;
         disposeActions();
 
         String requested = mCommentsKey;
@@ -188,21 +213,26 @@ public class CommentsController extends BasePlayerController {
 
     private final java.util.Set<String> pendingVotes = new java.util.HashSet<>();
 
-    private void toggleLike(CommentsReceiver receiver, CommentItem commentItem) {
-        String key=commentItem.getNestedCommentsKey();
+    private void vote(CommentsReceiver receiver, CommentItem commentItem, boolean dislike) {
+        if (!commentItem.canVote()) return;
+        String key=commentItem.getId()!=null?commentItem.getId():commentItem.getNestedCommentsKey();
         if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
         String original=mCommentsKey;
-        boolean desired=!commentItem.isLiked();
-        getCommentsService().setLikedObserve(key,desired)
+        boolean desired=!(dislike?commentItem.isDisliked():commentItem.isLiked());
+        RxHelper.execute(getCommentsService().setVoteObserve(commentItem,dislike,desired)
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
-            .doFinally(()->pendingVotes.remove(key))
-            .subscribe(ignored->{}, error->{
+            .doFinally(()->pendingVotes.remove(key)), error->{
                 if (Helpers.equals(original,mCommentsKey) && getContext()!=null)
-                    MessageHelpers.showMessage(getContext(),"Could not update comment like");
+                    MessageHelpers.showMessage(getContext(),"Could not update comment rating");
             },()->{
                 if (!Helpers.equals(original,mCommentsKey)) return;
                 MyCommentItem updated=MyCommentItem.from(commentItem);
-                updated.setLiked(desired);
+                updated.setLiked(!dislike && desired);
+                updated.mDisliked=dislike && desired;
+                firstPage=null;
+                // A panel closed during the request can have saved the pre-vote rows.
+                mBackup=null;
+                voteRevision++;
                 receiver.sync(updated);
             });
     }
@@ -215,6 +245,12 @@ public class CommentsController extends BasePlayerController {
         private final String mPublishedDate;
         private final String mNestedCommentsKey;
         private boolean mIsLiked;
+        private boolean mDisliked;
+        private CommentItem source;
+        @Override public boolean isDisliked(){return mDisliked;}
+        @Override public boolean canVote(){return source.canVote();}
+        @Override public boolean isChannelOwner(){return source.isChannelOwner();}
+        @Override public String voteParams(boolean dislike,boolean remove){return source.voteParams(dislike,remove);}
         private String mLikeCount;
         private final String mReplyCount;
         private final boolean mIsEmpty;
@@ -303,9 +339,11 @@ public class CommentsController extends BasePlayerController {
         }
 
         public static MyCommentItem from(CommentItem commentItem) {
-            return new MyCommentItem(commentItem.getId(), commentItem.getMessage(), commentItem.getAuthorName(),
+            MyCommentItem result=new MyCommentItem(commentItem.getId(), commentItem.getMessage(), commentItem.getAuthorName(),
                     commentItem.getAuthorPhoto(), commentItem.getPublishedDate(), commentItem.getNestedCommentsKey(),
                     commentItem.isLiked(), commentItem.getLikeCount(), commentItem.getReplyCount(), commentItem.isEmpty());
+            result.source=commentItem instanceof MyCommentItem?((MyCommentItem)commentItem).source:commentItem;
+            return result;
         }
     }
 }

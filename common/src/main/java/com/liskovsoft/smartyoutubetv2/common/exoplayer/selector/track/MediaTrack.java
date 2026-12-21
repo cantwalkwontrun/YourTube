@@ -194,7 +194,7 @@ public abstract class MediaTrack {
             return false;
         }
 
-        codec = codec.toLowerCase();
+        codec = codec.toLowerCase(java.util.Locale.ROOT);
 
         return Helpers.containsAny(codec, "vp9", "vp09");
     }
@@ -204,7 +204,7 @@ public abstract class MediaTrack {
             return false;
         }
 
-        codec = codec.toLowerCase();
+        codec = codec.toLowerCase(java.util.Locale.ROOT);
 
         return codec.contains("avc");
     }
@@ -214,7 +214,7 @@ public abstract class MediaTrack {
             return false;
         }
 
-        codec = codec.toLowerCase();
+        codec = codec.toLowerCase(java.util.Locale.ROOT);
 
         return codec.contains("av01");
     }
@@ -224,7 +224,7 @@ public abstract class MediaTrack {
             return false;
         }
 
-        codec = codec.toLowerCase();
+        codec = codec.toLowerCase(java.util.Locale.ROOT);
 
         return codec.contains("mp4a");
     }

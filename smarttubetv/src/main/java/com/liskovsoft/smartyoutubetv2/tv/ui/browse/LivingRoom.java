@@ -52,6 +52,7 @@ final class LivingRoom {
     }
     String name(String id) {
         switch(id) {
+            case TvVideoActions.WATCHED:case TvVideoActions.BLOCK:return id;
             case "Next":return "Play next";
             case "Last":return "Add to queue";
             case "Save":return "Save to playlist";
@@ -95,11 +96,17 @@ final class LivingRoom {
         if (!ui.authorisedSettings()) actions.remove("Sponsor");
         if (phone()) { actions.remove("Next"); actions.remove("Last"); }
         if (actions.isEmpty()) {ui.presenter.onVideoItemLongClicked(video);return;}
+        TvVideoActions shortcuts=new TvVideoActions(host,video,prefs,ui::filter);
+        List<String> extra=new ArrayList<>();
+        shortcuts.append(extra);
+        int insertion=actions.indexOf("Options");
+        actions.addAll(insertion<0?actions.size():insertion,extra);
         String[] ids=actions.toArray(new String[0]);
         String[] labels=new String[ids.length];
         for(int i=0;i<ids.length;i++) labels[i]=name(ids[i]);
         choose(title(video),labels,i->{
             if (GeneralData.instance(host).isChildModeEnabled()) return;
+            if(shortcuts.handle(ids[i]))return;
             switch(ids[i]) {
                 case "Original":compare(video);break;
                 case "Sponsor":
@@ -140,52 +147,36 @@ final class LivingRoom {
     }
     void queue() {
         long revision=list.revision();
-        List<Video> after=list.getAllAfterCurrent();
-        if (after==null || after.isEmpty()) {toast("Nothing queued after this video");return;}
-        List<Video> snapshot=new ArrayList<>(after);
+        List<Video> snapshot=list.getAll();
+        if (snapshot.isEmpty()) {toast("Queue empty");return;}
         boolean remote=phone();
-        String[] titles=new String[snapshot.size()+(remote?0:1)];
-        for(int i=0;i<snapshot.size();i++) titles[i]=(i+1)+"   "+title(snapshot.get(i));
-        if (!remote) titles[snapshot.size()]="Clear upcoming videos…";
+        int current=list.currentPosition()-1;
+        boolean clear=!remote && snapshot.size()>current+1;
+        String[] titles=new String[snapshot.size()+(clear?1:0)];
+        for(int i=0;i<snapshot.size();i++) titles[i]=(i==current?"▶  ":"")+(i+1)+"   "+title(snapshot.get(i));
+        if (clear) titles[snapshot.size()]="Clear upcoming videos…";
         if (remote) {
             new YourTubeDialog.Builder(host).setTitle("Phone queue · Read only")
                     .setMessage("Edit the queue on your phone.\n\n"+android.text.TextUtils.join("\n",titles))
                     .setNegativeButton("Close",null).show();
             return;
         }
-        choose("Up next",titles,i->{
+        choose("Queue",titles,current,i->{
+            if (GeneralData.instance(host).isChildModeEnabled())return;
             if (remote || phone()) { toast("Change the order in YouTube on your phone");return; }
             if (revision!=list.revision()) {toast("Queue changed. Check it again.");queue();return;}
             if (i==snapshot.size()) {
                 new YourTubeDialog.Builder(host).setMessage("Clear upcoming videos? Playback will continue.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,x)->{
-                        if (!phone() && revision==list.revision() && snapshot.equals(list.getAllAfterCurrent())) {
+                        if (!phone() && !GeneralData.instance(host).isChildModeEnabled() && revision==list.revision() && snapshot.equals(list.getAll())) {
                             if (list.getCurrent()==null) list.clear(); else list.removeAllAfterCurrent();
                             sync();
                         } else toast("Queue changed. Check it again.");
                     }).show();
                 return;
             }
-            Video selected=snapshot.get(i);
-            choose(title(selected),new String[]{"Move up","Move down","Remove","Move to top","Move to bottom"},x->{
-                if (revision!=list.revision()) {toast("Queue changed");queue();return;}
-                int delta=new int[]{-1,1,0,-i,snapshot.size()-1-i}[x];
-                if (phone() || (delta==0 && x!=2) || !list.editUpcoming(selected,delta)) toast("Cannot move this item");
-                else {
-                    sync();
-                    if (x==2) {
-                        Video playing=list.getCurrent();
-                        long afterRemoval=list.revision();
-                        new YourTubeDialog.Builder(host).setTitle("Removed from queue").setMessage(title(selected))
-                            .setPositiveButton("Done",null).setNeutralButton("Undo",(dialog,button)->{
-                                if (!phone() && afterRemoval==list.revision() && list.restoreUpcoming(playing,selected,i)) sync();
-                                else toast("Queue changed");
-                            }).show();
-                        return;
-                    }
-                }
-                queue();
-            });
+            new TvQueueActions(host,()->host.surface==ui && !phone() && !GeneralData.instance(host).isChildModeEnabled(),
+                ()->{sync();queue();}).open(snapshot.get(i),i,null);
         });
     }
     void customise(Runnable done) {

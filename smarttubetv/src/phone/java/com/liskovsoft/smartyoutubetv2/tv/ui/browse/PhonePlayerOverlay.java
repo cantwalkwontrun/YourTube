@@ -25,7 +25,7 @@ final class PhonePlayerOverlay extends FrameLayout {
         accessibility=(AccessibilityManager)context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         chrome=new FrameLayout(context);
         chrome.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xb0000000,0x44000000,0x44000000,0xd9000000}));
+                new int[]{0xd9000000,0x66000000,0,0,0x77000000,0xe6000000}));
         addView(chrome,new LayoutParams(-1,-1));
         setOnClickListener(v->reveal(!shown));
         reveal(true);
@@ -40,6 +40,20 @@ final class PhonePlayerOverlay extends FrameLayout {
 
     void bind(LinearLayout tools, LinearLayout centre, LinearLayout bottom) {
         chrome.removeAllViews();
+        for(int i=0;i<centre.getChildCount();i++){
+            View button=centre.getChildAt(i);
+            if(!button.isClickable()) continue;
+            GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xcc000000,0x99000000,0});
+            shade.setShape(GradientDrawable.OVAL);
+            shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            shade.setGradientRadius(button.getLayoutParams().width/2f);
+            button.setBackground(shade);
+        }
+        // Move the labels toward the track while keeping the seek bar above them for touch.
+        View info=bottom.getChildAt(0);
+        View seek=bottom.getChildAt(1);
+        info.setTranslationY(seek.getLayoutParams().height/4f);
         chrome.addView(tools,new LayoutParams(-1,-2,Gravity.TOP));
         chrome.addView(centre,new LayoutParams(-2,-2,Gravity.CENTER));
         chrome.addView(bottom,new LayoutParams(-1,-2,Gravity.BOTTOM));

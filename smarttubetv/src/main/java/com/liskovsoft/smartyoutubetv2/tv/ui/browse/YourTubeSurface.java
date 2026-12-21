@@ -32,7 +32,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 @android.annotation.SuppressLint("ViewConstructor")
 final class YourTubeSurface extends LinearLayout {
     interface Sidebar { List<BrowseSection> items(); }
-    static final int WHITE = 0xfff9f9fb, MUTED = 0xffb4b6bf, RED = 0xffff3444, PANEL = 0xff202228;
+    static final int WHITE = 0xfff9f9fb, MUTED = 0xffb4b6bf, RED = 0xffff0033, PANEL = 0xff202228;
     final BrowseActivity host;
     final BrowsePresenter presenter;
     final Sidebar sidebar;
@@ -114,6 +114,11 @@ final class YourTubeSurface extends LinearLayout {
     private View offline;
 
     void ensureSection() {
+        if (presenter.getCurrentSection()!=null && presenter.isPlaybackQueueSection()) {
+            removeCallbacks(queueReveal);
+            post(queueReveal);
+            return;
+        }
         if (getVisibility()==VISIBLE || presenter.getCurrentSection()==null || presenter.isSettingsSection() ||
                 !AccountsData.instance(host).isPasswordAccepted()) return;
         updateEmptySection();
@@ -572,6 +577,28 @@ final class YourTubeSurface extends LinearLayout {
             stageFeed();
         } else leave();
         presenter.selectSection(id);
+        if (id==MediaGroup.TYPE_PLAYBACK_QUEUE) post(queueReveal);
+    }
+    private final Runnable queueReveal=this::showLocalQueue;
+    private void showLocalQueue() {
+        if (paused || !isAttachedToWindow() || presenter.getCurrentSection()==null ||
+                !presenter.isPlaybackQueueSection() || !AccountsData.instance(host).isPasswordAccepted()) return;
+        if (sectionId!=presenter.getCurrentSection().getId() || grid==null) {
+            build(false);
+            makeGrid();
+        }
+        changingSection=false;
+        bindPlaylist();
+    }
+    private long boundOrder=Long.MIN_VALUE;
+    private void bindPlaylist() {
+        Playlist playlist=Playlist.instance();
+        boundOrder=playlist.orderRevision();
+        VideoGroup snapshot=VideoGroup.from(playlist.getAll(),presenter.getCurrentSection());
+        snapshot.setAction(VideoGroup.ACTION_REPLACE);
+        library.update(snapshot,false);
+        waitingForHome=false;
+        filter();
     }
     void update(SettingsGroup group) {
         if (!presenter.isSettingsSection() || group == null || group.isEmpty() ||
@@ -643,6 +670,10 @@ final class YourTubeSurface extends LinearLayout {
                 requestedAt=-1;
             }
             if (group.getSize()>0) waitingForHome=false;
+            if (presenter.isPlaybackQueueSection()) {
+                waitingForHome=false;
+                boundOrder=Playlist.instance().orderRevision();
+            }
             library.update(group,presenter.isMultiGridChannelUploadsSection());
             if (group.getAction()==VideoGroup.ACTION_APPEND || group.getAction()==VideoGroup.ACTION_SYNC) {
                 // Playlists and channel rows frequently arrive in one burst.
@@ -1132,7 +1163,16 @@ final class YourTubeSurface extends LinearLayout {
         grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         grid.setAdapter(new Videos());
         grid.setOnItemClickListener((a,v,i,id) -> {
-            if (currentCard(a,v,i)) presenter.onVideoItemClicked(cards.get(i));
+            if (!currentCard(a,v,i)) return;
+            Video selected=cards.get(i);
+            if (presenter.isPlaybackQueueSection()) {
+                selected=Playlist.instance().selectQueueRow(boundOrder,i,selected.videoId);
+                if (selected==null) {
+                    bindPlaylist();
+                    return;
+                }
+            }
+            presenter.onVideoItemClicked(selected);
         });
         grid.setOnItemLongClickListener((a,v,i,id) -> {
             if (!currentCard(a,v,i) || GeneralData.instance(host).isOkButtonLongPressDisabled()) return true;
@@ -1240,7 +1280,11 @@ final class YourTubeSurface extends LinearLayout {
         if (none) updateEmptyAction(); else offline.setVisibility(GONE);
         empty.setVisibility(none ? (waitingForHome ? INVISIBLE : VISIBLE) : GONE);
         grid.setVisibility(none ? GONE : VISIBLE);
-        ((Videos) grid.getAdapter()).notifyDataSetChanged();
+        if (presenter.isPlaybackQueueSection()) {
+            // Local replace can happen during GridView layout, before the adapter
+            // observes its first count. Attach after the complete snapshot is ready.
+            grid.setAdapter(new Videos());
+        } else ((Videos) grid.getAdapter()).notifyDataSetChanged();
         first = none ? (waitingForHome?null:empty) : grid;
         if (first!=null) revealFeed();
         if (none && refreshTop!=null) {
@@ -1483,13 +1527,18 @@ final class YourTubeSurface extends LinearLayout {
     private void updateCast() {
         removeCallbacks(tick);
         if (paused || grid==null || host.isFinishing() || host.isDestroyed()) return;
+        if (!changingSection && !revealing && presenter.getCurrentSection()!=null &&
+                presenter.isPlaybackQueueSection() && sectionId==presenter.getCurrentSection().getId() &&
+                AccountsData.instance(host).isPasswordAccepted() && boundOrder!=Playlist.instance().orderRevision()) {
+            bindPlaylist();
+        }
         PlaybackPresenter player=PlaybackPresenter.instance(host);
         RemoteController remote=player.getController(RemoteController.class);
         Video video=player.getPlayer()!=null ? player.getPlayer().getVideo() : null;
         boolean connected=remote!=null && remote.isCastConnected();
         castLabel.updateReceiver(remote);
         if (changingSection || waitingForHome || body.getVisibility()!=VISIBLE || first==null) return;
-        boolean phoneQueue=video!=null && video.isRemote && (connected || remote!=null && remote.ownsCastQueue());
+        boolean phoneQueue=video!=null && (NearbyLink.casting() || video.isRemote && (connected || remote!=null && remote.ownsCastQueue()));
         int mode=phoneQueue?options.panel:0;
         if (panelMode!=mode) {
             boolean focused=queue.hasFocus();
@@ -1520,6 +1569,7 @@ final class YourTubeSurface extends LinearLayout {
             textIfChanged(nowTitle,title);
             describeIfChanged(panelMode==0 ? nowTitle : nowImage,"Return to player. "+title);
             boolean phone=remote!=null && remote.ownsCastQueue();
+            size=Playlist.instance().queueSize();
             textIfChanged(queueButton,(phone?"Phone queue  ":panelMode==0 ? "Queue  " : "View queue  ")+size);
             describeIfChanged(queueButton,(phone?"Phone queue, read only. Edit on phone. ":"Queue. ")+size);
             if (previews!=null) {
@@ -1569,6 +1619,10 @@ final class HomeLayoutPolicy {
     private HomeLayoutPolicy() {}
     static String runtimeBadge(String badge,long duration) {
         if (duration>0 && (badge==null || badge.trim().isEmpty())) return time(duration);
+        if(badge!=null && badge.matches("[0-9]{2,6}:[0-5][0-9]")){
+            int minutes=Integer.parseInt(badge.substring(0,badge.length()-3));
+            if(minutes>=60)return time(minutes*60000L+Long.parseLong(badge.substring(badge.length()-2))*1000L);
+        }
         return badge==null ? "" : badge;
     }
     static boolean firstColumn(int index,int columns) {

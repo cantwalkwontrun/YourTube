@@ -38,7 +38,7 @@ public class SimpleEditDialog {
     private static void show(Context context, String dialogTitle, String dialogHint, String defaultValue, OnChange onChange, Runnable onDismiss, boolean isPassword) {
         YourTubeDialog.Builder builder = new YourTubeDialog.Builder(context);
         LayoutInflater inflater = LayoutInflater.from(context);
-        View contentView = inflater.inflate(R.layout.simple_edit_dialog, null);
+        View contentView = inflater.inflate(R.layout.simple_edit_dialog, new android.widget.LinearLayout(context), false);
 
         EditText editField = contentView.findViewById(R.id.simple_edit_value);
         if (isPassword) {

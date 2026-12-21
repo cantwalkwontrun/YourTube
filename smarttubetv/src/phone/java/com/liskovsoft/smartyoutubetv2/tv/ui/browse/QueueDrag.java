@@ -49,7 +49,14 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP:
                 boolean drop=event.getActionMasked()==MotionEvent.ACTION_UP && row.getParent()==feed;
-                if(dragging && drop){y=event.getRawY();preview();}
+                if(drop && (dragging || Math.abs(event.getRawY()-down)>slop)){
+                    y=event.getRawY();
+                    if(!dragging){
+                        original=row.getBackground();
+                        dragging=true;
+                    }
+                    preview();
+                }
                 boolean tap=!dragging;
                 reset();
                 if(drop && tap)handle.performClick();
@@ -87,7 +94,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
         }
     }
 
-    private void reset(){
+    void reset(){
         scroll.removeCallbacks(this);
         scroll.requestDisallowInterceptTouchEvent(false);
         if(!dragging)return;

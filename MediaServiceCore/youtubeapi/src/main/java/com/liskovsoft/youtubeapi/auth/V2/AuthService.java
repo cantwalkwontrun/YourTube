@@ -113,9 +113,15 @@ public class AuthService {
      */
     @Nullable
     public List<AccountInt> getAccounts() {
-        Call<AccountsList> wrapper = mAuthApi.getAccountsList(AuthApiHelper.getAccountsListQuery());
+        return getAccounts(null);
+    }
 
-        AccountsList accountsList = RetrofitHelper.get(wrapper);
+    @Nullable
+    public List<AccountInt> getAccounts(@Nullable String authorization) {
+        Call<AccountsList> wrapper = mAuthApi.getAccountsList(AuthApiHelper.getAccountsListQuery(), authorization);
+
+        // A sign-in request carries its own token. Never attach the current profile's page ID.
+        AccountsList accountsList = RetrofitHelper.get(wrapper, authorization == null);
 
         return accountsList != null ? accountsList.getAccounts() : null;
     }

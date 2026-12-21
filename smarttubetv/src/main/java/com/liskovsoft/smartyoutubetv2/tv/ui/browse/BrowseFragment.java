@@ -562,7 +562,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
         int appLogoRes = Helpers.getThemeAttr(getContext(), R.attr.appLogo);
 
-        Drawable bridgeIcon = Utils.getDrawable(getContext(), splashPresenter.getBridgePackageName(), "app_icon");
+        Drawable bridgeIcon = Utils.getApplicationIcon(getContext(), splashPresenter.getBridgePackageName());
 
         // Top right corner logo
         setBadgeDrawable(bridgeIcon != null ? bridgeIcon : appLogoRes > 0 ? ContextCompat.getDrawable(getContext(), appLogoRes) : null);

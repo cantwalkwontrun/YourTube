@@ -228,6 +228,8 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
         return viewCountText
     }
 
+    override fun getRelativeUploadTime(): String? = publishedDateText
+
     override fun getPublishedDate(): String? {
         return publishedTime
     }

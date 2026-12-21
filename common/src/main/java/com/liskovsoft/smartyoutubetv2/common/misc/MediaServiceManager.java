@@ -26,6 +26,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelUploadsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.LoadingManager;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -354,9 +355,19 @@ public class MediaServiceManager implements OnAccountChange {
         return groupTooSmall;
     }
 
-    public void enableHistory(boolean enable) {
-        if (enable) { // don't disable history for other clients
-            RxHelper.runAsyncUser(() -> mContentService.enableHistory(true));
+    private volatile Object historyRequest;
+
+    public void applyHistoryState(int state) {
+        Object request = new Object();
+        historyRequest = request;
+        if (state == GeneralData.HISTORY_ENABLED) {
+            Account account = getSelectedAccount();
+            RxHelper.runAsyncUser(() -> {
+                if (request == historyRequest && account == getSelectedAccount()) mContentService.enableHistory(true);
+            });
+        } else if (state == GeneralData.HISTORY_DISABLED) {
+            // Local pause must never disable watch history on other clients.
+            mHistoryWrites.clear();
         }
     }
 
@@ -421,7 +432,7 @@ public class MediaServiceManager implements OnAccountChange {
     public void changeWatchLater(Video video, boolean add, Runnable success, Runnable failed) {
         if (Video.isEmpty(video) || !mSignInService.isSigned()) { failed.run(); return; }
         Object account = getSelectedAccount();
-        mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().subscribe(infos -> {
+        RxHelper.execute(mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().toObservable(), infos -> {
             if (account != getSelectedAccount()) { failed.run(); return; }
             for (PlaylistInfo list : infos) {
                 if (!"WL".equals(list.getPlaylistId())) continue;
@@ -430,9 +441,9 @@ public class MediaServiceManager implements OnAccountChange {
                         : mItemService.removeFromPlaylistObserve("WL", video.videoId);
                 // Some playlist edits return an empty body even when the service rejects the change.
                 // Only expose Undo after a fresh read confirms this account actually changed.
-                edit.ignoreElements().subscribe(() -> {
+                RxHelper.execute(edit, error -> failed.run(), () -> {
                     if (account != getSelectedAccount()) { failed.run(); return; }
-                    mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().subscribe(updated -> {
+                    RxHelper.execute(mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().toObservable(), updated -> {
                         if (account == getSelectedAccount()) {
                             for (PlaylistInfo info : updated) {
                                 if ("WL".equals(info.getPlaylistId()) && info.isSelected() == add) {
@@ -443,7 +454,7 @@ public class MediaServiceManager implements OnAccountChange {
                         }
                         failed.run();
                     }, error -> failed.run());
-                }, error -> failed.run());
+                });
                 return;
             }
             failed.run();

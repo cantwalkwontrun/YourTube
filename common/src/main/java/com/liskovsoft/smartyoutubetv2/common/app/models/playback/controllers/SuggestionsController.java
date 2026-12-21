@@ -388,6 +388,9 @@ public class SuggestionsController extends BasePlayerController {
         if (next != null) {
             next.fromQueue = true;
             result = next;
+        } else if (getGeneralData().isChildModeEnabled()) {
+            // Never substitute a recommendation, shuffled item or section for the playlist.
+            if (getVideo().hasNextPlaylist()) result = Video.from(getVideo().nextMediaItem);
         } else if (mShuffledNext != null && !getVideo().isRemote &&
                 getPlayerData().getPlaybackMode() == PlayerConstants.PLAYBACK_MODE_SHUFFLE) {
             result = Video.from(mShuffledNext);

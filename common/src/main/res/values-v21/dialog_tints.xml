@@ -1,0 +1,8 @@
+<resources>
+    <style name="YourTubeDialogInput">
+        <item name="android:backgroundTint">@color/dialog_text_color</item>
+    </style>
+    <style name="YourTubeDialogRadio">
+        <item name="android:buttonTint">@color/dialog_text_color</item>
+    </style>
+</resources>

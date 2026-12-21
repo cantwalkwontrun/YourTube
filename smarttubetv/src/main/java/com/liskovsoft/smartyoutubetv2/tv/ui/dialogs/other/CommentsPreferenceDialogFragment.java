@@ -1,6 +1,15 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.dialogs.other;
 
 import android.os.Bundle;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.Set;
+import com.liskovsoft.smartyoutubetv2.common.prefs.HiddenComments;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -94,7 +103,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                     .into(imageView));
         adapter.setLoadMoreListener((page, totalItemsCount) -> mCommentsReceiver.onLoadMore(mCurrentGroup));
         adapter.setOnMessageViewClickListener((v, message) -> mCommentsReceiver.onCommentClicked(message.getCommentItem()));
-        adapter.setOnMessageViewLongClickListener((v, message) -> mCommentsReceiver.onCommentLongClicked(message.getCommentItem()));
+        adapter.setOnMessageViewLongClickListener((v, message) -> showCommentMenu(message.getCommentItem(), adapter));
         adapter.setOnMessageViewFocusListener((view1, message) -> mFocusedMessage = message);
         messagesList.setAdapter(adapter);
         messagesList.requestFocus(); // hold focus even when there's no messages
@@ -109,14 +118,12 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                     return;
                 }
 
+                Set<String> hidden = HiddenComments.ids(view.getContext());
                 for (CommentItem commentItem : commentGroup.getComments()) {
-                    if (ChatItemMessage.shouldSplit(commentItem)) {
-                        List<ChatItemMessage> split = ChatItemMessage.fromSplit(view.getContext(), commentItem);
-                        for (ChatItemMessage splitItem : split) {
-                            appendMessage(adapter, splitItem);
-                        }
-                    } else {
-                        appendMessage(adapter, ChatItemMessage.from(view.getContext(), commentItem));
+                    if (commentItem == null || hidden.contains(commentItem.getId()) ||
+                            TextUtils.isEmpty(commentItem.getMessage())) continue;
+                    for (ChatItemMessage row : ChatItemMessage.fromSplit(view.getContext(), commentItem)) {
+                        appendMessage(adapter, row);
                     }
                 }
                 if (adapter.getMessagesCount() == 0) { // No comments under the video
@@ -144,12 +151,14 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 if (adapter.getMessagesCount() == 0) { // No comments under the video
                     adapter.setLoadingMessage(mCommentsReceiver.getErrorMessage());
                 }
-                adapter.scrollToPosition(adapter.getMessagePosition(mFocusedMessage));
+                if (mFocusedMessage != null) adapter.scrollToPosition(adapter.getMessagePosition(mFocusedMessage));
             }
 
             @Override
             public void onSync(CommentItem commentItem) {
-                syncMessage(adapter, ChatItemMessage.from(view.getContext(), commentItem));
+                for (ChatItemMessage row : ChatItemMessage.fromSplit(view.getContext(), commentItem)) {
+                    syncMessage(adapter, row);
+                }
             }
         });
 
@@ -184,7 +193,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     }
 
     private void syncMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
-        adapter.update(message);
+        if (!adapter.update(message)) return;
 
         if ((mFocusedMessage == null || Helpers.equals(mFocusedMessage.getId(), message.getId())) && IMessage.checkMessage(message)) {
             mFocusedMessage = message;
@@ -196,16 +205,91 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         mIsTransparent = enable;
     }
 
+    private YourTubeDialog voteMenu;
+
+    private void showCommentMenu(CommentItem item, MessagesListAdapter<ChatItemMessage> adapter) {
+        if (item == null || !isAdded() || getActivity() == null || mCommentsReceiver == null ||
+                (voteMenu != null && voteMenu.isShowing())) return;
+        Context context = getActivity();
+        CommentsReceiver receiver = mCommentsReceiver;
+        List<String> choices = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if (item.canVote()) {
+            choices.add(item.isLiked() ? "Remove like" : "Like");
+            actions.add(() -> receiver.onCommentLongClicked(item));
+            choices.add(item.isDisliked() ? "Remove dislike" : "Dislike");
+            actions.add(() -> receiver.onCommentDislike(item));
+        }
+        ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            choices.add("Copy comment");
+            actions.add(() -> {
+                clipboard.setPrimaryClip(ClipData.newPlainText("Comment", item.getMessage()));
+                Toast.makeText(context, "Comment copied", Toast.LENGTH_SHORT).show();
+            });
+        }
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, item.getMessage());
+        if (share.resolveActivity(context.getPackageManager()) != null) {
+            choices.add("Share");
+            actions.add(() -> {
+                try {
+                    context.startActivity(Intent.createChooser(share, "Share comment"));
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(context, "Sharing unavailable", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        if (!TextUtils.isEmpty(item.getId())) {
+            choices.add("Hide comment");
+            actions.add(() -> hideComment(context, item, adapter));
+        }
+        if (choices.isEmpty()) return;
+        voteMenu = new YourTubeDialog.Builder(context)
+                .setTitle(TextUtils.isEmpty(item.getAuthorName()) ? "Comment" : item.getAuthorName())
+                .setItems(choices.toArray(new String[0]), (dialog, index) -> {
+                    if (isAdded() && receiver == mCommentsReceiver) actions.get(index).run();
+                }).show();
+    }
+
+    private void hideComment(Context context, CommentItem item, MessagesListAdapter<ChatItemMessage> adapter) {
+        if (!HiddenComments.hide(context, item.getId())) {
+            Toast.makeText(context, "Could not hide comment", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<ChatItemMessage> removed = new ArrayList<>();
+        List<ChatItemMessage> rows = adapter.getMessages();
+        int index = 0;
+        for (ChatItemMessage row : rows) {
+            if (item.getId().equals(row.getCommentItem().getId())) removed.add(row);
+            else if (removed.isEmpty()) index++;
+        }
+        adapter.delete(removed);
+        rows = adapter.getMessages();
+        mFocusedMessage = rows.isEmpty() ? null : rows.get(Math.min(index, rows.size()-1));
+        adapter.setFocusedMessage(mFocusedMessage);
+        if (rows.isEmpty()) {
+            adapter.setLoadingMessage(mCommentsReceiver.getErrorMessage());
+            if (mCurrentGroup != null && !TextUtils.isEmpty(mCurrentGroup.getNextCommentsKey())) {
+                mCommentsReceiver.onLoadMore(mCurrentGroup);
+            }
+        }
+        Toast.makeText(context, "Comment hidden on this profile", Toast.LENGTH_SHORT).show();
+    }
+
     @Override
     public void onDestroyView() {
-        super.onDestroyView();
+        if (voteMenu != null) {
+            voteMenu.dismiss();
+            voteMenu = null;
+        }
         backupMessages();
+        super.onDestroyView();
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (mCommentsReceiver != null && mFocusedMessage != null) {
+        if (mCommentsReceiver != null && mBackupMessages != null && mCurrentGroup != null) {
             mCommentsReceiver.onFinish(new CommentsBackup(mBackupMessages, mFocusedMessage, mCurrentGroup));
         }
     }
@@ -215,6 +299,6 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
 
         MessagesListAdapter<ChatItemMessage> adapter = (MessagesListAdapter<ChatItemMessage>) messagesList.getAdapter();
 
-        mBackupMessages = adapter != null ? adapter.getMessages() : null;
+        mBackupMessages = adapter != null && mCurrentGroup != null ? adapter.getMessages() : null;
     }
 }

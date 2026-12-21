@@ -19,7 +19,7 @@
         android:inputType="textUri|textPersonName"
         android:textColor="@color/dialog_text_color"
         android:textCursorDrawable="@null"
-        android:backgroundTint="@color/dialog_text_color"
+        style="@style/YourTubeDialogInput"
         android:textColorHint="@color/white_50" />
 
     <EditText
@@ -33,7 +33,7 @@
         android:inputType="number"
         android:textColor="@color/dialog_text_color"
         android:textCursorDrawable="@null"
-        android:backgroundTint="@color/dialog_text_color"
+        style="@style/YourTubeDialogInput"
         android:textColorHint="@color/white_50" />
 
     <EditText
@@ -47,7 +47,7 @@
         android:inputType="textPersonName"
         android:textColor="@color/dialog_text_color"
         android:textCursorDrawable="@null"
-        android:backgroundTint="@color/dialog_text_color"
+        style="@style/YourTubeDialogInput"
         android:textColorHint="@color/white_50" />
 
     <EditText
@@ -61,7 +61,7 @@
         android:inputType="textPassword"
         android:textColor="@color/dialog_text_color"
         android:textCursorDrawable="@null"
-        android:backgroundTint="@color/dialog_text_color"
+        style="@style/YourTubeDialogInput"
         android:textColorHint="@color/white_50" />
 
     <TextView
@@ -84,17 +84,17 @@
             android:id="@+id/proxy_type_http"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="HTTP(S)"
+            android:text="@string/proxy_protocol_http"
             android:textColor="@color/dialog_text_color"
-            android:buttonTint="@color/dialog_text_color" />
+            style="@style/YourTubeDialogRadio" />
 
         <RadioButton
             android:id="@+id/proxy_type_socks"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="SOCKS"
+            android:text="@string/proxy_protocol_socks"
             android:textColor="@color/dialog_text_color"
-            android:buttonTint="@color/dialog_text_color" />
+            style="@style/YourTubeDialogRadio" />
     </RadioGroup>
 
     <TextView

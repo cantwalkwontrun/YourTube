@@ -3,9 +3,7 @@
     <string name="yourtube_both_players">Applies to compact and advanced controls.</string>
     <string name="yourtube_advanced_button">Advanced controls only.</string>
     <string name="yourtube_fixed_button">Advanced controls only. Always visible in compact controls.</string>
-    <string name="yourtube_shared_filter">All profiles. YourTube feed filters apply separately after this filter.</string>
     <string name="yourtube_title_source">Video title source</string>
     <string name="yourtube_default_title">YouTube default</string>
     <string name="yourtube_saved_dearrow">Saved preference. DeArrow is currently off.</string>
-    <string name="yourtube_hide_mixes_home">Hide mixes on Home</string>
 </resources>

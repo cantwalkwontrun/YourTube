@@ -39,20 +39,25 @@ public class ChatItemMessage implements IMessage {
     }
 
     public static ChatItemMessage from(Context context, CommentItem commentItem) {
+        return render(context, commentItem, commentItem.getMessage(), commentItem.getId());
+    }
+
+    private static ChatItemMessage render(Context context, CommentItem commentItem, String body, String rowId) {
         ChatItemMessage message = new ChatItemMessage();
-        message.mId = commentItem.getId();
-        if (commentItem.getMessage() != null && !commentItem.getMessage().trim().isEmpty()) {
+        message.mId = rowId;
+        if (body != null && !body.trim().isEmpty()) {
             CharSequence header = ServiceHelper.combineItems(
                     " " + Video.TERTIARY_TEXT_DELIM + " ",
                     commentItem.isChannelOwner() ? "CREATOR  ·  " + commentItem.getAuthorName() : commentItem.getAuthorName(),
                     commentItem.getLikeCount() != null ? String.format("%s %s", commentItem.getLikeCount(), Helpers.THUMB_UP) : null,
                     commentItem.getPublishedDate(),
                     commentItem.getReplyCount(),
-                    commentItem.isLiked() ? String.format("(%s)", context.getString(R.string.you_liked)) : null);
+                    commentItem.isLiked() ? String.format("(%s)", context.getString(R.string.you_liked)) :
+                            commentItem.isDisliked() ? "(You disliked)" : null);
             android.text.SpannableString byline = new android.text.SpannableString(Utils.bold(header));
             if (commentItem.isChannelOwner()) byline.setSpan(new android.text.style.ForegroundColorSpan(0xffffbb54),
                     0, byline.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            message.mText = TextUtils.concat(byline, "\n", commentItem.getMessage().trim());
+            message.mText = TextUtils.concat(byline, "\n", body.trim());
         }
         message.mAuthor = ChatItemAuthor.from(commentItem);
         message.mCreatedAt = new Date();
@@ -62,108 +67,38 @@ public class ChatItemMessage implements IMessage {
     }
 
     public static List<ChatItemMessage> fromSplit(Context context, CommentItem commentItem) {
-        if (shouldSplit(commentItem)) {
-            List<String> comments = Helpers.splitStringBySize(commentItem.getMessage(), getRealMaxLen(commentItem.getMessage()));
-            List<ChatItemMessage> result = new ArrayList<>();
-            for (int i = 0; i < comments.size(); i++) {
-                String prefix = i > 0 ? "..." : "";
-                String postfix = i < (comments.size() - 1) ? "..." : "";
-                String comment = prefix + comments.get(i) + postfix;
-                result.add(from(context, new CommentItem() {
-                    public String getId() {
-                        return String.valueOf(comment.hashCode());
-                    }
-
-                    public String getMessage() {
-                        return comment;
-                    }
-
-                    public boolean isChannelOwner() { return commentItem.isChannelOwner(); }
-
-                    public String getAuthorName() {
-                        return commentItem.getAuthorName();
-                    }
-
-                    public String getAuthorPhoto() {
-                        return commentItem.getAuthorPhoto();
-                    }
-
-                    public String getPublishedDate() {
-                        return commentItem.getPublishedDate();
-                    }
-
-                    public String getNestedCommentsKey() {
-                        return commentItem.getNestedCommentsKey();
-                    }
-
-                    public boolean isLiked() {
-                        return commentItem.isLiked();
-                    }
-
-                    public String getLikeCount() {
-                        return commentItem.getLikeCount();
-                    }
-
-                    public String getReplyCount() {
-                        return commentItem.getReplyCount();
-                    }
-
-                    @Override
-                    public boolean isEmpty() {
-                        return commentItem.isEmpty();
-                    }
-                }));
-            }
-            return result;
+        String text = commentItem.getMessage();
+        if (text == null || splitEnd(text, 0) == text.length()) {
+            return Collections.singletonList(from(context, commentItem));
         }
-
-        return Collections.singletonList(from(context, commentItem));
+        // ChatKit needs distinct row keys. Actions must keep the complete original
+        // comment, including the server ID, voting parameters and replies.
+        List<ChatItemMessage> rows = new ArrayList<>();
+        for (int start = 0; start < text.length();) {
+            int end = splitEnd(text, start);
+            String body = (start == 0 ? "" : "...") + text.substring(start, end)
+                    + (end == text.length() ? "" : "...");
+            rows.add(render(context, commentItem, body, commentItem.getId() + ":" + rows.size()));
+            start = end;
+        }
+        return rows;
     }
 
-    public static boolean shouldSplit(CommentItem commentItem) {
-        return commentItem != null && commentItem.getMessage() != null && commentItem.getMessage().length() > getRealMaxLen(commentItem.getMessage());
-    }
-
-    private static int getRealMaxLen(String text) {
-        if (text == null) {
-            return -1;
-        }
-
-        String[] split = text.split("\n");
-
-        if (split.length == 1) {
-            return MAX_LENGTH;
-        }
-
-        List<String> splitNoLongLines = new ArrayList<>();
-        for (String line : split) {
-            while (line.length() > LINE_LENGTH) {
-                int breakPoint = line.lastIndexOf(' ', LINE_LENGTH);
-
-                if (breakPoint == -1) {
-                    breakPoint = LINE_LENGTH;
-                }
-
-                splitNoLongLines.add(line.substring(0, breakPoint));
-                line = line.substring(breakPoint).trim();
-            }
-            splitNoLongLines.add(line);
-        }
-        split = splitNoLongLines.toArray(new String[0]);
-
-        int realCount = 0;
-        int fakeCount = 0;
-
-        for (String part : split) {
-            realCount += part.length();
-            fakeCount += Math.max(part.length(), LINE_LENGTH);
-
-            if (fakeCount > MAX_LENGTH) {
-                return realCount;
+    private static int splitEnd(String text, int start) {
+        int cost = 0, end = start, line = 0, boundary = start;
+        while (end < text.length() && cost < MAX_LENGTH) {
+            int cp = text.codePointAt(end);
+            end += Character.charCount(cp);
+            if (Character.isWhitespace(cp)) boundary = end;
+            if (cp == '\n') {
+                cost += LINE_LENGTH - line;
+                line = 0;
+            } else {
+                cost++;
+                line = (line + 1) % LINE_LENGTH;
             }
         }
-
-        return MAX_LENGTH;
+        return end < text.length() && boundary > start + (end - start) / 2 ? boundary : end;
     }
 
     @Override

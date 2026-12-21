@@ -356,7 +356,7 @@ public class AppDialogUtil {
         List<String> lastLanguages = playerData.getLastAudioLanguages();
 
         for (Locale locale : Locale.getAvailableLocales()) {
-            String languageCode = locale.getLanguage().toLowerCase();
+            String languageCode = locale.getLanguage().toLowerCase(java.util.Locale.ROOT);
 
             if (addedCodes.contains(languageCode) || lastLanguages.contains(languageCode)) {
                 continue;

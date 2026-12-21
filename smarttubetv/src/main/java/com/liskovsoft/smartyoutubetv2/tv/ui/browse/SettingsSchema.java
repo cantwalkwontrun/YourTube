@@ -7,7 +7,7 @@ import java.util.*;
 final class SettingsSchema {
     static final String[] PLAYBACK={"Keep playing · Compact bar","Pause on Home","Pause on clock or screensaver"};
     static final String[] GRIDS={"Automatic","Up to 2 across","Up to 3 across","Up to 4 across","Up to 5 across"};
-    static final String MENU="Next,Last,Save,Later,Channel,Queue,Sponsor,Original,Options";
+    static final String MENU="Next,Last,Later,Save,Channel,Queue,Sponsor,Original,Options";
     private static final String[] BOOL={"watched","fresh","shorts","live","upcoming","search","subscriptions","voice","markers"};
     private static final String[] DISPLAY={"layout","panel","tile","text","margin"};
     private static final int[] MAX={3,2,2,3,4};
@@ -23,8 +23,9 @@ final class SettingsSchema {
         }
         if(value.optInt("menuVersion",0)<3 && Arrays.asList(order.split(",")).contains("Later")
                 && !Arrays.asList(order.split(",")).contains("Save"))
-            order=order.replace("Later","Save,Later");
-        return order;
+            order=order.replace("Later","Later,Save");
+        // Upgrade only the former default. Custom shortcut order belongs to the user.
+        return order.equals("Next,Last,Save,Later,Channel,Queue,Sponsor,Original,Options") ? MENU : order;
     }
 
     static boolean validMenu(String order) {

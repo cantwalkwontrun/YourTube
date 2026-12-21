@@ -193,7 +193,9 @@ public final class FeedOptions {
         if (f.hiddenBySharedProgress(
                 com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().isContentHidden(
                         com.liskovsoft.youtubeapi.service.internal.MediaServiceData.CONTENT_WATCHED_HOME), progress, v.isLive)) return false;
-        JSONObject rule = TextUtils.isEmpty(v.channelId) ? null : rules.optJSONObject(v.channelId);
+        String channel=TextUtils.isEmpty(v.channelId)
+                ? com.liskovsoft.youtubeapi.next.v2.CardChannels.cached(v.videoId) : v.channelId;
+        JSONObject rule = TextUtils.isEmpty(channel) ? null : rules.optJSONObject(channel);
         // Keep legacy name-only blocks, but never apply an age limit by display name.
         if (rule==null && rules.length()>0 && !TextUtils.isEmpty(v.getAuthor())) {
             JSONObject legacy=rules.optJSONObject("name:"+v.getAuthor());

@@ -23,7 +23,24 @@ import com.liskovsoft.youtubeapi.next.v2.impl.MediaItemMetadataImpl
 import com.liskovsoft.youtubeapi.service.YouTubeSignInService
 import com.liskovsoft.youtubeapi.service.AvatarCandidates
 
+/** Public video/creator identities only. No account or filter decisions are cached. */
+object CardChannels {
+    private val ids = android.util.LruCache<String, String>(512)
+    @JvmStatic fun cached(video: String?): String? = video?.let { ids.get(it) }
+    @JvmStatic fun remember(video: String, reported: String?, channel: String?): String? {
+        if (reported != video || channel == null || !channel.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) return null
+        ids.put(video, channel)
+        return channel
+    }
+}
+
 internal open class WatchNextService {
+    fun resolveCardChannel(videoId: String): String? {
+        CardChannels.cached(videoId)?.let { return it }
+        val info = getWatchNext(videoId, null, 0, null)?.let { MediaItemMetadataImpl(it) } ?: return null
+        return CardChannels.remember(videoId, info.getVideoId(), info.getChannelId())
+    }
+
     private var mWatchNextApi = RetrofitHelper.create(WatchNextApi::class.java)
     private val mAppService = AppService.instance()
 
@@ -36,8 +53,9 @@ internal open class WatchNextService {
         val info = runCatching { getWatchNext(videoId, null, 0, null)?.let { MediaItemMetadataImpl(it) } }.getOrNull()
         if (info != null && (info.getVideoId().isNullOrEmpty() || info.getVideoId() == videoId) &&
             (channelId.isNullOrEmpty() || info.getChannelId().isNullOrEmpty() || channelId == info.getChannelId())) {
+            CardChannels.remember(videoId, info.getVideoId(), info.getChannelId())
             info.getAuthorImageUrl()?.takeIf { AvatarCandidates.usable(it) }?.let { return it }
-            return channelAvatar(channelId ?: info.getChannelId())
+            return channelAvatar(channelId?.takeIf { it.isNotEmpty() } ?: info.getChannelId())
         }
         return channelAvatar(channelId)
     }

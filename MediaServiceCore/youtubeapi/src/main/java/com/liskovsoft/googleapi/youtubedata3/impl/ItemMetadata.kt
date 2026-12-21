@@ -6,6 +6,7 @@ interface ItemMetadata {
     val channelId: String?
     val videoId: String?
     val playlistId: String?
+    val channelHandle: String? get() = null
     val channelTitle: String?
     val publishedAt: String?
     val durationIso: String?

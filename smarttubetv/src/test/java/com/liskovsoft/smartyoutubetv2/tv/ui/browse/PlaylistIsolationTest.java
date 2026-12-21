@@ -101,6 +101,33 @@ public class PlaylistIsolationTest {
         } finally { cached.set(null,null); }
     }
 
+    @Test public void immediateSwitchPreservesOnlyTheOwnersLocalEdits() {
+        MediaServicePrefs prefs = MediaServicePrefs.INSTANCE;
+        Account a = fake("Alpha"), b = fake("Bravo");
+        String key = "123456789012";
+        prefs.onAccountChanged(a);
+        PlaylistGroupServiceImpl.addPlaylistGroup(PlaylistGroupServiceImpl.createPlaylistGroup(key, "Original", (String) null));
+        prefs.onAccountChanged(b);
+        assertNull(PlaylistGroupServiceImpl.findPlaylistGroup(key));
+        prefs.onAccountChanged(a);
+        new PlaylistServiceWrapper().renamePlaylist(key, "Renamed");
+        PlaylistGroupServiceImpl.findPlaylistGroup(key).add(new ItemImpl("UCtest", "Synthetic", null, id, null, null, -1));
+        prefs.onAccountChanged(b);
+        assertNull(PlaylistGroupServiceImpl.findPlaylistGroup(key));
+        prefs.onAccountChanged(a);
+        ItemGroup group = PlaylistGroupServiceImpl.findPlaylistGroup(key);
+        assertEquals("Renamed", group.getTitle());
+        assertTrue(group.contains(id));
+        group.remove(id);
+        prefs.onAccountChanged(b);
+        prefs.onAccountChanged(a);
+        assertFalse(PlaylistGroupServiceImpl.findPlaylistGroup(key).contains(id));
+        PlaylistGroupServiceImpl.removePlaylistGroup(key);
+        prefs.onAccountChanged(b);
+        prefs.onAccountChanged(a);
+        assertNull(PlaylistGroupServiceImpl.findPlaylistGroup(key));
+    }
+
     private Account fake(String name){
         return (Account)Proxy.newProxyInstance(Account.class.getClassLoader(),new Class[]{Account.class},(proxy,m,args)->{
             if(m.getName().equals("getProfileKey"))return Account.profileHash(name);

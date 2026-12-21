@@ -18,7 +18,7 @@ public final class MenuIcons {
         {R.drawable.yt_action_add, string.add_to_subscriptions_group, string.add_video_to_new_playlist, string.create_playlist, string.new_subscriptions_group},
         {R.drawable.yt_action_later, string.add_video_to_watch_later},
         {R.drawable.yt_action_refresh, string.check_for_updates, string.refresh_section, string.play_from_start},
-        {R.drawable.yt_action_remove, string.clear_history, string.remove_from_history, string.remove_from_playback_queue, string.remove_from_subscriptions, string.remove_playlist, string.unsubscribe_from_channel},
+        {R.drawable.yt_action_remove, string.clear_history, string.remove_from_history, string.remove_from_playback_queue, string.remove_from_subscriptions, string.remove_playlist},
         {R.drawable.yt_pref_user, string.dialog_account_list},
         {R.drawable.yt_action_block, string.dialog_block_channel, string.not_interested, string.not_recommend_channel},
         {R.drawable.yt_action_check, string.dialog_unblock_channel},
@@ -36,7 +36,8 @@ public final class MenuIcons {
         {R.drawable.yt_action_edit, string.rename_group, string.rename_playlist, string.rename_section},
         {R.drawable.yt_action_save, string.save_playlist},
         {R.drawable.yt_action_bell, string.set_stream_reminder, string.unset_stream_reminder},
-        {R.drawable.yt_action_subscribe, string.subscribe_to_channel, string.subscribe_unsubscribe_from_channel},
+        {R.drawable.yt_person_plus, string.subscribe_to_channel, string.subscribe_unsubscribe_from_channel},
+        {R.drawable.yt_person_minus, string.unsubscribe_from_channel},
         {R.drawable.yt_action_share, string.share_link, string.share_qr_link, string.share_embed_link},
     };
 
@@ -55,6 +56,7 @@ public final class MenuIcons {
     public static int resolve(Context context,CharSequence label){
         if(label==null)return 0;
         String raw=label.toString().trim();
+        if(raw.equals("Mark as watched"))return R.drawable.yt_mark_watched;
         if(raw.isEmpty())return 0;
         int end=raw.indexOf('\n');
         String key=(end<0?raw:raw.substring(0,end)).split(" +\u00b7 +",2)[0].trim();
@@ -66,6 +68,11 @@ public final class MenuIcons {
             case "view contribution statistics":return R.drawable.yt_pref_info;
             case "link private id":case "replace private id":return R.drawable.yt_action_link;
             case "previous step":return R.drawable.yt_action_back;
+            case "like":case "remove like":return R.drawable.yt_watch_like;
+            case "dislike":case "remove dislike":return R.drawable.yt_watch_dislike;
+            case "loop queue":case "turn off loop":return R.drawable.yt_loop;
+            case "shuffle upcoming videos":return R.drawable.yt_shuffle;
+            case "hide comment":return R.drawable.yt_action_hide;
             case "upvote":return R.drawable.yt_action_up;
             case "downvote / withdraw my own":return R.drawable.yt_action_down;
             case "undo vote":case "undo movement":return R.drawable.yt_action_undo;
@@ -135,8 +142,8 @@ public final class MenuIcons {
         if(name.startsWith("play offline") || name.startsWith("play from "))return R.drawable.yt_pref_play;
         if(name.startsWith("mark ") && name.contains("watched"))return R.drawable.yt_action_watch;
         if(name.startsWith("rename ") || name.startsWith("edit ") || name.startsWith("submit "))return R.drawable.yt_action_edit;
-        if(name.startsWith("subscribe"))return R.drawable.yt_action_subscribe;
-        if(name.startsWith("unsubscribe"))return R.drawable.yt_action_remove;
+        if(name.startsWith("subscribe"))return R.drawable.yt_person_plus;
+        if(name.startsWith("unsubscribe"))return R.drawable.yt_person_minus;
         if(name.startsWith("save "))return R.drawable.yt_action_save;
         if(name.startsWith("add ") && name.endsWith("sidebar"))return R.drawable.yt_action_pin;
         if(name.startsWith("add ") || name.startsWith("create "))return R.drawable.yt_action_add;

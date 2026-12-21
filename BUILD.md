@@ -17,7 +17,9 @@ For Android phones, run `./gradlew -PyourtubeMobile :smarttubetv:assembleStstabl
 
 On Windows, run the last command with .\gradlew.bat. For an existing clone, run git submodule update --init SharedModules first.
 
-The Python step downloads nine unchanged Kotlin client files from a pinned MediaServiceCore commit and verifies each SHA-256 against [the manifest](upstream-sources.json). It refuses to overwrite an edited file. These files are ignored by Git and are required to compile. Upstream account test captures and developer-specific publishing configuration are excluded.
+The Python step applies [the storage fixes](shared-storage.patch) to the pinned SharedModules checkout. The three modified Java files in that submodule are expected. Running the step again keeps the existing fixes.
+
+It also downloads nine unchanged Kotlin client files from a pinned MediaServiceCore commit and verifies each SHA-256 against [the manifest](upstream-sources.json). It refuses to overwrite an edited file. These files are ignored by Git and are required to compile. Upstream account test captures and developer-specific publishing configuration are excluded.
 
 The APKs are written to smarttubetv/build/outputs/apk/ststable/release. Sign your own builds with your own Android key. Android requires matching signatures for updates. Use a separate test device or application ID for local builds if you already have a published build installed.
 

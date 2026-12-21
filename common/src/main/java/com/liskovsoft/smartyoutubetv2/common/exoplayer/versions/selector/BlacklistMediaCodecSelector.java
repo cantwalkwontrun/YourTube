@@ -65,7 +65,7 @@ public class BlacklistMediaCodecSelector implements MediaCodecSelector {
             Log.d(TAG, "Checking codec: " + codecInfo);
             boolean blacklisted = false;
             for (String blacklistedDecoder: HW_DECODERS) {
-                if (codecInfo != null && codecInfo.name.toLowerCase().startsWith(blacklistedDecoder.toLowerCase())) {
+                if (codecInfo != null && codecInfo.name.toLowerCase(java.util.Locale.ROOT).startsWith(blacklistedDecoder.toLowerCase(java.util.Locale.ROOT))) {
                     Log.d(TAG, "Blacklisting decoder: " + blacklistedDecoder);
                     blacklisted = true;
                     break;

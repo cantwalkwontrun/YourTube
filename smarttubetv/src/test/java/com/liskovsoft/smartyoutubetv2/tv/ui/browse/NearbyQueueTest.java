@@ -6,6 +6,37 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NearbyQueueTest {
+    @Test public void reconnectDropsOpensBehindPendingEdits() throws Exception {
+        java.util.Queue<JSONObject> pending=new java.util.concurrent.ArrayBlockingQueue<>(24);
+        for(String name:new String[]{"add","open","openRow","seek","editRow","first"})
+            pending.add(new JSONObject().put("action",name));
+        NearbyQueue.expirePlayback(pending);
+        for(String name:new String[]{"add","editRow","first"})
+            assertEquals(name,pending.remove().getString("action"));
+        assertTrue(pending.isEmpty());
+    }
+
+    @Test public void dragCannotFollowDuplicateOrChangedQueue() throws Exception {
+        JSONObject start=new JSONObject().put("current",new JSONObject().put("id","a"))
+                .put("receiver","tv").put("queuePosition",0).put("revision",7);
+        JSONObject end=new JSONObject(start.toString());
+        assertTrue(NearbyQueue.sameOccurrence(start,end));
+        assertFalse(NearbyQueue.sameOccurrence(start,end.put("queuePosition",2)));
+        assertFalse(NearbyQueue.sameOccurrence(start,end.put("queuePosition",0).put("revision",8)));
+        assertFalse(NearbyQueue.sameOccurrence(start,end.put("revision",7).put("receiver","other")));
+    }
+
+    @Test public void transportIsBoundToOneOccurrence() throws Exception {
+        JSONObject command=new JSONObject().put("target","a").put("at",2).put("order",7);
+        assertTrue(NearbyQueue.matches(command,"a",2,7));
+        assertFalse(NearbyQueue.matches(command,"b",2,7));
+        assertFalse(NearbyQueue.matches(command,"a",3,7));
+        assertFalse(NearbyQueue.matches(command,"a",2,8));
+        assertTrue(NearbyQueue.matches(new JSONObject(),"a",2,8));
+        for(String name:new String[]{"play","pause","seek","next"})assertTrue(NearbyQueue.transport(name));
+        assertFalse(NearbyQueue.transport("editRow"));
+    }
+
     @Test public void retryAfterLostReplyReplaysReceiptButNotCommand() throws Exception {
         NearbyQueue receiver=new NearbyQueue();
         int changes=0;

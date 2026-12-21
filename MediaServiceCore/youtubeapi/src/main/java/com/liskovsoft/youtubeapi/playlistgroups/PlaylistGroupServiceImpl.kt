@@ -22,8 +22,14 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
         restoreData()
     }
 
+    override fun beforeProfileChange() {
+        if (mPersistAction != null) {
+            RxHelper.disposeActions(mPersistAction)
+            persistDataReal()
+        }
+    }
+
     override fun onProfileChanged() {
-        RxHelper.disposeActions(mPersistAction)
         cachedItem = null
         restoreData()
     }
@@ -120,5 +126,6 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
 
     private fun persistDataReal() {
         MediaServicePrefs.setProfileData(PLAYLIST_GROUP_DATA, Helpers.mergeData(mPlaylists))
+        mPersistAction = null
     }
 }

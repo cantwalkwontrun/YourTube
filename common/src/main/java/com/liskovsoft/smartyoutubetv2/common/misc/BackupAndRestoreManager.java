@@ -128,8 +128,11 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
         }
     }
 
-    public void backupData() {
-        io.reactivex.Single.fromCallable(this::backupBlocking)
+    private io.reactivex.disposables.Disposable backupAction;
+
+    public synchronized void backupData() {
+        if (backupAction != null && !backupAction.isDisposed()) return;
+        backupAction = io.reactivex.Single.fromCallable(this::backupBlocking)
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .subscribe(ok -> MessageHelpers.showLongMessage(mContext, ok ? "Full backup verified" : "Backup failed. Check available storage."),

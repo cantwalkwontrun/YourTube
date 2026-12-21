@@ -1,33 +1,20 @@
 package com.liskovsoft.smartyoutubetv2.common.proxy;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.Intent;
-import android.net.ProxyInfo;
+import androidx.webkit.ProxyConfig;
+import androidx.webkit.ProxyController;
+import androidx.webkit.WebViewFeature;
 import android.os.Build;
-import android.os.Parcelable;
-import android.util.ArrayMap;
 import androidx.annotation.RequiresApi;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.net.URISyntaxException;
 import java.util.Locale;
 
-import com.liskovsoft.smartyoutubetv2.common.BuildConfig;
 
 /**
  * Manages web proxy settings, to enable web view and http client using web proxy.
- * This implementation is based on the discussion here:
- * https://stackoverflow.com/questions/4488338/webview-android-proxy
- *
- * Note that the implementation uses non-public Android API that subject to
- * uninformed change in the future.
- *
  * DONE: Support SOCKS proxy
  * TODO: Support API level 14 ~ 18
  * TODO: Support exclusion list (?)
@@ -167,57 +154,9 @@ public class ProxyManager {
         mPrefs.setWebProxyEnabled(mEnabled);
     }
 
-    /**
-     * Create proxy info object required by {@link android.net.Proxy#PROXY_CHANGE_ACTION} intent.
-     * Before API 21, it is an android.net.ProxyProperties object.
-     * Since API 21, it is an {@link ProxyInfo} object.
-     *
-     * Note: this may NOT work in future if Android's internal implementation changes.
-     */
     @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-    protected Object createProxyChangeInfo(PasswdInetSocketAddress proxyAddr) throws
-            ClassNotFoundException,
-            NoSuchMethodException,
-            IllegalAccessException,
-            InvocationTargetException,
-            InstantiationException
-    {
-        if (Build.VERSION.SDK_INT < 21) {
-            // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-4.4.4_r2.0.1/core/java/android/net/ProxyProperties.java#65
-            @SuppressLint("PrivateApi") Class<?> proxyPropClazz = Class.forName("android.net.ProxyProperties");
-            Constructor proxyPropCtor = proxyPropClazz.getDeclaredConstructor(String.class, String.class, String[].class);
-            return proxyPropCtor.newInstance(proxyAddr.getHostString(), Integer.toString(proxyAddr.getPort()), null);
-        }
-        else {
-            return ProxyInfo.buildDirectProxy(proxyAddr.getHostString(), proxyAddr.getPort());
-        }
-    }
-
-    /**
-     * Configure web proxy for the app.
-     *
-     * The implementation is based on:
-     * <a href=https://stackoverflow.com/questions/4488338/webview-android-proxy>this StackOverflow discussion</a>.
-     *
-     * Also refer to Chromium source code of
-     * <a href=https://chromium.googlesource.com/chromium/src/net/+/master/android/java/src/org/chromium/net/ProxyChangeListener.java>ProxyChangeListener.java</a>
-     *
-     * @return true if proxy is successfully enabled/disabled, otherwise false.
-     */
-    @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-    private boolean setWebProxyAPI19Plus() throws
-            NoSuchFieldException,
-            IllegalAccessException,
-            NoSuchMethodException,
-            InstantiationException,
-            InvocationTargetException,
-            ClassNotFoundException
-    {
-        if (BuildConfig.DEBUG && Build.VERSION.SDK_INT < 19) {
-            throw new AssertionError("API level must >= 19");
-        }
+    private boolean setWebProxyAPI19Plus() {
         Proxy proxy = isProxyEnabled() && mProxy != null ? mProxy : Proxy.NO_PROXY;
-        Context appContext = mContext.getApplicationContext();
         PasswdInetSocketAddress proxyAddr = (PasswdInetSocketAddress) proxy.address();
         String username = proxyAddr != null ? proxyAddr.getUsername() : null;
         String password = proxyAddr != null ? proxyAddr.getPassword() : null;
@@ -260,24 +199,22 @@ public class ProxyManager {
 
                 break;
         }
-        Field loadedApkField = appContext.getClass().getField("mLoadedApk");
-        loadedApkField.setAccessible(true);
-        Object loadedApk = loadedApkField.get(appContext);
-        @SuppressLint("PrivateApi") Class<?> loadedApkCls = Class.forName("android.app.LoadedApk");
-        Field receiversField = loadedApkCls.getDeclaredField("mReceivers");
-        receiversField.setAccessible(true);
-        ArrayMap receivers = (ArrayMap) receiversField.get(loadedApk);
-        for (Object receiverMap : receivers.values()) {
-            for (Object rec : ((ArrayMap) receiverMap).keySet()) {
-                Class<? extends Object> clazz = rec.getClass();
-                if (clazz.getName().contains("ProxyChangeListener")) {
-                    Method onReceiveMethod = clazz.getDeclaredMethod("onReceive", Context.class, Intent.class);
-                    Intent intent = new Intent(android.net.Proxy.PROXY_CHANGE_ACTION);
-                    Object proxyInfo = createProxyChangeInfo(proxyAddr);
-                    intent.putExtra("android.intent.extra.PROXY_INFO", (Parcelable) proxyInfo);
-                    onReceiveMethod.invoke(rec, appContext, intent);
-                }
-            }
+        // The HTTP client above also works on devices without a WebView provider.
+        // Never report an unsupported WebView override as successfully applied.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            return proxy.type() == Proxy.Type.DIRECT;
+        }
+        ProxyController controller = ProxyController.getInstance();
+        if (proxy.type() == Proxy.Type.DIRECT) {
+            controller.clearProxyOverride(Runnable::run, () -> {});
+        } else {
+            String host = proxyAddr.getHostString();
+            if (host.contains(":") && !host.startsWith("[")) host = "[" + host + "]";
+            String scheme = proxy.type() == Proxy.Type.SOCKS ? "socks://" : "http://";
+            ProxyConfig config = new ProxyConfig.Builder()
+                    .addProxyRule(scheme + host + ":" + proxyAddr.getPort())
+                    .build();
+            controller.setProxyOverride(config, Runnable::run, () -> {});
         }
         return true;
     }
@@ -294,6 +231,8 @@ public class ProxyManager {
         return false;
     }
 
+    // The shared build pins AndroidX annotations 1.1, before ChecksSdkIntAtLeast.
+    @android.annotation.SuppressLint("AnnotateVersionCheck")
     public boolean isProxySupported() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT;
     }

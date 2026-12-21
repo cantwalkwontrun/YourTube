@@ -17,6 +17,10 @@ public interface CommentItem {
     String getNestedCommentsKey();
     default boolean isChannelOwner() { return false; }
     boolean isLiked();
+    default boolean isDisliked() { return false; }
+    default boolean canVote() { return getNestedCommentsKey()!=null && !getNestedCommentsKey().isEmpty(); }
+    @Nullable
+    default String voteParams(boolean dislike, boolean remove) { return null; }
     @Nullable
     String getLikeCount();
     @Nullable

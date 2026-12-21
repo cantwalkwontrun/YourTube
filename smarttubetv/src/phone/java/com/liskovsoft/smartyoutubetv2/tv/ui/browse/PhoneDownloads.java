@@ -85,10 +85,24 @@ final class PhoneDownloads {
         List<SponsorSegment> result=api.getSponsorSegments(id,categories);
         if(result==null)throw new IOException("No segment response");
         JSONArray segments=new JSONArray();
-        for(SponsorSegment s:result)
-            segments.put(new JSONObject().put("start",s.getStartMs()).put("end",s.getEndMs())
-                .put("category",s.getCategory()).put("action",s.getAction()).put("duration",s.getVideoDurationMs()));
+        for(SponsorSegment s:result)segments.put(writeSegment(s));
         return segments;
+    }
+    static JSONObject writeSegment(SponsorSegment s)throws JSONException{
+        return new JSONObject().put("start",s.getStartMs()).put("end",s.getEndMs())
+            .put("category",s.getCategory()).put("action",s.getAction()).put("duration",s.getVideoDurationMs())
+            .put("uuid",s.getUuid()).put("description",s.getDescription());
+    }
+    static SponsorSegment readSegment(JSONObject entry){
+        return new SponsorSegment() {
+            public String getCategory(){return entry.optString("category");}
+            public String getAction(){return entry.optString("action","skip");}
+            public long getStartMs(){return entry.optLong("start");}
+            public long getEndMs(){return entry.optLong("end");}
+            public long getVideoDurationMs(){return entry.optLong("duration");}
+            public String getUuid(){return entry.optString("uuid",null);}
+            public String getDescription(){return entry.optString("description",null);}
+        };
     }
     static void repair(Context context,Video v){
         Context c=context.getApplicationContext();
@@ -254,14 +268,7 @@ final class PhoneDownloads {
                 v.author=data.optString("author");v.playDownload=true;v.offlineSegments=new ArrayList<>();
                 JSONArray segments=data.getJSONArray("segments");
                 for(int j=0;j<segments.length();j++) {
-                    JSONObject entry=segments.getJSONObject(j);
-                    v.offlineSegments.add(new SponsorSegment() {
-                        public String getCategory(){return entry.optString("category");}
-                        public String getAction(){return entry.optString("action","skip");}
-                        public long getStartMs(){return entry.optLong("start");}
-                        public long getEndMs(){return entry.optLong("end");}
-                        public long getVideoDurationMs(){return entry.optLong("duration");}
-                    });
+                    v.offlineSegments.add(readSegment(segments.getJSONObject(j)));
                 }
                 list.add(v);
             } catch(Exception unreadable) {

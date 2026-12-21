@@ -26,5 +26,5 @@ public interface AuthApi {
 
     @Headers("Content-Type: application/json")
     @POST("https://www.youtube.com/youtubei/v1/account/accounts_list")
-    Call<AccountsList> getAccountsList(@Body String authQuery);
+    Call<AccountsList> getAccountsList(@Body String authQuery, @retrofit2.http.Header("Authorization") String authorization);
 }

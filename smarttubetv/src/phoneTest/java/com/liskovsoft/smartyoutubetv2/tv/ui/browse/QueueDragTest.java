@@ -43,5 +43,11 @@ public class QueueDragTest {
             drag.onTouch(item,MotionEvent.obtain(0,150,MotionEvent.ACTION_UP,10,y+move[1],0));
         }
         assertEquals(Arrays.asList(3,3,-3,1,-1),moves);
+        // A short drag can arrive with no intermediate MOVE before release.
+        moves.clear();
+        listener.onTouch(first,MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,10,55,0));
+        listener.onTouch(first,MotionEvent.obtain(0,16,MotionEvent.ACTION_UP,10,175,0));
+        assertEquals(Collections.singletonList(1),moves);
+        assertEquals(0,first.getTranslationY(),0);
     }
 }

@@ -231,6 +231,17 @@ public class Playlist {
         return -1;
     }
 
+    public int queueSize() { return mPlaylist.size(); }
+
+    /** Undo a single removal, restoring the cursor even for a previous occurrence. */
+    public boolean restoreQueueRow(long revision, Video removed, int index) {
+        if (revision != mOrderRevision || Video.isEmpty(removed) || index < 0 || index > mPlaylist.size()) return false;
+        mPlaylist.add(index, removed);
+        if (index <= mCurrentIndex) mCurrentIndex++;
+        changed();
+        return true;
+    }
+
     public boolean restoreUpcoming(Video playing, Video removed, int index) {
         if (getCurrent()!=playing || Video.isEmpty(removed) || index<0 || playing==removed ||
                 upcomingIndex(removed)>=0) return false;
@@ -240,7 +251,6 @@ public class Playlist {
     }
 
     public boolean editUpcoming(Video video, int delta) {
-        if (delta < -1 || delta > 1) return false;
         for (int i=mCurrentIndex+1; i<mPlaylist.size(); i++) {
             if (mPlaylist.get(i)!=video) continue;
             return editAt(i, delta);

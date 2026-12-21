@@ -129,7 +129,6 @@ public class VideoCardPresenter extends LongClickPresenter {
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),video.videoId);
         Context context = cardView.getContext();
 
-        cardView.bindCreator(video.hasVideo()?video:null);
         cardView.setTitleText(video.getTitle());
         if (video.hasVideo()) {
             cardView.setTitleLinesNum(1);
@@ -197,7 +196,6 @@ public class VideoCardPresenter extends LongClickPresenter {
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
 
         // Remove references to images so that the garbage collector can free up memory.
-        cardView.bindCreator(null);
         cardView.setBadgeImage(null);
         cardView.setMainImage(null);
 

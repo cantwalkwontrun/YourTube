@@ -15,6 +15,15 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class)
 public class FeedOptionsTest {
+    @Test public void resolvedOwnerMustMatchTheRequestedVideo(){
+        String id="UC1234567890123456789012";
+        assertNull(com.liskovsoft.youtubeapi.next.v2.CardChannels.remember("testA","testB",id));
+        assertNull(com.liskovsoft.youtubeapi.next.v2.CardChannels.remember("testA","testA","name"));
+        assertNull(com.liskovsoft.youtubeapi.next.v2.CardChannels.cached("testA"));
+        assertEquals(id,com.liskovsoft.youtubeapi.next.v2.CardChannels.remember("testA","testA",id));
+        assertEquals(id,com.liskovsoft.youtubeapi.next.v2.CardChannels.cached("testA"));
+    }
+
     private Application app;
     private FeedOptions options;
 

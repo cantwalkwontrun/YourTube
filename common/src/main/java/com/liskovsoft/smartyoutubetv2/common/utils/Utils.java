@@ -15,11 +15,11 @@ import android.app.Service;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.res.Resources;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
-import android.content.res.Resources;
 import android.content.res.Resources.NotFoundException;
 import android.database.ContentObserver;
 import android.graphics.Typeface;
@@ -790,7 +790,7 @@ public class Utils {
         //return "https://countryflagsapi.com/png/" + countryCode;
 
         // https://flagpedia.net/download/api
-        return String.format("https://flagcdn.com/w160/%s.png", countryCode.toLowerCase());
+        return String.format("https://flagcdn.com/w160/%s.png", countryCode.toLowerCase(java.util.Locale.ROOT));
     }
 
     public static void showPlayerControls(Context context, boolean show) {
@@ -882,31 +882,13 @@ public class Utils {
         return color;
     }
 
-    /**
-     * https://stackoverflow.com/questions/11288147/get-resources-from-another-apk
-     */
-    public static Drawable getDrawable(Context context, String packageName, String drawableName) {
-        if (context == null || packageName == null || drawableName == null) {
+    public static Drawable getApplicationIcon(Context context, String packageName) {
+        if (context == null || packageName == null) return null;
+        try {
+            return context.getPackageManager().getApplicationIcon(packageName);
+        } catch (NameNotFoundException | NotFoundException ignored) {
             return null;
         }
-
-        Drawable result = null;
-
-        try {
-            PackageManager manager = context.getPackageManager();
-            Resources resources = manager.getResourcesForApplication(packageName);
-            int drawableResId = resources.getIdentifier(drawableName, "drawable", packageName);
-
-            if (drawableResId == 0) {
-                drawableResId = resources.getIdentifier(drawableName, "mipmap", packageName);
-            }
-
-            result = resources.getDrawable(drawableResId);
-        } catch (NameNotFoundException | NotFoundException e) {
-            e.printStackTrace();
-        }
-
-        return result;
     }
 
     public static boolean isOculusQuest() {
@@ -1060,7 +1042,7 @@ public class Utils {
     }
 
     private static String createTransactionID() {
-        return UUID.randomUUID().toString().replaceAll("-", "").toUpperCase();
+        return UUID.randomUUID().toString().replaceAll("-", "").toUpperCase(java.util.Locale.ROOT);
     }
 
     /**

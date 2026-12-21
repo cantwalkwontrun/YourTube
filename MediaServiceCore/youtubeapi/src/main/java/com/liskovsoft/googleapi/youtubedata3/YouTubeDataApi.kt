@@ -9,6 +9,10 @@ import retrofit2.http.Query
 
 @WithGson
 internal interface YouTubeDataApi {
+
+    @GET("https://www.googleapis.com/youtube/v3/videos?part=statistics&fields=items(statistics(commentCount))")
+    fun commentTotal(@Query("id") id: String, @Query("key") key: String? = getKey()): Call<ThreadPreview?>
+
     @GET("https://www.googleapis.com/youtube/v3/channels?part=snippet")
     fun getChannelMetadata(@Query("id") ids: String, @Query("key") key: String? = getKey()): Call<SnippetResponse?>
 

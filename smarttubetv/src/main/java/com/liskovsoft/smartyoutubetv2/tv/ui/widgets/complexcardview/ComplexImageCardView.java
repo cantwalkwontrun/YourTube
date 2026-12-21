@@ -14,22 +14,6 @@ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 public class ComplexImageCardView extends ImageCardView {
     private ComplexImageView mComplexImageView;
-    private com.liskovsoft.smartyoutubetv2.tv.ui.browse.ChannelPicture creator;
-    public void bindCreator(Video video){
-        if(creator==null && video==null)return;
-        if(creator==null){
-            creator=new com.liskovsoft.smartyoutubetv2.tv.ui.browse.ChannelPicture(getContext());
-            float density=getResources().getDisplayMetrics().density;
-            int size=Math.round(28*density);
-            android.widget.RelativeLayout.LayoutParams params=new android.widget.RelativeLayout.LayoutParams(size,size);
-            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START);
-            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
-            int pad=Math.round(7*density);
-            params.setMargins(pad,0,pad,pad);
-            mComplexImageView.addView(creator,params);
-        }
-        creator.bind(video,video==null?null:video.getAuthor());
-    }
     private Handler mHandler;
     private boolean mIsCardTextAutoScrollEnabled;
     private boolean mIsBadgeEnabled;

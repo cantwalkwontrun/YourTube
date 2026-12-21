@@ -13,6 +13,9 @@ public final class LocalPassword {
 
     private LocalPassword() {}
 
+    // Both release variants require API 21+. The pre-KitKat PRNG bug only
+    // affects API 18 and older. Keep this helper usable in plain JVM tests.
+    @android.annotation.SuppressLint("TrulyRandom")
     public static String encode(String input) {
         if (input == null) return null;
         byte[] salt = new byte[16];

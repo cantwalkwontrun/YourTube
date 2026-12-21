@@ -8,6 +8,7 @@ import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.SignInService;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.sharedutils.helpers.Helpers;
+import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
@@ -132,14 +133,14 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
 
     public void selectAccount(Account account) {
         mSignInService.selectAccount(account);
+        if (!Helpers.equals(account, mSignInService.getSelectedAccount())) {
+            MessageHelpers.showLongMessage(getContext(),
+                    "Could not switch accounts. Check available storage and retry.");
+            return;
+        }
         Utils.updateChannels(getContext());
 
-        // Account history might be turned off (common issue).
-        GeneralData generalData = GeneralData.instance(getContext());
-        int historyState = generalData.getHistoryState();
-        if (historyState != GeneralData.HISTORY_AUTO) {
-            MediaServiceManager.instance().enableHistory(historyState != GeneralData.HISTORY_DISABLED);
-        }
+        MediaServiceManager.instance().applyHistoryState(GeneralData.instance(getContext()).getHistoryState());
     }
 
 }

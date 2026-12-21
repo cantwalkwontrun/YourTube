@@ -25,6 +25,14 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28, application=Application.class,qualifiers="w1280dp-h720dp-land-mdpi")
 public class SettingsSurfaceTest {
+    @Test public void defaultShortcutsPutWatchLaterFirstAndKeepCustomOrder() throws Exception {
+        org.json.JSONObject saved=new org.json.JSONObject().put("menuVersion",3);
+        String defaults="Next,Last,Later,Save,Channel,Queue,Sponsor,Original,Options";
+        assertEquals(defaults,SettingsSchema.menu(saved));
+        assertEquals(defaults,SettingsSchema.menu(saved.put("menu",defaults.replace("Later,Save","Save,Later"))));
+        assertEquals("Save,Next,Later",SettingsSchema.menu(saved.put("menu","Save,Next,Later")));
+    }
+
     private static void layout(View view) {
         view.measure(View.MeasureSpec.makeMeasureSpec(1280,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY));

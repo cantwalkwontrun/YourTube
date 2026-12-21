@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import java.io.File;
+import org.json.JSONObject;
+import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -8,6 +10,24 @@ import static org.junit.Assert.*;
 
 public class PhoneDownloadsTest {
     @Rule public final TemporaryFolder temp=new TemporaryFolder();
+
+    @Test public void chapterIdentitySurvivesOfflineIndexRoundTrip() throws Exception {
+        JSONObject entry=new JSONObject().put("category","chapter").put("action","chapter")
+            .put("start",15000).put("end",32000).put("duration",60000);
+        SponsorSegment legacy=PhoneDownloads.readSegment(entry);
+        assertNull(legacy.getDescription());
+        assertNull(legacy.getUuid());
+        assertEquals(15000,legacy.getStartMs());
+        assertEquals(32000,legacy.getEndMs());
+        entry.put("description","Opening").put("uuid","sample");
+        String saved=PhoneDownloads.writeSegment(PhoneDownloads.readSegment(entry)).toString();
+        SponsorSegment restored=PhoneDownloads.readSegment(new JSONObject(saved));
+        assertEquals("Opening",restored.getDescription());
+        assertEquals("sample",restored.getUuid());
+        assertEquals("chapter",restored.getCategory());
+        assertEquals("chapter",restored.getAction());
+        assertEquals(60000,restored.getVideoDurationMs());
+    }
 
     @Test public void unknownLengthTransferCannotSpendReserve(){
         long mib=1024L*1024;

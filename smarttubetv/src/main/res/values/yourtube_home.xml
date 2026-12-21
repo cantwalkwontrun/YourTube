@@ -29,7 +29,7 @@
     <string name="yt_grid_help">Choose how many videos fit across Home. Automatic shows up to three. Larger text, a pinned sidebar or the casting panel can reduce the count to keep titles readable.</string>
     <string name="yt_channel_help">Choose a channel here or hold OK on a Home video. Upload age limits apply only to selected channels on Home.</string>
     <string name="yt_watch_help">Use YouTube progress and local playback history to hide watched videos. Your history stays intact.</string>
-    <string name="yt_count_help">Any progress hides videos as soon as you start them. At 90%, videos with 10% or less left are hidden. Videos with more than 10% left stay visible.</string>
+    <string name="yt_count_help" formatted="false">Any progress hides videos as soon as you start them. At 90%, videos with 10% or less left are hidden. Videos with more than 10% left stay visible.</string>
     <string name="yt_count_on">Choosing a threshold turns on Hide watched videos.</string>
     <string name="yt_progress_help">Show red progress bars on partially watched Home videos. Choose a watched threshold above Any progress to see them.</string>
     <string name="yt_shorts_help">Remove videos identified as Shorts from Home.</string>

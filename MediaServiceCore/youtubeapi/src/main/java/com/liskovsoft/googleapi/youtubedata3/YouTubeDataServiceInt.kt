@@ -8,6 +8,8 @@ import retrofit2.Call
 
 internal object YouTubeDataServiceInt {
     private val mYouTubeDataApi = RetrofitHelper.create(YouTubeDataApi::class.java)
+    fun commentTotal(id: String) = RetrofitHelper.get(mYouTubeDataApi.commentTotal(id))?.total
+
     private const val MAX_SIZE = 50
 
     @JvmStatic

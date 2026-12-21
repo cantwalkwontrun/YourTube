@@ -37,6 +37,8 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.track.SubtitleTr
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -59,6 +61,25 @@ public class PlayerUIController extends BasePlayerController {
     private boolean mEngineReady;
     private boolean mDebugViewEnabled;
     private boolean mIsMetadataLoaded;
+    private String mDetailsVideoId;
+    private String mDetailsStats;
+    private final android.util.LruCache<String,String> mHandles = new android.util.LruCache<>(80);
+    private Disposable mHandleRequest;
+
+    private void cacheCreatorHandle(String channelId) {
+        if (mHandleRequest != null) mHandleRequest.dispose();
+        if (channelId == null || !channelId.startsWith("UC") || mHandles.get(channelId) != null
+                || getVideo() == null || getVideo().playDownload || getContext() == null
+                || !"app.yourtube.tv".equals(getContext().getPackageName())) return;
+        mHandleRequest = com.liskovsoft.googleapi.service.YouTubeDataService.getChannelMetadata(channelId)
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .firstOrError().subscribe(items -> {
+                    if (items.size() != 1) return;
+                    String handle = items.get(0).getChannelHandle();
+                    if (handle != null && handle.startsWith("@")) mHandles.put(channelId, handle);
+                }, ignored -> { /* The author name remains available offline. */ });
+    }
     private long mOverlayHideTimeMs;
     private final Runnable mSuggestionsResetHandler = () -> {
         if (getPlayer() == null) {
@@ -177,14 +198,20 @@ public class PlayerUIController extends BasePlayerController {
         // Match found
         if (matchedFormat != null) {
             FormatItem format = enabled ? FormatItem.SUBTITLE_NONE : matchedFormat;
-            getPlayer().setFormat(format);
-            getPlayerData().setFormat(format);
-            getPlayer().setButtonState(R.id.lb_control_closed_captioning, !FormatItem.SUBTITLE_NONE.equals(matchedFormat) && !enabled ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
-            enableSubtitleForChannel(!enabled);
+            selectSubtitle(format);
         } else {
             // Match not found
             onSubtitleLongClicked();
         }
+    }
+
+    public void selectSubtitle(FormatItem format) {
+        if (getPlayer() == null || format == null) return;
+        boolean enabled = !format.isDefault();
+        enableSubtitleForChannel(enabled);
+        getPlayer().setFormat(format);
+        getPlayerData().setFormat(format);
+        getPlayer().setButtonState(R.id.lb_control_closed_captioning, enabled ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
     }
 
     private void onSubtitleLongClicked() {
@@ -199,6 +226,7 @@ public class PlayerUIController extends BasePlayerController {
 
         AppDialogPresenter settingsPresenter = getAppDialogPresenter();
 
+        appendTranscript(settingsPresenter);
         settingsPresenter.appendSingleButton(UiOptionItem.from(subtitlesOrigCategoryTitle, optionItem -> {
             List<FormatItem> subtitleFormats = getPlayer().getSubtitleFormats();
             List<FormatItem> subtitleOrigFormats = Helpers.filter(subtitleFormats,
@@ -206,12 +234,7 @@ public class PlayerUIController extends BasePlayerController {
             reorderSubtitles(subtitleOrigFormats);
             settingsPresenter.appendRadioCategory(subtitlesOrigCategoryTitle,
                     UiOptionItem.from(subtitleOrigFormats,
-                            option -> {
-                                FormatItem format = UiOptionItem.toFormat(option);
-                                enableSubtitleForChannel(!format.isDefault());
-                                getPlayer().setFormat(format);
-                                getPlayerData().setFormat(format);
-                            },
+                            option -> selectSubtitle(UiOptionItem.toFormat(option)),
                             getContext().getString(R.string.subtitles_disabled)));
             settingsPresenter.showDialog();
         }));
@@ -223,12 +246,7 @@ public class PlayerUIController extends BasePlayerController {
             reorderSubtitles(subtitleAutoFormats);
             settingsPresenter.appendRadioCategory(subtitlesAutoCategoryTitle,
                     UiOptionItem.from(subtitleAutoFormats,
-                            option -> {
-                                FormatItem format = UiOptionItem.toFormat(option);
-                                enableSubtitleForChannel(!format.isDefault());
-                                getPlayer().setFormat(format);
-                                getPlayerData().setFormat(format);
-                            },
+                            option -> selectSubtitle(UiOptionItem.toFormat(option)),
                             getContext().getString(R.string.subtitles_disabled)));
             settingsPresenter.showDialog();
         }));
@@ -359,6 +377,7 @@ public class PlayerUIController extends BasePlayerController {
     public void onEngineReleased() {
         Log.d(TAG, "Engine released. Disabling all callbacks...");
         mEngineReady = false;
+        if (mHandleRequest != null) mHandleRequest.dispose();
 
         disposeTimeouts();
     }
@@ -370,6 +389,12 @@ public class PlayerUIController extends BasePlayerController {
         }
 
         mIsMetadataLoaded = true;
+        cacheCreatorHandle(metadata.getChannelId() != null ? metadata.getChannelId() :
+                getVideo() != null ? getVideo().channelId : null);
+        mDetailsVideoId = metadata.getVideoId() != null ? metadata.getVideoId() :
+                getVideo() != null ? getVideo().videoId : null;
+        mDetailsStats = TvVideoInfo.stats(metadata.getViewCount(), metadata.getLikeCount(),
+                metadata.getPublishedDate(), metadata.getRelativeUploadTime());
         if (getPlayerData().getSeekPreviewMode() != PlayerData.SEEK_PREVIEW_NONE) {
             getPlayer().loadStoryboard();
         }
@@ -481,33 +506,53 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     private void onVideoInfoClicked() {
+        Video video = getVideo();
+        if (video == null) return;
         fitVideoIntoDialog();
 
-        if (!mIsMetadataLoaded) {
-            MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
-            return;
+        AppDialogPresenter dialog = getAppDialogPresenter();
+        String id = video.videoId;
+        String handle = video.channelId == null ? null : mHandles.get(video.channelId);
+        String author = handle == null ? video.getAuthor() : handle;
+        boolean restricted = GeneralData.instance(getContext()).isChildModeEnabled();
+        String stats = id != null && id.equals(mDetailsVideoId) ? mDetailsStats : null;
+        String creator = TvVideoInfo.creator(author, video.subscriberCount);
+        boolean canOpen = !restricted && video.channelId != null && id != null &&
+                getPlayerTweaksData().isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_OPEN_CHANNEL);
+        if (canOpen) {
+            dialog.appendSingleButton(UiOptionItem.from(creator.isEmpty() ? "Go to channel" : creator,
+                    stats, option -> {
+                        dialog.closeDialog();
+                        if (getPlayer() != null && getVideo() != null && id.equals(getVideo().videoId)) openChannel();
+                    }));
         }
-
-        Video video = getVideo();
-
-        if (video == null) {
-            return;
+        appendTranscript(dialog);
+        if (canToggleAutoplay()) {
+            dialog.appendSingleSwitch(UiOptionItem.from(AUTOPLAY_LABEL, option -> setAutoplay(option.isSelected()),
+                    getPlayerData().getPlaybackMode() == PlayerConstants.PLAYBACK_MODE_ALL));
         }
-
         String description = video.description;
-
-        if (description == null || description.isEmpty()) {
-            MessageHelpers.showMessage(getContext(), R.string.description_not_found);
-            return;
+        if (description == null || description.trim().isEmpty()) {
+            description = getContext().getString(mIsMetadataLoaded ? R.string.description_not_found : R.string.wait_data_loading);
         }
+        if (!canOpen) {
+            if (stats != null && !stats.isEmpty()) description = stats + "\n\n" + description;
+            if (!creator.isEmpty()) description = creator + "\n" + description;
+        }
+        dialog.appendLongTextCategory("Description", UiOptionItem.from(description));
+        dialog.showDialog(video.getTitleFull());
+    }
 
-        AppDialogPresenter dialogPresenter = getAppDialogPresenter();
-
-        String title = String.format("%s - %s", video.getTitleFull(), video.getAuthor());
-
-        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(description));
-
-        dialogPresenter.showDialog(title);
+    private void appendTranscript(AppDialogPresenter dialog) {
+        if (!(getContext() instanceof android.app.Activity) || "app.yourtube.mobile".equals(getContext().getPackageName())
+                || getVideo() == null || getVideo().videoId == null) return;
+        String id = getVideo().videoId;
+        android.app.Activity host = (android.app.Activity) getContext();
+        dialog.appendSingleButton(UiOptionItem.from("Show transcript", option -> {
+            dialog.closeDialog();
+            if (getPlayer() != null && getVideo() != null && id.equals(getVideo().videoId))
+                TvTranscript.show(host, id);
+        }));
     }
 
     private void onShareLink() {
@@ -1082,8 +1127,30 @@ public class PlayerUIController extends BasePlayerController {
         getPlayer().setButtonState(R.id.action_afr, buttonState == PlayerUI.BUTTON_OFF ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
     }
 
+    public static final String AUTOPLAY_LABEL = "Autoplay recommendations";
+
+    private boolean canChangePlaybackMode() {
+        return !getGeneralData().isChildModeEnabled() &&
+                getPlayerTweaksData().isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+    }
+
+    public boolean canToggleAutoplay() {
+        int mode = getPlayerData().getPlaybackMode();
+        return canChangePlaybackMode() && (mode == PlayerConstants.PLAYBACK_MODE_ALL ||
+                mode == PlayerConstants.PLAYBACK_MODE_PAUSE || mode == PlayerConstants.PLAYBACK_MODE_CLOSE);
+    }
+
+    public boolean setAutoplay(boolean enabled) {
+        if (getPlayer() == null || !canToggleAutoplay()) return false;
+        int next = enabled ? PlayerConstants.PLAYBACK_MODE_ALL : PlayerConstants.PLAYBACK_MODE_PAUSE;
+        getPlayerData().setPlaybackMode(next);
+        getController(SuggestionsController.class).refreshShuffle();
+        getPlayer().setButtonState(R.id.action_repeat, next);
+        return true;
+    }
+
     private void applyRepeatMode(int buttonState) {
-        if (getPlayer() == null) {
+        if (getPlayer() == null || !canChangePlaybackMode()) {
             return;
         }
 
@@ -1095,7 +1162,7 @@ public class PlayerUIController extends BasePlayerController {
     }
 
     private void showPlaybackModeDialog() {
-        if (getPlayer() == null) {
+        if (getPlayer() == null || !canChangePlaybackMode()) {
             return;
         }
 

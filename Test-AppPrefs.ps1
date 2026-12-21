@@ -57,8 +57,9 @@ import java.nio.file.Files;
 public class FileHelpers {
     public static File getFilesDir(android.content.Context c){return c.getFilesDir();}
     public static String getFileContents(File f){try{return Files.readString(f.toPath());} catch(IOException e){return null;}}
-    public static void stringToFile(String s,File f){
-        if(s!=null)try{f.getParentFile().mkdirs();Files.writeString(f.toPath(),s);}catch(IOException ignored){}
+    public static boolean stringToFile(String s,File f){
+        if(s!=null)try{f.getParentFile().mkdirs();Files.writeString(f.toPath(),s);return true;}catch(IOException ignored){}
+        return false;
     }
 }
 "@

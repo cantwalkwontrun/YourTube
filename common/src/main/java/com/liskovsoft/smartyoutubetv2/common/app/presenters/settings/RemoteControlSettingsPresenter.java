@@ -124,18 +124,21 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
         }
     }
 
+    private io.reactivex.disposables.Disposable resetAction;
+
     private void appendRemoveAllDevicesButton(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
         OptionItem confirmItem = UiOptionItem.from(
                 getContext().getString(R.string.btn_confirm), option -> {
                     settingsPresenter.closeDialog();
+                    if (resetAction != null && !resetAction.isDisposed()) return;
                     boolean wasEnabled = mRemoteControlData.isDeviceLinkEnabled();
                     boolean wasDial = mRemoteControlData.isDialEnabled();
                     mRemoteControlData.enableDial(false);
                     mRemoteControlData.enableDeviceLink(false);
                     Utils.updateRemoteControlService(getContext());
-                    mRemoteManager.resetDataObserve().subscribe(ignored -> {}, error -> {
+                    resetAction = mRemoteManager.resetDataObserve().subscribe(ignored -> {}, error -> {
                         mRemoteControlData.enableDial(wasDial);
                         mRemoteControlData.enableDeviceLink(wasEnabled);
                         Utils.updateRemoteControlService(getContext());

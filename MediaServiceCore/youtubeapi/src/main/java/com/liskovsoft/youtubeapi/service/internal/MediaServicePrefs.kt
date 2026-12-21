@@ -21,6 +21,7 @@ internal object MediaServicePrefs: SharedPreferencesBase(AppService.instance().c
     private val reserved = Regex("yt2_[0-9a-f]{64}")
 
     interface ProfileChangeListener {
+        fun beforeProfileChange() {}
         fun onProfileChanged()
     }
 
@@ -35,6 +36,7 @@ internal object MediaServicePrefs: SharedPreferencesBase(AppService.instance().c
 
     @Synchronized
     override fun onAccountChanged(account: Account?) {
+        mListeners.forEach { it.beforeProfileChange() }
         generation++
         setProfileName(account)
         notifyListeners()
@@ -93,8 +95,7 @@ internal object MediaServicePrefs: SharedPreferencesBase(AppService.instance().c
     fun setProfileData(key: String, data: String?) {
         val target = mProfileName + "_" + key
         // An explicit clear must never resurrect the legacy copy.
-        if (legacyProfile != null) putBoolean("yt_migrated_$target", true)
-        setData(target, data)
+        if (setData(target, data) && legacyProfile != null) putBoolean("yt_migrated_$target", true)
     }
 
     override fun getPrefsDir(): String = PREF_NAME

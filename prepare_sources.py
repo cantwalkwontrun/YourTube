@@ -1,6 +1,7 @@
 """Fetch unchanged upstream client definitions, verifying every file before writing."""
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -9,7 +10,19 @@ REVISION = "7fb6662bf655696d34906db906a0a3f766f5d934"
 SOURCE = "https://raw.githubusercontent.com/yuliskov/MediaServiceCore/" + REVISION + "/"
 
 
+def prepare_storage(module):
+    # The pinned upstream files use CRLF, including in Git.
+    if not (module / "sharedutils").is_dir():
+        raise RuntimeError("Run git submodule update --init SharedModules first")
+    apply = ["git", "-C", str(module), "apply", "--whitespace=nowarn"]
+    patch = str(ROOT / "shared-storage.patch")
+    if subprocess.run(apply + ["--reverse", "--check", patch], capture_output=True).returncode:
+        subprocess.run(apply + ["--check", patch], check=True)
+        subprocess.run(apply + [patch], check=True)
+
+
 def main():
+    prepare_storage(ROOT / "SharedModules")
     files = json.loads((ROOT / "upstream-sources.json").read_text(encoding="utf8"))
     for name, expected in files.items():
         dest = (ROOT / name).resolve()

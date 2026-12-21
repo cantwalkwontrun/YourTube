@@ -94,22 +94,28 @@ abstract class BridgePresenter extends BasePresenter<Void> implements MotherActi
     }
 
     private boolean isOldApkInstalled() {
-        PackageInfo info = getPackageSignature(getPackageName());
-
-        return info != null && !Helpers.equalsAny(info.signatures[0].hashCode(), getPackageSignatureHash());
+        PackageManager manager = getContext().getPackageManager();
+        try {
+            android.content.pm.Signature[] signers;
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                PackageInfo info = manager.getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                if (info.signingInfo == null) return true;
+                signers = info.signingInfo.getApkContentsSigners();
+            } else {
+                signers = legacySigners(manager);
+            }
+            // Never trust just the first signer of a multi-signed package.
+            return signers == null || signers.length != 1 ||
+                    !Helpers.equalsAny(signers[0].hashCode(), getPackageSignatureHash());
+        } catch (NameNotFoundException absent) {
+            return false;
+        }
     }
 
-    private PackageInfo getPackageSignature(String pkgName) {
-        PackageManager manager = getContext().getPackageManager();
-        PackageInfo packageInfo = null;
-
-        try {
-            packageInfo = manager.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES);
-        } catch (NameNotFoundException e) {
-            e.printStackTrace();
-        }
-
-        return packageInfo;
+    // Pre-P Android only supplies the legacy signer array. The caller checks its full length.
+    @android.annotation.SuppressLint("PackageManagerGetSignatures")
+    private android.content.pm.Signature[] legacySigners(PackageManager manager) throws NameNotFoundException {
+        return manager.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES).signatures;
     }
 
     private void downloadPackageFromUrl(Context context, String pkgUrl) {

@@ -57,7 +57,11 @@ public final class NearbyLink implements Runnable {
                 && !"1".equals(AppPrefs.instance(ctx).getProfileData("mobile.v1.localVolumeKeys"));
     }
     private JSONObject nextCommand() throws JSONException {
-        if(!online)return null;
+        // Serialize expiration with enqueue on the main thread, before the handshake.
+        if(!online){
+            NearbyQueue.expirePlayback(commands);
+            return null;
+        }
         JSONObject cmd=commands.peek();
         if(cmd!=null || !volume.ready())return cmd;
         long now=SystemClock.elapsedRealtime();
@@ -155,6 +159,13 @@ public final class NearbyLink implements Runnable {
         try {
             JSONObject cmd=new JSONObject().put("action",action).put("id",id).put("value",value).put("title",title)
                 .put("op",UUID.randomUUID().toString());
+            if(NearbyQueue.transport(action)){
+                JSONObject snapshot=link.state;
+                JSONObject current=snapshot.optJSONObject("current");
+                if(current==null){toast(link.ctx,"Waiting for the TV player");return;}
+                cmd.put("target",current.optString("id")).put("at",snapshot.optInt("queuePosition"))
+                        .put("order",snapshot.optLong("revision",-1));
+            }
             if(video!=null)cmd.put("creator",card(video));
             if(row!=null)cmd.put("index",row.getInt("index")).put("revision",row.getLong("revision"));
             if(!online())toast(link.ctx,"Waiting to send to the TV");
@@ -535,7 +546,10 @@ public final class NearbyLink implements Runnable {
                 } else if(!"connect".equals(action)) {
                     VideoStateController state=p.getController(VideoStateController.class);
                     boolean transport="pause".equals(action) || "play".equals(action);
-                    if(transport && state!=null && state.deferNearbyPlay("play".equals(action))){
+                    Video target=player!=null && player.getVideo()!=null?player.getVideo():p.getVideo();
+                    if(!NearbyQueue.matches(cmd,target==null?null:target.videoId,queue.currentPosition(),queue.orderRevision())){
+                        reply.put("error","The TV video changed. Try again.");
+                    }else if(transport && state!=null && state.deferNearbyPlay("play".equals(action))){
                         // The receiver owns this intent for the pending occurrence.
                     } else if(player==null || !p.isEngineInitialized() || state!=null && state.isAttaching()){
                         reply.put("error","Player is loading. Please try again.");
@@ -552,7 +566,7 @@ public final class NearbyLink implements Runnable {
         if(!casting) return reply;
         Video v=player!=null && player.getVideo()!=null?player.getVideo():p.getVideo();
         if(v!=null) reply.put("current",card(v));
-        if(player!=null) reply.put("playing",player.getPlayWhenReady()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
+        if(player!=null) reply.put("moving",player.isPlaying()).put("playing",player.getPlayWhenReady()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
         long revision=queue.orderRevision();
         boolean full=request.optBoolean("fullQueue");
         reply.put("revision",revision).put("fullQueue",full);

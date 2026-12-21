@@ -32,7 +32,7 @@ public class YouTubeAccountManager {
     /**
      * Fix ConcurrentModificationException when using {@link #getSelectedAccount()}
      */
-    private final List<Account> mAccounts = new AccountList();
+    private volatile List<Account> mAccounts = new AccountList();
 
     private static final class AccountList extends CopyOnWriteArrayList<Account> {
         @Override
@@ -89,7 +89,10 @@ public class YouTubeAccountManager {
             try {
                 AccessToken token = getAuthService().getAccessTokenWait(userCodeResult.getDeviceCode());
 
-                persistRefreshToken(token.getRefreshToken());
+                if (!persistRefreshToken(token)) {
+                    RxHelper.onError(emitter, "Could not save the account. Please retry.");
+                    return;
+                }
 
                 emitter.onComplete();
             } catch (InterruptedException e) {
@@ -103,76 +106,53 @@ public class YouTubeAccountManager {
         return mAccounts;
     }
 
-    /**
-     * Set selected account token
-     */
-    private void persistRefreshToken(String refreshToken) {
-        if (refreshToken == null) {
-            Log.e(TAG, "Refresh token is null");
-            return;
-        }
+    private boolean persistRefreshToken(AccessToken token) {
+        if (token.getRefreshToken() == null || token.getAccessToken() == null || token.getTokenType() == null) return false;
 
-        // Create initial account (with only refresh key)
-        YouTubeAccount tempAccount = YouTubeAccount.fromToken(refreshToken);
-        addAccount(tempAccount);
+        // Fetch the candidate accounts without selecting or storing a temporary account.
+        List<AccountInt> accounts = getAuthService().getAccounts(token.getTokenType() + " " + token.getAccessToken());
+        if (accounts == null || accounts.isEmpty()) return false;
 
-        // Use initial account to create auth header and fetch the accounts below
-        mSignInService.invalidateCache();
-        mSignInService.checkAuth();
-
-        // Remove initial account (with only refresh key)
-        mAccounts.remove(tempAccount); // multi thread fix
-
-        List<AccountInt> accountsInt = getAuthService().getAccounts(); // runs under auth header from above
-
-        if (accountsInt != null) {
-            for (AccountInt accountInt : accountsInt) {
-                YouTubeAccount account = YouTubeAccount.from(accountInt);
-                account.setRefreshToken(refreshToken);
-                addAccount(account);
+        synchronized (mSignInService) {
+            AccountList next = copyAccounts();
+            for (Account account : next) ((YouTubeAccount) account).setSelected(false);
+            for (AccountInt info : accounts) {
+                YouTubeAccount account = YouTubeAccount.from(info);
+                account.setRefreshToken(token.getRefreshToken());
+                if (account.isSelected()) {
+                    for (Account existing : next) ((YouTubeAccount) existing).setSelected(false);
+                }
+                next.add(account);
             }
+            boolean selected = false;
+            for (Account account : next) selected |= account.isSelected();
+            if (!selected) ((YouTubeAccount) next.get(0)).setSelected(true);
+            if (!persistAccounts(next)) return false;
+            onAccountChanged();
+            return true;
         }
-
-        fixSelectedAccount();
-
-        // Apply merged tokens
-        mSignInService.checkAuth();
-
-        persistAccounts();
-        onAccountChanged();
     }
 
-    private void addAccount(Account newAccount) {
-        if (newAccount.isSelected()) {
-            for (Account account : mAccounts) {
-                ((YouTubeAccount) account).setSelected(false);
-            }
-        }
-
-        mAccounts.add(newAccount);
+    private AccountList copyAccounts() {
+        AccountList next = new AccountList();
+        for (Account account : mAccounts) next.add(YouTubeAccount.from(account.toString()));
+        return next;
     }
 
     public void selectAccount(Account newAccount) {
-        if (Helpers.equals(newAccount, getSelectedAccount())) {
-            return;
-        }
+        if (Helpers.equals(newAccount, getSelectedAccount()) || (newAccount != null && !mAccounts.contains(newAccount))) return;
 
-        for (Account account : mAccounts) {
+        AccountList next = copyAccounts();
+        for (Account account : next) {
             ((YouTubeAccount) account).setSelected(newAccount != null && newAccount.equals(account));
         }
-
-        persistAccounts();
-
-        onAccountChanged();
+        if (persistAccounts(next)) onAccountChanged();
     }
 
     public void removeAccount(Account account) {
-        if (account != null && mAccounts.contains(account)) {
-            mAccounts.remove(account);
-            persistAccounts();
-
-            onAccountChanged();
-        }
+        AccountList next = new AccountList();
+        next.addAll(mAccounts);
+        if (account != null && next.remove(account) && persistAccounts(next)) onAccountChanged();
     }
 
     public synchronized Account getSelectedAccount() {
@@ -185,8 +165,10 @@ public class YouTubeAccountManager {
         return null;
     }
 
-    private void persistAccounts() {
-        setAccountManagerData(Helpers.mergeArray(mAccounts.toArray()));
+    private boolean persistAccounts(AccountList next) {
+        if (!setAccountManagerData(Helpers.mergeArray(next.toArray()))) return false;
+        mAccounts = next;
+        return true;
     }
 
     private void restoreAccounts() {
@@ -203,19 +185,18 @@ public class YouTubeAccountManager {
             restored.add(YouTubeAccount.from(spec));
         }
         YouTubeAccount.preserveUniqueScopes(restored);
-        mAccounts.clear();
-        mAccounts.addAll(restored);
+        mAccounts = restored;
     }
 
-    private void setAccountManagerData(String data) {
+    private boolean setAccountManagerData(String data) {
         // We don't have context, so can't create instance here.
         // Let's hope someone already created one for us.
         if (GlobalPreferences.sInstance == null) {
             Log.e(TAG, "GlobalPreferences is null!");
-            return;
+            return false;
         }
 
-        GlobalPreferences.sInstance.setMediaServiceAccountData(data);
+        return GlobalPreferences.sInstance.setMediaServiceAccountData(data);
     }
 
     private String getAccountManagerData() {
@@ -243,20 +224,6 @@ public class YouTubeAccountManager {
         }
     }
 
-    /**
-     * Fix situations when there is no selected account<br/>
-     * Mark first one as selected.
-     */
-    private void fixSelectedAccount() {
-        if (mAccounts.isEmpty()) {
-            return;
-        }
-
-        if (getSelectedAccount() == null) {
-            selectAccount(mAccounts.get(0));
-        }
-    }
-
     private void onAccountChanged() {
         mSignInService.invalidateCache();
         AppService.instance().invalidateCache(); // regenerate visitor data
@@ -280,12 +247,14 @@ public class YouTubeAccountManager {
             Account selectedAccount = getSelectedAccount();
 
             if (newAccounts != null) {
+                AccountList next = new AccountList();
+                next.addAll(storedAccounts);
                 for (AccountInt newAccount : newAccounts) {
                     YouTubeAccount account = YouTubeAccount.from(newAccount);
                     account.setSelected(account.equals(selectedAccount));
-                    addAccount(account);
+                    if (next.contains(account)) next.add(account);
                 }
-                persistAccounts();
+                if (!persistAccounts(next)) return;
             }
         }
 

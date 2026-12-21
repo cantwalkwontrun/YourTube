@@ -22,7 +22,7 @@ public final class CastJournal {
     private static final ThreadPoolExecutor writer = new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(128), r -> new Thread(r,"CastJournal"),
             (task,executor) -> dropped.incrementAndGet());
-    private static volatile Context app;
+    private static volatile android.app.Application app;
     private static volatile boolean enabled;
     private static volatile boolean privatePlayback;
     static void privatePlayback(boolean active) { privatePlayback = active; }
@@ -33,7 +33,7 @@ public final class CastJournal {
 
     static synchronized void init(Context context) {
         if (app != null || context == null) return;
-        app = context.getApplicationContext();
+        app = (android.app.Application) context.getApplicationContext();
         enabled = enabled(app);
         writer.allowCoreThreadTimeOut(true);
         if (enabled) event("start",null,-1,"");

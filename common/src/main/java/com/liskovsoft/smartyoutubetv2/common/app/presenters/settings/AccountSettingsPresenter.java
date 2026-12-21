@@ -127,7 +127,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
                     accountLabel(account, icon), option ->
                         AppDialogUtil.showConfirmationDialog(
                                 getContext(), getContext().getString(R.string.dialog_remove_account) + " · " + displayName(account), () -> {
-                                    removeAccount(account);
+                                    if (!removeAccount(account)) return;
                                     settingsPresenter.closeDialog();
                                     MessageHelpers.showMessage(getContext(), R.string.msg_done);
                                 })
@@ -184,9 +184,14 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         return name + " (" + email.charAt(0) + "•••)";
     }
 
-    private void removeAccount(Account account) {
+    private boolean removeAccount(Account account) {
         getSignInService().removeAccount(account);
+        if (getSignInService().getAccounts().contains(account)) {
+            MessageHelpers.showLongMessage(getContext(), "Could not remove the account. Check available storage and retry.");
+            return false;
+        }
         BrowsePresenter.instance(getContext()).refresh(false);
+        return true;
     }
 
     private boolean savePassword(String owner, String value) {

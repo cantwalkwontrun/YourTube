@@ -6,6 +6,8 @@ import com.liskovsoft.sharedutils.rx.RxHelper
 import io.reactivex.Observable
 
 object YouTubeDataService {
+    @JvmStatic fun commentTotal(id: String) = YouTubeDataServiceInt.commentTotal(id)
+
     @JvmStatic
     fun getVideoMetadata(vararg videoIds: String): Observable<List<ItemMetadata>?> {
         return RxHelper.fromCallable { YouTubeDataServiceInt.getVideoMetadata(*videoIds) }

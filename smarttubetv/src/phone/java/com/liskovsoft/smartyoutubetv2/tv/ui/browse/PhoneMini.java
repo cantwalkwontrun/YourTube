@@ -25,7 +25,9 @@ final class PhoneMini extends FrameLayout {
     private final Runnable expand;
     private SimpleExoPlayer engine;
     private PlaybackFragment active;
-    private boolean left,top,pip,drag;
+    private boolean left,top,pip,drag,secondTap;
+    private long lastTap=-1;
+    private float tapX,tapY;
     private float downX,downY,originX,originY;
     private int insetTop,insetBottom;
     private final Runnable fade=()->{
@@ -42,7 +44,14 @@ final class PhoneMini extends FrameLayout {
         panel=new FrameLayout(context){
             @Override public boolean onInterceptTouchEvent(MotionEvent event){
                 if(pip)return false;
-                if(event.getActionMasked()==MotionEvent.ACTION_DOWN)begin(event);
+                if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+                    begin(event);
+                    secondTap=lastTap>=0 && event.getEventTime()-lastTap<=ViewConfiguration.getDoubleTapTimeout()
+                            && Math.hypot(downX-tapX,downY-tapY)<=ViewConfiguration.get(context).getScaledDoubleTapSlop();
+                    lastTap=-1;
+                    // The first tap may have revealed a control beneath the second.
+                    if(secondTap)return true;
+                }
                 if(event.getActionMasked()==MotionEvent.ACTION_MOVE && moved(event)){
                     drag=true;
                     return true;
@@ -58,7 +67,7 @@ final class PhoneMini extends FrameLayout {
         panel.addView(picture,new LayoutParams(-1,-1,Gravity.TOP));
         overlay=new FrameLayout(context);
         GradientDrawable scrim=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x99000000,0x10000000,0x30000000,0xda000000});
+            new int[]{0xe6000000,0x88000000,0x29000000,0x88000000,0xf0000000});
         overlay.setBackground(scrim);
         panel.addView(overlay,new LayoutParams(-1,-1));
         controls=new LinearLayout(context);
@@ -70,7 +79,7 @@ final class PhoneMini extends FrameLayout {
         });
         controls.addView(toggle,dp(48),dp(46));
         skip(true);
-        progress=new View(context);progress.setBackgroundColor(0xffff453b);progress.setPivotX(0);
+        progress=new View(context);progress.setBackgroundColor(PhoneTimeline.RED);progress.setPivotX(0);
         LayoutParams bar=new LayoutParams(-1,dp(2),Gravity.BOTTOM);
         panel.addView(progress,bar);
         close=button(R.drawable.phone_mini_close,"Close player",this::stop);
@@ -142,7 +151,15 @@ final class PhoneMini extends FrameLayout {
                     view.setY(Math.max(insetTop,Math.min(getHeight()-insetBottom-view.getHeight(),originY+y-downY)));
                 }break;
             case MotionEvent.ACTION_UP:
-                if(!drag){view.performClick();return true;}
+                if(!drag){
+                    if(e.getEventTime()-e.getDownTime()<ViewConfiguration.getLongPressTimeout()){
+                        if(secondTap){secondTap=false;expand.run();return true;}
+                        lastTap=e.getEventTime();
+                        tapX=x;tapY=y;
+                    }
+                    view.performClick();
+                    return true;
+                }
                 left=view.getX()+view.getWidth()/2f<getWidth()/2f;
                 top=view.getY()+view.getHeight()/2f<getHeight()/2f;
                 drag=false;snap(true);if(revealed)reveal(true);break;
@@ -244,6 +261,7 @@ final class PhoneMini extends FrameLayout {
         removeCallbacks(fade);
         engine=null;active=null;
     }
-    void hide(){releaseOutput();setVisibility(GONE);}
+    void hide(){
+        lastTap=-1;secondTap=false;releaseOutput();setVisibility(GONE);}
     @Override protected void onDetachedFromWindow(){releaseOutput();super.onDetachedFromWindow();}
 }

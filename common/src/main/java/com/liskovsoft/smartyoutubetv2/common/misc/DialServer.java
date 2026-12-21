@@ -155,7 +155,7 @@ public class DialServer {
     private void start() {
         mRunning = true;
 
-        WifiManager wifiManager = (WifiManager) mContext.getSystemService(Context.WIFI_SERVICE);
+        WifiManager wifiManager = (WifiManager) mContext.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifiManager != null) {
             mMulticastLock = wifiManager.createMulticastLock(TAG);
             mMulticastLock.setReferenceCounted(false);

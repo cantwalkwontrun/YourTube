@@ -611,7 +611,9 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     private int getPlaybackMode() {
-        int playbackMode = getPlayerData().getPlaybackMode();
+        // Older clients could save unrestricted autoplay while Child mode was active.
+        int playbackMode = getGeneralData().isChildModeEnabled() ?
+                PlayerConstants.PLAYBACK_MODE_LIST : getPlayerData().getPlaybackMode();
 
         Video video = getVideo();
         if (video != null && video.finishOnEnded) {

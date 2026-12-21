@@ -19,6 +19,7 @@ public class RemoteControlData extends DataChangeBase {
     private boolean mIsFinishOnDisconnectEnabled;
     private boolean mIsConnectMessagesEnabled;
     private boolean mIsRemoteHistoryDisabled;
+    private String mSessionKey;
     private Video mLastVideo;
     private boolean mIsConnectedBefore;
     private boolean mIsDialEnabled;
@@ -76,12 +77,14 @@ public class RemoteControlData extends DataChangeBase {
     }
 
     public Video getLastVideo() {
+        ensureSession();
         return mLastVideo;
     }
 
     public void setLastVideo(Video video) {
+        ensureSession();
         mLastVideo = video;
-        persistState();
+        persistSession();
     }
 
     public void enableDial(boolean enable) {
@@ -112,12 +115,30 @@ public class RemoteControlData extends DataChangeBase {
     }
 
     public void setConnectedBefore(boolean connected) {
+        ensureSession();
         mIsConnectedBefore = connected;
-        persistState();
+        persistSession();
     }
 
     public boolean isConnectedBefore() {
+        ensureSession();
         return mIsConnectedBefore;
+    }
+
+    // Settings and pairing are device-wide. Never assign an old unowned
+    // video to whichever profile happens to start the upgraded app.
+    private void ensureSession() {
+        String key = "cast_session_" + mAppPrefs.activeScope();
+        if (key.equals(mSessionKey)) return;
+        String[] session = Helpers.splitData(mAppPrefs.readAppData(key));
+        mLastVideo = Helpers.parseItem(session, 0, Video::fromString);
+        mIsConnectedBefore = Helpers.parseBoolean(session, 1, false);
+        mSessionKey = key;
+    }
+
+    private void persistSession() {
+        mAppPrefs.writeAppData(mSessionKey, Helpers.mergeData(mLastVideo, mIsConnectedBefore));
+        onDataChange();
     }
 
     private void restoreState() {
@@ -131,8 +152,6 @@ public class RemoteControlData extends DataChangeBase {
         mIsFinishOnDisconnectEnabled = Helpers.parseBoolean(split, 3, false);
         mIsConnectMessagesEnabled = Helpers.parseBoolean(split, 4, false);
         mIsRemoteHistoryDisabled = Helpers.parseBoolean(split, 5, false);
-        mLastVideo = Helpers.parseItem(split, 6, Video::fromString);
-        mIsConnectedBefore = Helpers.parseBoolean(split, 7, false);
         mIsDialEnabled = Helpers.parseBoolean(split, 8, false);
         mDialUdn = Helpers.parseStr(split, 9);
     }
@@ -140,7 +159,7 @@ public class RemoteControlData extends DataChangeBase {
     private void persistState() {
         mAppPrefs.writeAppData(DEVICE_LINK_DATA, Helpers.mergeData(
                 null, null, mIsDeviceLinkEnabled, mIsFinishOnDisconnectEnabled, mIsConnectMessagesEnabled,
-                mIsRemoteHistoryDisabled, mLastVideo, mIsConnectedBefore, mIsDialEnabled, mDialUdn
+                mIsRemoteHistoryDisabled, null, false, mIsDialEnabled, mDialUdn
         ));
 
         onDataChange();

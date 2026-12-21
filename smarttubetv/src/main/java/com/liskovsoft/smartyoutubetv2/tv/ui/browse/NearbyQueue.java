@@ -7,6 +7,34 @@ import org.json.*;
 /** The sender has one outstanding command. Keep its receipt across socket reconnects. */
 final class NearbyQueue {
     private String lastId, lastError;
+
+    static boolean transport(String action){
+        return "play".equals(action) || "pause".equals(action) || "seek".equals(action) || "next".equals(action);
+    }
+
+    static void expirePlayback(java.util.Queue<JSONObject> commands){
+        java.util.Iterator<JSONObject> pending=commands.iterator();
+        while(pending.hasNext()){
+            String action=pending.next().optString("action");
+            if(transport(action) || "open".equals(action) || "openRow".equals(action))pending.remove();
+        }
+    }
+
+    static boolean sameOccurrence(JSONObject start,JSONObject end){
+        JSONObject first=start.optJSONObject("current"), last=end.optJSONObject("current");
+        return first!=null && last!=null && start.has("receiver") &&
+                start.optString("receiver").equals(end.optString("receiver")) &&
+                first.has("id") && first.optString("id").equals(last.optString("id")) &&
+                start.has("queuePosition") && start.optInt("queuePosition")==end.optInt("queuePosition",-2) &&
+                start.has("revision") && start.optLong("revision")==end.optLong("revision",-1);
+    }
+
+    static boolean matches(JSONObject command,String video,int position,long revision){
+        // Older clients have no target. Never interpret a partial target as a match.
+        if(!command.has("target"))return true;
+        return video!=null && video.equals(command.optString("target"))
+                && command.optInt("at",-1)==position && command.optLong("order",-1)==revision;
+    }
     boolean alreadyApplied(String id, JSONObject reply) throws JSONException {
         if (id.isEmpty()) return false;
         reply.put("ack",id);

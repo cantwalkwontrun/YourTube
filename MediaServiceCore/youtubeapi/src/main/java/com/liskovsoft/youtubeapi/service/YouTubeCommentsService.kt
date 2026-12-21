@@ -23,6 +23,9 @@ internal object YouTubeCommentsService: CommentsService {
         return RxHelper.fromCallable { getComments(key) }
     }
 
+    override fun setVoteObserve(item: com.liskovsoft.mediaserviceinterfaces.data.CommentItem, dislike: Boolean, selected: Boolean): Observable<Void> =
+        RxHelper.fromRunnable { CommentsServiceInt.setVote(item, dislike, selected) }
+
     override fun setLikedObserve(key: String, liked: Boolean): Observable<Void> =
         RxHelper.fromRunnable { CommentsServiceInt.toggleLike(key, liked) }
 

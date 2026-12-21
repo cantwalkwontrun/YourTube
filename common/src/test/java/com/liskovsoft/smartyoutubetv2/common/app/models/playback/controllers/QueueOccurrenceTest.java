@@ -16,6 +16,26 @@ public class QueueOccurrenceTest {
     @Before public void start(){queue.clear();}
     @After public void end(){queue.clear();}
 
+    @Test public void tvQueueMovesAcrossPlayingAndUndoesPreviousRemoval(){
+        Video playing=Video.from("first"), a=Video.from("a"), b=Video.from("a"), c=Video.from("c");
+        queue.setCurrent(playing);
+        queue.restoreTail(Arrays.asList(a,b,c));
+        assertTrue(queue.editUpcoming(c,-2));
+        assertFalse(queue.editUpcoming(c,-1));
+        assertTrue(queue.editUpcoming(c,2));
+        assertTrue(queue.editQueueRow(queue.orderRevision(),0,playing.videoId,2));
+        assertSame(playing,queue.getCurrent());
+        assertSame(c,queue.getNext());
+        assertTrue(queue.editQueueRow(queue.orderRevision(),1,b.videoId,0));
+        assertEquals(2,queue.currentPosition());
+        long removed=queue.orderRevision();
+        assertTrue(queue.restoreQueueRow(removed,b,1));
+        assertFalse(queue.restoreQueueRow(removed,b,1));
+        assertSame(b,queue.getPrevious());
+        assertSame(playing,queue.getCurrent());
+        assertEquals(3,queue.currentPosition());
+    }
+
     @Test public void shuffleAndLoopRetainCurrentAndRejectStaleCommands(){
         Video playing=Video.from("first"), a=Video.from("a"), b=Video.from("b");
         queue.setCurrent(playing);

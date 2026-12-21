@@ -155,7 +155,7 @@ public class WebProxyDialog {
                 @Override
                 public void onResponse(@NonNull Call call, @NonNull Response response) {
                     try (Response ignored = response) {
-                        String protocol = response.protocol().toString().toUpperCase();
+                        String protocol = response.protocol().toString().toUpperCase(java.util.Locale.ROOT);
                         int code = response.code();
                         String status = response.message();
                         postResult(call, R.string.proxy_test_status,
@@ -184,7 +184,7 @@ public class WebProxyDialog {
     protected void showProxyConfigDialog(Runnable onApplied) {
         YourTubeDialog.Builder builder = new YourTubeDialog.Builder(mContext);
         LayoutInflater inflater = LayoutInflater.from(mContext);
-        View contentView = inflater.inflate(R.layout.web_proxy_dialog, null);
+        View contentView = inflater.inflate(R.layout.web_proxy_dialog, new android.widget.LinearLayout(mContext), false);
 
         KeyHelpers.fixShowKeyboard(
                 contentView.findViewById(R.id.proxy_host),

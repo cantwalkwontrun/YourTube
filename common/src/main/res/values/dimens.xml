@@ -2,8 +2,6 @@
 <resources>
     <dimen name="exo_media_button_height">60dp</dimen>
     <dimen name="exo_media_button_width">60dp</dimen>
-    <dimen name="exo_media_button_margin">8dp</dimen>
-    <dimen name="exo_media_button_padding">4dp</dimen>
     <dimen name="debug_text_size">12sp</dimen>
     <dimen name="subtitle_text_size">30sp</dimen>
     <dimen name="activity_vertical_margin">16dp</dimen>

@@ -67,8 +67,8 @@ public class ScreensaverManager {
 
         if (dimContainer == null) {
             LayoutInflater layoutInflater = activity.getLayoutInflater();
-            dimContainer = layoutInflater.inflate(R.layout.dim_container, null);
             if (rootView instanceof ViewGroup) {
+                dimContainer = layoutInflater.inflate(R.layout.dim_container, (ViewGroup) rootView, false);
                 // NOTE: zoom will be bugged! Frames on top and bottom.
                 // Add negative margin to fix un-proper viewport positioning on some devices
                 // NOTE: below code is not working!!!

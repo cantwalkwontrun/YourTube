@@ -17,6 +17,7 @@ public interface CommentsReceiver {
     void onLoadMore(CommentGroup commentGroup);
     void onStart();
     void onCommentClicked(CommentItem commentItem);
+    default void onCommentDislike(CommentItem commentItem) {}
     void onCommentLongClicked(CommentItem commentItem);
     void onFinish(Backup backup);
     String getLoadingMessage();

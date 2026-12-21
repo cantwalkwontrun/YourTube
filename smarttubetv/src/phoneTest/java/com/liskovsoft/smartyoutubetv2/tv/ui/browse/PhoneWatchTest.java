@@ -1,6 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.*;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import android.app.Application;
 import android.view.View;
 import android.view.ViewGroup;
@@ -64,6 +71,107 @@ public class PhoneWatchTest {
         }
     }
 
+    private PlaybackView attachPlayer(InvocationHandler handler){
+        PlaybackView view=(PlaybackView)Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+                new Class[]{PlaybackView.class},handler);
+        PlaybackPresenter.instance(host).setView(view);
+        return view;
+    }
+
+    @Test public void childModeStopsAtPlaylistEndEvenWithStaleAutoplay() throws Exception {
+        GeneralData general=GeneralData.instance(host);
+        PlayerData data=PlayerData.instance(host);
+        PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
+        int previous=data.getPlaybackMode();
+        boolean enabled=tweaks.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+        try {
+            tweaks.setPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+            data.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_LIST);
+            bind(false,false);
+            assertNull(find(screen,PlayerUIController.AUTOPLAY_LABEL));
+            data.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+            bind(false,false);
+            View stale=find(screen,PlayerUIController.AUTOPLAY_LABEL);
+            assertNotNull(stale);
+            tweaks.setPlayerButtonDisabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+            bind(false,false);
+            assertNull(find(screen,PlayerUIController.AUTOPLAY_LABEL));
+            tweaks.setPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+            assertTrue(general.setSettingsPassword("mock"));
+            assertTrue(general.setChildModeEnabled(true));
+            bind(false,false);
+            assertNull(find(screen,PlayerUIController.AUTOPLAY_LABEL));
+
+            int[] stops={0};
+            PlaybackView view=attachPlayer((proxy,method,args)->{
+                if(method.getName().equals("setPlayWhenReady") && Boolean.FALSE.equals(args[0]))stops[0]++;
+                if(method.getReturnType()==boolean.class)return false;
+                if(method.getReturnType()==long.class)return 10000L;
+                if(method.getReturnType()==int.class)return 0;
+                return null;
+            });
+            stale.performClick();
+            assertEquals(PlayerConstants.PLAYBACK_MODE_ALL,data.getPlaybackMode());
+            PlaybackPresenter presenter=PlaybackPresenter.instance(host);
+            Video current=Video.from("abcdefghijk");
+            Field video=PlaybackPresenter.class.getDeclaredField("mVideo");
+            video.setAccessible(true);
+            video.set(presenter,new java.lang.ref.WeakReference<>(current));
+            Playlist.instance().clear();
+            SuggestionsController suggestions=presenter.getController(SuggestionsController.class);
+            Field recommendation=SuggestionsController.class.getDeclaredField("mNextSectionVideo");
+            recommendation.setAccessible(true);
+            recommendation.set(suggestions,Video.from("zyxwvutsrqp"));
+            assertNull(suggestions.getNext());
+            VideoLoaderController loader=presenter.getController(VideoLoaderController.class);
+            loader.onInit();
+            loader.onNextClicked();
+            assertEquals(1,stops[0]);
+            loader.onPlayEnd();
+            assertEquals(2,stops[0]);
+            assertSame(view,presenter.getPlayer());
+
+            Video queued=Video.from("abcdefghij2");
+            Playlist.instance().add(current);
+            Playlist.instance().setCurrent(current);
+            Playlist.instance().add(queued);
+            assertSame(queued,suggestions.getNext());
+        } finally {
+            Playlist.instance().clear();
+            general.setChildModeEnabled(false);
+            general.setSettingsPassword(null);
+            if(!enabled)tweaks.setPlayerButtonDisabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+            data.setPlaybackMode(previous);
+        }
+    }
+
+    @Test public void captionSelectionPersistsAndToggleRestoresLanguage(){
+        FormatItem language=FormatItem.fromLanguage("fr");
+        FormatItem[] selected={null};
+        int[] cc={0};
+        PlaybackView view=attachPlayer((proxy,method,args)->{
+            switch(method.getName()){
+                case "getSubtitleFormats":return java.util.Arrays.asList(FormatItem.SUBTITLE_NONE,language);
+                case "setFormat":selected[0]=(FormatItem)args[0];break;
+                case "setButtonState":cc[0]=(int)args[1];break;
+            }
+            if(method.getReturnType()==boolean.class)return false;
+            return null;
+        });
+        PlayerUIController ui=PlaybackPresenter.instance(host).getController(PlayerUIController.class);
+        int button=com.liskovsoft.smartyoutubetv2.common.R.id.lb_control_closed_captioning;
+        ui.selectSubtitle(language);
+        assertEquals(1,cc[0]);
+        assertEquals(language,PlayerData.instance(host).getLastSubtitleFormat());
+        ui.onButtonClicked(button,cc[0]);
+        assertEquals(0,cc[0]);
+        assertEquals(FormatItem.SUBTITLE_NONE,selected[0]);
+        ui.onButtonClicked(button,cc[0]);
+        assertEquals(1,cc[0]);
+        assertEquals(language,selected[0]);
+        assertSame(view,ui.getPlayer());
+    }
+
     private void bind(boolean live, boolean offline) throws Exception {
         Video video=Video.from("abcdefghijk");
         video.title="Test title";
@@ -112,6 +220,10 @@ public class PhoneWatchTest {
         assertTrue(identity.isClickable());
         assertTrue(identity.getClipToOutline());
         assertEquals(34,identity.getWidth());
+        View creator=find(details,"Channel");
+        assertSame(find(details,"more...").getParent().getParent(),creator.getParent());
+        assertTrue(((View)creator.getParent()).getTop()<((View)identity.getParent()).getTop());
+        assertTrue(creator.getWidth()>0 && creator.isClickable());
         assertNull(find(details,"Join"));
         assertNull(find(details,"Download"));
         assertTrue(find(details,"Comments").isClickable());
@@ -120,10 +232,10 @@ public class PhoneWatchTest {
             View action=find(details,name);
             assertSame(identity.getParent(),action.getParent());
             assertTrue(action.getLeft()>previous);
-            if(name.equals("Dislike"))assertEquals(48,action.getLeft()-previous);
+            if(name.equals("Dislike") || name.equals("Share") || name.equals("More options"))assertEquals(38,action.getLeft()-previous);
             previous=action.getLeft();
             assertTrue(name,action instanceof android.widget.ImageView);
-            assertTrue(name,action.getWidth()>=48 && action.getHeight()>=48);
+            assertTrue(name,action.getWidth()>=38 && action.getHeight()>=48);
             assertEquals(name,action.getTooltipText());
         }
     }
@@ -152,14 +264,24 @@ public class PhoneWatchTest {
             for(int i=0;i<6;i++){
                 ViewGroup row=(ViewGroup)rows.getChildAt(i);
                 assertEquals(rows.getChildAt(0).getHeight(),row.getHeight());
-                assertTrue(row.getHeight()>=110);
-                assertEquals(36,row.getChildAt(0).getWidth());
+                assertEquals(100,row.getHeight());
+                assertEquals(row.getChildAt(1).getTop(),row.getChildAt(2).getTop());
+                assertEquals(row.getChildAt(1).getBottom(),row.getChildAt(2).getBottom());
+                assertEquals(32,row.getChildAt(0).getWidth());
+                assertTrue(row.getChildAt(0).getPaddingStart()>row.getChildAt(0).getPaddingEnd());
                 assertTrue(row.getChildAt(1).getWidth()>=96);
                 assertNotNull(find(row,"Like Video "+i));
                 assertNotNull(find(row,"Dislike Video "+i));
                 assertNotNull(find(row,"Reorder Video "+i));
                 assertTrue(row.getChildAt(1).getLeft()>row.getChildAt(0).getLeft());
             }
+            for(int width:new int[]{800,320,360}){
+                layout(width,900);
+                ViewGroup resized=(ViewGroup)rows.getChildAt(0);
+                assertEquals(Math.min(184,width*37/100),resized.getChildAt(1).getWidth());
+                assertTrue(resized.getChildAt(2).getWidth()>=130);
+            }
+            layout(360,740);
             assertNotNull(find(screen,"Current video"));
             assertNotNull(find(screen,"Repeat queue"));
             assertNotNull(find(screen,"Shuffle upcoming videos"));
@@ -176,6 +298,19 @@ public class PhoneWatchTest {
             assertEquals(1,list.currentPosition());
             assertEquals("abcdefghij0",list.getNext().videoId);
         }finally{list.clear();}
+    }
+
+    @Test public void singleWaitingItemCanBeOpened() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try {
+            list.restoreTail(java.util.Collections.singletonList(Video.from("zyxwvutsrqp")));
+            Method queue=PhoneScreen.class.getDeclaredMethod("queue");
+            queue.setAccessible(true);
+            queue.invoke(screen);
+            layout(360,740);
+            assertNotNull(find(screen,"Expand queue"));
+        } finally {list.clear();}
     }
 
     @Test public void finalVideoQueueIsPinnedAndExpandsUnderVideo() throws Exception {
@@ -288,6 +423,7 @@ public class PhoneWatchTest {
         android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         View sheet=menu.getWindow().getDecorView();
         assertNull(find(sheet,"Download"));
+        assertNotNull(find(sheet,"Add to Watch later"));
         assertNotNull(find(sheet,"Save to playlist"));
         assertNotNull(find(sheet,"Report"));
         menu.dismiss();
@@ -298,5 +434,67 @@ public class PhoneWatchTest {
         menu.dismiss();
         assertNull(find(player,"Next"));
         assertNull(find(screen,"Comments"));
+    }
+
+    @Test public void autoplayHasNativeSwitchStateAndTogglesOncePerTap(){
+        PhoneAutoplay button=new PhoneAutoplay(host);
+        org.junit.Assert.assertEquals("android.widget.Switch",button.getAccessibilityClassName());
+        button.performClick();
+        org.junit.Assert.assertTrue(button.isChecked());
+        button.performClick();
+        org.junit.Assert.assertFalse(button.isChecked());
+    }
+
+    @Test public void miniDoubleTapExpandsOnce(){
+        java.util.concurrent.atomic.AtomicInteger expanded=new java.util.concurrent.atomic.AtomicInteger();
+        PhoneMini mini=new PhoneMini(host,expanded::incrementAndGet);
+        View panel=mini.getChildAt(0);
+        panel.layout(0,0,220,120);
+        for(int i=0;i<2;i++){
+            long now=1000+120*i;
+            panel.dispatchTouchEvent(android.view.MotionEvent.obtain(now,now,0,110,48,0));
+            panel.dispatchTouchEvent(android.view.MotionEvent.obtain(now,now+40,1,110,48,0));
+            assertEquals(i,expanded.get());
+        }
+    }
+
+    @Test public void watchedActionHasDedicatedIcon(){
+        assertEquals(com.liskovsoft.smartyoutubetv2.tv.R.drawable.yt_mark_watched,MenuIcons.resolve(host,"Mark as watched"));
+    }
+
+    @Test public void tabletKeepsMoreBesideStatsAndActionsAtEdges(){
+        layout(800,1200);
+        View details=screen.getChildAt(2);
+        View more=find(details,"more...");
+        android.view.ViewGroup stats=(android.view.ViewGroup)more.getParent();
+        assertEquals(stats.getChildAt(0).getRight(),more.getLeft());
+        assertTrue(stats.getWidth()<400);
+        View identity=find(details,"Open channel Channel");
+        assertTrue(identity.getLeft()<32);
+        View menu=find(details,"More options");
+        assertTrue(((View)menu.getParent()).getWidth()-menu.getRight()<32);
+    }
+
+    @Test public void playbackAndCardsUseHoursAfter59Minutes(){
+        assertEquals("0:07",PhoneScreen.clock(7000));
+        assertEquals("59:59",PhoneScreen.clock(3599999));
+        assertEquals("1:00:00",PhoneScreen.clock(3600000));
+        assertEquals("1:06:16",PhoneScreen.clock(3976000));
+        assertEquals("1:06:16",HomeLayoutPolicy.runtimeBadge("66:16",0));
+        assertEquals("LIVE",HomeLayoutPolicy.runtimeBadge("LIVE",0));
+    }
+
+    @Test public void queueBarsRiseAndFallIndependently(){
+        int directions=0;
+        for(long time=0;time<3000;time+=16){
+            int mask=0;
+            for(int bar=0;bar<3;bar++){
+                float value=PlayingBars.level(bar,time);
+                assertTrue(value>0 && value<=1);
+                if(value<PlayingBars.level(bar,time+16))mask|=1<<bar;
+            }
+            directions|=1<<mask;
+        }
+        assertEquals(255,directions);
     }
 }

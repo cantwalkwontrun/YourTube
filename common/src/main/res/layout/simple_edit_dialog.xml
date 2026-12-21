@@ -19,6 +19,6 @@
         android:inputType="textUri|textPersonName"
         android:textColor="@color/dialog_text_color"
         android:textCursorDrawable="@null"
-        android:backgroundTint="@color/dialog_text_color"
+        style="@style/YourTubeDialogInput"
         android:textColorHint="@color/white_20" />
 </LinearLayout>

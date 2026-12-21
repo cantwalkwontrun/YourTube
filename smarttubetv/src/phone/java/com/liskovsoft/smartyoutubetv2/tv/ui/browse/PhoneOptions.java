@@ -110,7 +110,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
             ImageView info=headerButton(top,R.drawable.phone_comment_info,"About comments");
             info.setOnClickListener(v->new YourTubeDialog.Builder(host).setTitle("Comments")
-                .setMessage("Top keeps YouTube's order. Newest sorts loaded comments by the age shown, so times can tie. Load more to include more comments. Tap a reply count to open the thread.")
+                .setMessage("Comments appear in YouTube’s order. Tap a reply count to open the thread.")
                 .setNegativeButton("Close",null).show());
             headerButton(top,R.drawable.phone_mini_close,"Close comments").setOnClickListener(v->goBack());
             View handle=new View(host);

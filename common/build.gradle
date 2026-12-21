@@ -90,6 +90,7 @@ dependencies {
     implementation 'androidx.work:work-runtime:' + workVersion
     implementation 'com.google.guava:guava:' + guavaVersion // Work library deps
 
+    implementation 'androidx.webkit:webkit:' + webkitVersion
     implementation 'androidx.browser:browser:' + browserXVersion
 
     implementation 'androidx.core:core-ktx:' + kotlinCoreXVersion

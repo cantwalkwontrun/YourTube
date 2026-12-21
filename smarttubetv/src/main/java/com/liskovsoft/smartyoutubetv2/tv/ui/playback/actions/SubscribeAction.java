@@ -9,6 +9,10 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 public class SubscribeAction extends TwoStateAction {
     public SubscribeAction(Context context) {
         super(context, R.id.action_subscribe, R.drawable.action_subscribe);
+        setDrawables(new android.graphics.drawable.Drawable[]{
+                androidx.core.content.ContextCompat.getDrawable(context, R.drawable.yt_profile_outline),
+                androidx.core.content.ContextCompat.getDrawable(context, R.drawable.yt_profile_checked)
+        });
 
         String[] labels = new String[2];
         // Note, labels denote the action taken when clicked

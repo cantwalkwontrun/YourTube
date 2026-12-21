@@ -16,6 +16,7 @@ import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
@@ -23,6 +24,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerE
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
@@ -30,7 +32,7 @@ import io.reactivex.disposables.Disposable;
 import java.util.List;
 import java.util.Locale;
 
-public class RemoteController extends BasePlayerController implements OnDataChange {
+public class RemoteController extends BasePlayerController implements OnDataChange, AppPrefs.ProfileChangeListener {
     private static final String TAG = RemoteController.class.getSimpleName();
     private static final long APP_INIT_DELAY_MS = 10_000;
     private final Runnable mRetryForeground = () -> getViewManager().movePlayerToForeground();
@@ -202,7 +204,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                     if (mRemoteControlData.isRemoteListeningEnabled()) startListening();
                 });
     }
-    private final SharedPreferences mResume;
+    private final Context mAppContext;
+    private final AppPrefs mProfiles;
+    private String mScope;
+    private SharedPreferences mResume;
     private final Runnable mSaveResume = this::saveResume;
     private final Runnable mConfirmPause = this::confirmPause;
     private final PendingPlayback<Video> mLoading = new PendingPlayback<>();
@@ -267,9 +272,11 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         ServiceManager service = YouTubeServiceManager.instance();
         mRemoteControlService = service.getRemoteControlService();
         CastJournal.init(context);
-        mResume = context.getSharedPreferences("cast_resume", Context.MODE_PRIVATE);
+        mAppContext = context.getApplicationContext();
+        mProfiles = AppPrefs.instance(mAppContext);
+        selectResumeStore();
+        mProfiles.addListener(this);
         mRemoteControlData = RemoteControlData.instance(context);
-        if (mResume.contains("saved")) mResume.edit().remove("saved").apply();
         mRemoteControlData.setOnChange(this);
         if (mRemoteControlData.isRemoteListeningEnabled() && mRemoteControlData.isConnectedBefore()) {
             // Only the first subscription after process creation may announce a
@@ -278,6 +285,35 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         } else {
             tryListening();
         }
+    }
+
+    private void selectResumeStore() {
+        mScope = mProfiles.activeScope();
+        mResume = mAppContext.getSharedPreferences("cast_resume_" + mScope, Context.MODE_PRIVATE);
+    }
+
+    @Override
+    public void onProfileChanged() {
+        if (mScope.equals(mProfiles.activeScope())) return;
+        // Invalidate transport callbacks before releasing the previous profile's player.
+        stopListening(false);
+        mLoading.clear();
+        fallbackOrder = pendingCaption = pendingCaptionVideo = titleId = title = null;
+        fallbackVideo = null;
+        senderRejoinedAt = -1;
+        selectResumeStore();
+        if (getVideo() != null && getVideo().isRemote) getPlaybackPresenter().stopRemoteVideo();
+        // The TV grid also retains a projection of the sender queue. Its tail
+        // can contain local Video objects with no remote flag of their own.
+        Playlist queue = Playlist.instance();
+        queue.onNewSession();
+        for (Video item : queue.getAll()) {
+            if (item != null && item.isRemote) {
+                queue.clear();
+                break;
+            }
+        }
+        tryListening();
     }
 
     @Override
@@ -721,6 +757,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void stopListening() {
+        stopListening(true);
+    }
+
+    private void stopListening(boolean updateConnection) {
         mSenderPresent = false;
         Utils.removeCallbacks(mRetryForeground);
         mConnected = false;
@@ -732,7 +772,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         mSenderQueue.replace(null, -1);
         invalidateTransport();
         unregisterVolumeObserver();
-        if (!mResume.contains("id") && mRemoteControlData.isConnectedBefore()) mRemoteControlData.setConnectedBefore(false);
+        if (updateConnection && !mResume.contains("id") && mRemoteControlData.isConnectedBefore()) mRemoteControlData.setConnectedBefore(false);
     }
 
     private void traceCast(String event,String detail) {
@@ -761,6 +801,12 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             traceCast("heartbeat","");
         }
         if (mDisconnecting) return;
+        // A stray Play after a profile switch must not claim an empty queue.
+        if (type == Command.TYPE_PLAY && !hasPlaybackTarget() && !mLoading.matches(getVideo()) &&
+                savedCast() == null) {
+            reportPaused();
+            return;
+        }
         if (command.getType() == Command.TYPE_CONNECTED) senderRejoinedAt = SystemClock.elapsedRealtime();
         if (command.getType() == Command.TYPE_SEEK || command.getType() == Command.TYPE_PLAY ||
                 command.getType() == Command.TYPE_STOP || command.getType() == Command.TYPE_DISCONNECTED)

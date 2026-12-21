@@ -3,6 +3,10 @@ package com.liskovsoft.youtubeapi.comments.impl
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem
 import com.liskovsoft.sharedutils.helpers.Helpers
 import com.liskovsoft.youtubeapi.comments.gen.CommentItemWrapper
+import com.liskovsoft.youtubeapi.comments.gen.getDislikeParams
+import com.liskovsoft.youtubeapi.comments.gen.getUnDislikeParams
+import com.liskovsoft.youtubeapi.comments.gen.getLikeParams
+import com.liskovsoft.youtubeapi.comments.gen.getUnLikeParams
 import com.liskovsoft.youtubeapi.comments.gen.getContinuationKey
 import com.liskovsoft.youtubeapi.comments.gen.getContinuationLabel
 import com.liskovsoft.youtubeapi.common.models.gen.getOptimalResThumbnailUrl
@@ -46,6 +50,18 @@ internal data class CommentItemImpl(val commentItemWrapper: CommentItemWrapper):
     override fun getNestedCommentsKey(): String? = nestedCommentKeyItem
 
     override fun isLiked(): Boolean = isLikedItem
+
+    override fun isDisliked(): Boolean = commentRenderer?.actionButtons?.commentActionButtonsRenderer
+        ?.dislikeButton?.toggleButtonRenderer?.isToggled == true
+
+    override fun canVote(): Boolean = !nestedCommentKeyItem.isNullOrEmpty() ||
+        (!voteParams(true, isDisliked()).isNullOrEmpty() && !voteParams(false, isLiked()).isNullOrEmpty())
+
+    override fun voteParams(dislike: Boolean, remove: Boolean): String? = commentRenderer?.run {
+        if (dislike) {
+            if (remove) getUnDislikeParams() else getDislikeParams()
+        } else if (remove) getUnLikeParams() else getLikeParams()
+    }
 
     override fun getLikeCount(): String? = likeCountItem
 

@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import com.liskovsoft.mediaserviceinterfaces.data.Command;
+import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -175,6 +178,59 @@ public class RemoteStartupTest {
         prefs.edit().putString("id","A").putString("order","A,B").putString("fallback","A,C")
                 .putLong("saved",1L).putLong("duration",5000).putLong("position",3000).apply();
         return prefs;
+    }
+
+    private Account profile(String name) {
+        return (Account) Proxy.newProxyInstance(Account.class.getClassLoader(),new Class<?>[]{Account.class},
+                (proxy,method,args)->{
+                    if ("getProfileKey".equals(method.getName())) return Account.profileHash(name);
+                    if ("getName".equals(method.getName())) return name;
+                    if (method.getReturnType()==boolean.class) return false;
+                    if (method.getReturnType()==int.class) return 1;
+                    return null;
+                });
+    }
+
+    @Test public void profileChangeDropsLiveOwnershipAndPreservesOnlyOwnersResume() throws Exception {
+        AppPrefs profiles=AppPrefs.instance(RuntimeEnvironment.getApplication());
+        RemoteControlData data=RemoteControlData.instance(RuntimeEnvironment.getApplication());
+        profiles.enableMultiProfiles(true);
+        profiles.onAccountChanged(profile("alpha"));
+        command(Command.TYPE_CONNECTED);
+        Video current=Video.from("A");
+        current.isRemote=true;
+        presenter.onNewVideo(current);
+        Playlist.instance().replaceUpcoming(current,Arrays.asList(Video.from("B")));
+        data.setLastVideo(Video.from("A"));
+        android.content.SharedPreferences first=savedQueue();
+        Method saved=RemoteController.class.getDeclaredMethod("savedCast");
+        saved.setAccessible(true);
+        assertNotNull(saved.invoke(remote));
+        assertTrue(remote.ownsCastQueue());
+
+        profiles.onAccountChanged(profile("bravo"));
+        assertFalse(remote.ownsCastQueue());
+        assertFalse(data.isConnectedBefore());
+        assertTrue(Playlist.instance().getAll().isEmpty());
+        assertNull(data.getLastVideo());
+        assertNull(saved.invoke(remote));
+        command(Command.TYPE_GET_STATE);
+        command(Command.TYPE_PLAY);
+        assertNull(presenter.getVideo());
+        assertFalse(remote.ownsCastQueue());
+        assertEquals("A,B",first.getString("order",null));
+
+        profiles.onAccountChanged(profile("alpha"));
+        assertEquals("A",((Video)saved.invoke(remote)).videoId);
+        java.lang.reflect.Constructor<RemoteControlData> constructor =
+                RemoteControlData.class.getDeclaredConstructor(android.content.Context.class);
+        constructor.setAccessible(true);
+        RemoteControlData reloaded=constructor.newInstance(RuntimeEnvironment.getApplication());
+        assertTrue(reloaded.isConnectedBefore());
+        assertEquals("A",reloaded.getLastVideo().videoId);
+        command(Command.TYPE_DISCONNECTED);
+        assertNull(saved.invoke(remote));
+        assertTrue(first.getAll().isEmpty());
     }
 
     @Test public void oldQueueRemainsResumableButWrongVideoAndInvalidPositionDoNot() throws Exception {

@@ -1,7 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.autoframerate.internal;
 
 import android.annotation.SuppressLint;
-import android.annotation.TargetApi;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -39,7 +38,6 @@ public class UhdHelper {
     final public static String version = "v1.1";
     private String sDisplayClassName = "android.view.Display";
     private String sSupportedModesMethodName = "getSupportedModes";
-    private String sPreferredDisplayModeIdFieldName = "preferredDisplayModeId";
     private String sGetModeMethodName = "getMode";
     private String sGetModeIdMethodName = "getModeId";
     private String sGetPhysicalHeightMethodName = "getPhysicalHeight";
@@ -152,14 +150,14 @@ public class UhdHelper {
                     if (!isInterstitialFadeReceived) {
                         Log.i(TAG, "Broadcast for text fade received, Initializing the mode change.");
                         isInterstitialFadeReceived = true;
-                        initModeChange(mRequestedModeId, null);
+                        initModeChange(mRequestedModeId);
                     }
                     break;
                 case INTERSTITIAL_TIMEOUT_MSG:
                     if (!isInterstitialFadeReceived) {
                         Log.w(TAG, "Didn't received any broadcast for interstitial text fade till time out, starting the mode change.");
                         isInterstitialFadeReceived = true; //So we don't do another.
-                        initModeChange(mRequestedModeId, null);
+                        initModeChange(mRequestedModeId);
                     }
                 default:
                     break;
@@ -178,7 +176,6 @@ public class UhdHelper {
         /**
          * Removal of message and unregistering receiver after mode set is done.
          */
-        @TargetApi(17)
         private void doPostModeSetCleanup() {
             if (currentOverlayStatus != OVERLAY_STATE_DISMISSED) {
                 Log.i(TAG, "Tearing down the overlay Post mode switch attempt.");
@@ -308,7 +305,6 @@ public class UhdHelper {
      *
      * @return {@link Display Display}
      */
-    @TargetApi(17)
     private Display getCurrentDisplay() {
         if (mContext == null) return null;
         Display[] displays = mDisplayManager.getDisplays();
@@ -338,7 +334,6 @@ public class UhdHelper {
      *                            by the platform.
      * @param allowOverlayDisplay Flag request to allow display overlay on applicable device.
      */
-    @TargetApi(17)
     public void setPreferredDisplayModeId(Window targetWindow, int modeId, boolean allowOverlayDisplay) {
         if (modeId == 0) { // mode is not set
             return;
@@ -428,46 +423,34 @@ public class UhdHelper {
         mTargetWindow = targetWindow;
         showInterstitial = (allowOverlayDisplay && isRequestedModeUhd);
 
-        //Also check if flag is available, otherwise fail and return
-        WindowManager.LayoutParams mWindowAttributes = mTargetWindow.getAttributes();
-        //Check if the field is available or not. This is for early failure.
-        Class<?> cLayoutParams = mWindowAttributes.getClass();
-        Field attributeFlags;
-        try {
-            attributeFlags = cLayoutParams.getDeclaredField(sPreferredDisplayModeIdFieldName);
-        } catch (Exception e) {
-            Log.e(TAG, "error getting field", e);
-            //send and cleanup receivers/callback listeners
-            mWorkHandler.sendMessage(mWorkHandler.obtainMessage(SEND_CALLBACK_WITH_SUPPLIED_RESULT, 1, 1, null));
-            return;
-        }
-
         if (showInterstitial) {
             isInterstitialFadeReceived = false;
             showOptimizingOverlay();
             mWorkHandler.sendMessageDelayed(mWorkHandler.obtainMessage(INTERSTITIAL_TIMEOUT_MSG), SHOW_INTERSTITIAL_TIMEOUT_DELAY_MS);
         } else {
-            initModeChange(modeId, attributeFlags);
+            initModeChange(modeId);
         }
     }
 
     /**
      * Start the mode change by setting the preferredDisplayModeId field of {@link WindowManager.LayoutParams}
      */
-    private void initModeChange(int modeId, Field attributeFlagField) {
-        WindowManager.LayoutParams mWindowAttributes = mTargetWindow.getAttributes();
+    private void initModeChange(int modeId) {
+        WindowManager.LayoutParams attributes = mTargetWindow.getAttributes();
         try {
-            if (attributeFlagField == null) {
-                Class<?> cLayoutParams = mWindowAttributes.getClass();
-                attributeFlagField = cLayoutParams.getDeclaredField(sPreferredDisplayModeIdFieldName);
-            }
-
-            // ensure mode is not set
-            int currentModeId = attributeFlagField.getInt(mWindowAttributes);
-            if (currentModeId != modeId) {
-                // attempt mode switch
-                attributeFlagField.setInt(mWindowAttributes, modeId);
-                mTargetWindow.setAttributes(mWindowAttributes);
+            if (Build.VERSION.SDK_INT >= 23) {
+                if (attributes.preferredDisplayModeId != modeId) {
+                    attributes.preferredDisplayModeId = modeId;
+                    mTargetWindow.setAttributes(attributes);
+                }
+            } else {
+                // Fire TV on Android 5 exposes the public field before API 23.
+                // Only probe public vendor extensions, never private platform fields.
+                Field field = attributes.getClass().getField("preferredDisplayModeId");
+                if (field.getInt(attributes) != modeId) {
+                    field.setInt(attributes, modeId);
+                    mTargetWindow.setAttributes(attributes);
+                }
             }
         } catch (Exception e) {
             Log.e(TAG, "error getting field", e);
@@ -553,7 +536,6 @@ public class UhdHelper {
         }
     }
 
-    @TargetApi(17)
     private static Display getCurrentDisplay(Context context) {
         DisplayManager displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
         if (displayManager == null)

@@ -53,6 +53,11 @@ final class PhonePages {
     private final ArrayDeque<Page> parents=new ArrayDeque<>();
     Page current;
 
+    void invalidateHome(){
+        Page home=tabs[0];
+        if(home!=null){home.items.clear();home.feed.reset();home.position=null;}
+    }
+
     Page visit(int number,String query){
         Page next=new Page(number,query);
         if(next.tab()){

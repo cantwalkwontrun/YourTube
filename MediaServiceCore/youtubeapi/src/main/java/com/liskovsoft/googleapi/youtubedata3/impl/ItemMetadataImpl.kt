@@ -8,6 +8,7 @@ internal class ItemMetadataImpl(private val snippetWrapper: SnippetWrapper): Ite
      override val channelId: String? by lazy { snippetWrapper.getChannelId() }
      override val videoId: String? by lazy { snippetWrapper.getVideoId() }
      override val playlistId: String? by lazy { snippetWrapper.getPlaylistId() }
+     override val channelHandle: String? by lazy { snippetWrapper.getChannelUrl()?.takeIf { it.startsWith("@") } }
      override val channelTitle: String? by lazy { snippetWrapper.getChannelTitle() }
      override val publishedAt: String? by lazy { snippetWrapper.getPublishedAt() }
      override val durationIso: String? by lazy { snippetWrapper.getDurationIso() }
