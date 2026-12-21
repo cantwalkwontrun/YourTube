@@ -6,6 +6,8 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata
 import com.liskovsoft.youtubeapi.app.AppService
 import com.liskovsoft.youtubeapi.browse.v1.BrowseApiHelper
+import com.liskovsoft.youtubeapi.browse.v2.BrowseService2Wrapper
+import com.liskovsoft.youtubeapi.next.v2.impl.avatarUrls
 import com.liskovsoft.youtubeapi.channelgroups.ChannelGroupServiceImpl
 import com.liskovsoft.youtubeapi.channelgroups.models.ItemImpl
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
@@ -23,12 +25,15 @@ import com.liskovsoft.youtubeapi.next.v2.impl.MediaItemMetadataImpl
 import com.liskovsoft.youtubeapi.service.YouTubeSignInService
 import com.liskovsoft.youtubeapi.service.AvatarCandidates
 
+private val channelPattern = Regex("UC[a-zA-Z0-9_-]{22}")
+internal fun validCardChannel(id: String?): String? = id?.trim()?.takeIf { channelPattern.matches(it) }
+
 /** Public video/creator identities only. No account or filter decisions are cached. */
 object CardChannels {
     private val ids = android.util.LruCache<String, String>(512)
     @JvmStatic fun cached(video: String?): String? = video?.let { ids.get(it) }
     @JvmStatic fun remember(video: String, reported: String?, channel: String?): String? {
-        if (reported != video || channel == null || !channel.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) return null
+        if (reported != video || channel == null || !channelPattern.matches(channel)) return null
         ids.put(video, channel)
         return channel
     }
@@ -46,24 +51,31 @@ internal open class WatchNextService {
 
     // Reading an avatar must never run the playback subscription reconciliation.
     fun getCardAvatar(videoId: String, channelId: String?): String? {
-        if (!channelId.isNullOrEmpty()) {
-            runCatching { ChannelGroupServiceImpl.subscribedAvatar(channelId) }
+        val known = validCardChannel(channelId) ?: CardChannels.cached(videoId)
+        if (known != null) {
+            runCatching { ChannelGroupServiceImpl.subscribedAvatar(known) }
                 .getOrNull()?.takeIf { AvatarCandidates.usable(it) }?.let { return it }
         }
         val info = runCatching { getWatchNext(videoId, null, 0, null)?.let { MediaItemMetadataImpl(it) } }.getOrNull()
+        val owner = validCardChannel(info?.getChannelId())
         if (info != null && (info.getVideoId().isNullOrEmpty() || info.getVideoId() == videoId) &&
-            (channelId.isNullOrEmpty() || info.getChannelId().isNullOrEmpty() || channelId == info.getChannelId())) {
-            CardChannels.remember(videoId, info.getVideoId(), info.getChannelId())
+            (known == null || owner == null || known == owner)) {
+            CardChannels.remember(videoId, info.getVideoId(), owner)
             info.getAuthorImageUrl()?.takeIf { AvatarCandidates.usable(it) }?.let { return it }
-            return channelAvatar(channelId?.takeIf { it.isNotEmpty() } ?: info.getChannelId())
+            return channelAvatar(known ?: owner)
         }
-        return channelAvatar(channelId)
+        return channelAvatar(known)
     }
 
     private fun channelAvatar(channelId: String?): String? {
-        if (channelId == null || !channelId.matches(Regex("UC[a-zA-Z0-9_-]{22}"))) return null
-        return com.liskovsoft.googleapi.youtubedata3.YouTubeDataServiceInt
-            .getChannelMetadata(channelId)?.firstOrNull()?.cardImageUrl?.takeIf { AvatarCandidates.usable(it) }
+        if (channelId == null) return null
+        runCatching {
+            com.liskovsoft.googleapi.youtubedata3.YouTubeDataServiceInt
+                .getChannelAvatarUrls(channelId).firstOrNull { AvatarCandidates.usable(it) }
+        }.getOrNull()?.let { return it }
+        return runCatching {
+            avatarUrls(BrowseService2Wrapper.getChannelAvatar(channelId)).firstOrNull { AvatarCandidates.usable(it) }
+        }.getOrNull()
     }
 
     fun getMetadata(videoId: String): MediaItemMetadata? {

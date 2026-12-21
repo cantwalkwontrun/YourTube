@@ -2,6 +2,7 @@ package com.liskovsoft.googleapi.youtubedata3
 
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 import com.liskovsoft.googleapi.youtubedata3.data.SnippetResponse
+import com.liskovsoft.googleapi.youtubedata3.data.avatarUrls
 import com.liskovsoft.googleapi.youtubedata3.impl.ItemMetadata
 import com.liskovsoft.googleapi.youtubedata3.impl.ItemMetadataImpl
 import retrofit2.Call
@@ -9,6 +10,12 @@ import retrofit2.Call
 internal object YouTubeDataServiceInt {
     private val mYouTubeDataApi = RetrofitHelper.create(YouTubeDataApi::class.java)
     fun commentTotal(id: String) = RetrofitHelper.get(mYouTubeDataApi.commentTotal(id))?.total
+
+    fun getChannelAvatarUrls(channelId: String): Sequence<String> {
+        val response = RetrofitHelper.get(mYouTubeDataApi.getChannelMetadata(channelId))
+        return response?.items?.firstOrNull { it?.id == channelId }?.snippet?.thumbnails?.avatarUrls()
+            ?: emptySequence()
+    }
 
     private const val MAX_SIZE = 50
 

@@ -342,8 +342,16 @@ internal data class VideoItem(
     val richThumbnail: RichThumbnailItem?,
     val thumbnailOverlays: List<ThumbnailOverlayItem?>?,
     val navigationEndpoint: NavigationEndpointItem?,
-    val lengthText: TextItem?
+    val lengthText: TextItem?,
+    val channelThumbnail: ThumbnailItem? = null,
+    val channelThumbnailSupportedRenderers: ChannelThumbnailRenderers? = null
 ) {
+    data class ChannelThumbnailRenderers(
+        val channelThumbnailWithLinkRenderer: WithLink?
+    ) {
+        data class WithLink(val thumbnail: ThumbnailItem?)
+    }
+
     data class BadgeItem(
         val liveBadge: LiveBadge?,
         val upcomingEventBadge: UpcomingEventBadge?,
@@ -529,8 +537,18 @@ internal data class LockupItem(
         data class LockupMetadataViewModel(
             val title: TextItem?, // title
             val metadata: NestedMetadataItem?, // subtitle, channelId
-            val menuButton: MenuButton?
+            val menuButton: MenuButton?,
+            val image: ChannelImage? = null
         ) {
+            data class ChannelImage(
+                val decoratedAvatarViewModel: DecoratedAvatar?,
+                val avatarViewModel: Avatar?
+            ) {
+                data class DecoratedAvatar(val avatar: AvatarContainer?)
+                data class AvatarContainer(val avatarViewModel: Avatar?)
+                data class Avatar(val image: ThumbnailItem?)
+            }
+
             data class NestedMetadataItem(
                 val contentMetadataViewModel: ContentMetadataViewModel?
             ) {

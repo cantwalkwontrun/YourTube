@@ -26,6 +26,7 @@ public class YouTubeMediaItem implements MediaItem {
     private CharSequence mSecondTitle;
     private String mVideoId;
     private String mChannelId;
+    private String mChannelImageUrl;
     private String mPlaylistId;
     private String mCardImageUrl;
     private String mBackgroundImageUrl;
@@ -154,6 +155,7 @@ public class YouTubeMediaItem implements MediaItem {
                 item.getUpcomingEventText());
         video.mCardImageUrl = YouTubeHelper.findOptimalResThumbnailUrl(item.getThumbnails());
         video.mBackgroundImageUrl = YouTubeHelper.findHighResThumbnailUrl(item.getThumbnails());
+        video.mChannelImageUrl = YouTubeHelper.avatarBlockFix(item.getChannelThumbnail());
         video.mProductionDate = item.getPublishedDate();
         video.mVideoId = item.getVideoId();
         video.mPlaylistId = item.getPlaylistId();
@@ -443,6 +445,11 @@ public class YouTubeMediaItem implements MediaItem {
     @Override
     public long getDurationMs() {
         return VideoDurationParser.durationMs(mLengthText, mBadgeText);
+    }
+
+    @Override
+    public String getChannelImageUrl() {
+        return mChannelImageUrl;
     }
 
     @Override

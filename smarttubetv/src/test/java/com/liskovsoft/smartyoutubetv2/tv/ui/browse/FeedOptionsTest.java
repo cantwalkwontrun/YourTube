@@ -30,7 +30,29 @@ public class FeedOptionsTest {
     @Test public void avatarRetrySurvivesLongerOutageWithoutBusyLoop(){
         assertEquals(2500L,ChannelPicture.retryDelay(0));
         assertEquals(20000L,ChannelPicture.retryDelay(3));
-        assertEquals(300000L,ChannelPicture.retryDelay(100));
+        assertEquals(60000L,ChannelPicture.retryDelay(100));
+    }
+
+    @Test public void clippedAvatarWatchesForVisibilityUntilDetach() throws Exception {
+        android.app.Activity activity=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.widget.FrameLayout frame=new android.widget.FrameLayout(activity);
+        activity.setContentView(frame);
+        ChannelPicture picture=new ChannelPicture(activity);
+        picture.bind(Video.from("abcdefghijk"),"Sample");
+        Field watching=ChannelPicture.class.getDeclaredField("observing");
+        watching.setAccessible(true);
+        assertFalse(watching.getBoolean(picture));
+        frame.addView(picture,48,48);
+        picture.layout(0,4000,48,4048);
+        picture.getViewTreeObserver().dispatchOnPreDraw();
+        assertTrue(watching.getBoolean(picture));
+        frame.removeView(picture);
+        assertFalse(watching.getBoolean(picture));
+        frame.addView(picture,48,48);
+        assertTrue(watching.getBoolean(picture));
+        picture.bind(null,null);
+        assertFalse(watching.getBoolean(picture));
+        activity.finish();
     }
 
     @Before public void configure() {

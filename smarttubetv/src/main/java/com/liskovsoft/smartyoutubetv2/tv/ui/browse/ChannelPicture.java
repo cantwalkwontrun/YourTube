@@ -24,7 +24,8 @@ import java.util.concurrent.*;
 /** Load only visible cards. Reuse public artwork by channel and discard stale tile responses. */
 public final class ChannelPicture extends FrameLayout {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
-    private static final ExecutorService WORK=Executors.newFixedThreadPool(2);
+    private static final int MAX_LOOKUPS=3;
+    private static final ExecutorService WORK=Executors.newFixedThreadPool(MAX_LOOKUPS);
     private static final LruCache<String,String> CACHE=new LruCache<>(384);
     private static final LruCache<String,Long> RETRY=new LruCache<>(128);
     private static final Map<String,List<WeakReference<ChannelPicture>>> WAITING=new HashMap<>();
@@ -33,14 +34,33 @@ public final class ChannelPicture extends FrameLayout {
     private final Rect visible=new Rect();
     private final Runnable lookup=this::request;
     private String key,videoId,channelId;
-    private boolean scheduled;
+    private boolean observing;
+    private final ViewTreeObserver.OnPreDrawListener whenVisible=()->{
+        if(isShown() && getGlobalVisibleRect(visible)){
+            stopObserving();
+            retry(candidate()==null?140:0);
+        }
+        return true;
+    };
+    private void stopObserving(){
+        if(!observing)return;
+        ViewTreeObserver tree=getViewTreeObserver();
+        if(tree.isAlive())tree.removeOnPreDrawListener(whenVisible);
+        observing=false;
+    }
+    // Android can reuse a cached display list without calling dispatchDraw on scroll.
+    private void awaitVisibility(){
+        if(observing || loaded || !isAttachedToWindow() || TextUtils.isEmpty(videoId))return;
+        observing=true;
+        getViewTreeObserver().addOnPreDrawListener(whenVisible);
+    }
     private int attempts;
     private boolean loaded;
     // Glide normally caches the pixels. Keep a working URL when a later card
     // supplies a broken thumbnail or another request is still in flight.
     private static final LruCache<String,String> VERIFIED=new LruCache<>(384);
     static long retryDelay(int failures){
-        return Math.min(300000L,2500L << Math.min(7,Math.max(0,failures)));
+        return Math.min(60000L,2500L << Math.min(7,Math.max(0,failures)));
     }
     private String candidate(){
         String verified=VERIFIED.get(key);
@@ -53,7 +73,7 @@ public final class ChannelPicture extends FrameLayout {
     private static boolean usable(String url){return AvatarCandidates.usable(url);}
     private void retry(long delay){
         if(!isAttachedToWindow() || loaded)return;
-        scheduled=true;
+        stopObserving();
         removeCallbacks(lookup);
         postDelayed(lookup,delay);
     }
@@ -90,26 +110,22 @@ public final class ChannelPicture extends FrameLayout {
         videoId=video==null?null:video.videoId;
         channelId=video==null?null:video.channelId;
         key=TextUtils.isEmpty(channelId)?"v:"+videoId:"c:"+channelId;
-        scheduled=false;
+        stopObserving();
         Glide.with(getContext().getApplicationContext()).clear(image);
         image.setImageDrawable(null);
         setVisibility(TextUtils.isEmpty(videoId)?GONE:VISIBLE);
         if(getVisibility()==GONE)return;
         if(usable(video.authorImageUrl))CACHE.put(key,video.authorImageUrl);
-        String known=candidate();
-        if(known!=null)load(known);
+        awaitVisibility();
         invalidate();
     }
-    @Override protected void dispatchDraw(Canvas canvas){
-        super.dispatchDraw(canvas);
-        if(!loaded && !scheduled && !TextUtils.isEmpty(videoId)){
-            scheduled=true;
-            postDelayed(lookup,180);
-        }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        awaitVisibility();
     }
     private void request(){
         if(loaded)return;
-        if(!isShown() || !getGlobalVisibleRect(visible)){scheduled=false;return;}
+        if(!isShown() || !getGlobalVisibleRect(visible)){awaitVisibility();return;}
         String known=candidate();
         if(known!=null){load(known);return;}
         Long retry=RETRY.get(key);
@@ -122,7 +138,7 @@ public final class ChannelPicture extends FrameLayout {
             for(WeakReference<ChannelPicture> ref:waiting)if(ref.get()==this)return;
             waiting.add(new WeakReference<>(this));return;
         }
-        if(WAITING.size()>=18){postDelayed(lookup,450);return;}
+        if(WAITING.size()>=MAX_LOOKUPS){retry(300);return;}
         waiting=new ArrayList<>();
         waiting.add(new WeakReference<>(this));
         WAITING.put(key,waiting);
@@ -143,7 +159,7 @@ public final class ChannelPicture extends FrameLayout {
                     ChannelPicture tile=ref.get();
                     if(tile!=null && !tile.loaded && tile.isAttachedToWindow() && key.equals(tile.key)){
                         String current=tile.candidate();
-                        if(current!=null)tile.load(current);
+                        if(current!=null)tile.retry(0);
                         else {
                             long delay=retryDelay(tile.attempts++);
                             cooldown=Math.max(cooldown,delay);
@@ -156,7 +172,6 @@ public final class ChannelPicture extends FrameLayout {
         });
     }
     private void load(String url){
-        scheduled=true;
         String bound=key;
         Glide.with(getContext().getApplicationContext()).load(url.startsWith("//")?"https:"+url:url)
             .circleCrop().listener(new RequestListener<Drawable>(){
@@ -173,6 +188,7 @@ public final class ChannelPicture extends FrameLayout {
                 @Override public boolean onResourceReady(Drawable result,Object model,Target<Drawable> target,DataSource source,boolean first){
                     if(bound.equals(key)){
                         loaded=true;
+                        stopObserving();
                         attempts=0;
                         removeCallbacks(lookup);
                         BAD_URL.remove(url);
@@ -185,7 +201,8 @@ public final class ChannelPicture extends FrameLayout {
     }
     @Override protected void onDetachedFromWindow(){
         removeCallbacks(lookup);
-        scheduled=false;
+        stopObserving();
+        if(!loaded)Glide.with(getContext().getApplicationContext()).clear(image);
         super.onDetachedFromWindow();
     }
 }

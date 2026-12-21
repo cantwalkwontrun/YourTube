@@ -58,6 +58,7 @@ public interface MediaItem {
     int getWidth();
     int getHeight();
     String getChannelId();
+    default String getChannelImageUrl() { return null; }
     String getVideoPreviewUrl();
     /**
      * Num of audio channels.<br/>

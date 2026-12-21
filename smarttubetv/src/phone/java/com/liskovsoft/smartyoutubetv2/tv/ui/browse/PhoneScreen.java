@@ -3285,23 +3285,8 @@ public final class PhoneScreen extends LinearLayout {
     }
 
     private FrameLayout channelAvatar(Video current,String author){
-        FrameLayout avatar=new FrameLayout(host);
-        android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
-        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        circle.setColor(0xff363942);
-        avatar.setBackground(circle);
-        avatar.setClipToOutline(true);
-        avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        String name=author==null?"":author.trim().replaceFirst("^@","");
-        TextView initial=label(name.isEmpty()?"?":name.substring(0,name.offsetByCodePoints(0,1)),14,Color.WHITE);
-        initial.setGravity(Gravity.CENTER);
-        initial.setPadding(0,0,0,0);
-        avatar.addView(initial,-1,-1);
-        if(!TextUtils.isEmpty(current.authorImageUrl)){
-            ImageView picture=new ImageView(host);
-            avatar.addView(picture,-1,-1);
-            Glide.with(host).load(current.authorImageUrl).circleCrop().into(picture);
-        }
+        ChannelPicture avatar=new ChannelPicture(host);
+        avatar.bind(current,author);
         return avatar;
     }
 

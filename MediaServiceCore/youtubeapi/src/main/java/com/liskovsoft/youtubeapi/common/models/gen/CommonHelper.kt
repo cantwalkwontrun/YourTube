@@ -347,6 +347,14 @@ internal fun ItemWrapper.getSubTitle() = getVideoItem()?.getSubTitle() ?: getMus
     ?: getChannelItem()?.getSubTitle() ?: getShortsItem()?.getSubTitle() ?: getLockupItem()?.getSubTitle()
 internal fun ItemWrapper.getThumbnails() = getVideoItem()?.getThumbnails() ?: getMusicItem()?.getThumbnails() ?: getTileItem()?.getThumbnails()
     ?: getPlaylistItem()?.getThumbnails() ?: getChannelItem()?.getThumbnails() ?: getRadioItem()?.getThumbnails() ?: getShortsItem()?.getThumbnails() ?: getLockupItem()?.getThumbnails()
+internal fun ItemWrapper.getChannelImageUrl(): String? {
+    val video = getVideoItem()
+    val image = getLockupItem()?.metadata?.lockupMetadataViewModel?.image
+    return video?.channelThumbnail?.getOptimalResThumbnailUrl()
+        ?: video?.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.getOptimalResThumbnailUrl()
+        ?: image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.getOptimalResThumbnailUrl()
+        ?: image?.avatarViewModel?.image?.getOptimalResThumbnailUrl()
+}
 internal fun ItemWrapper.getMovingThumbnails() = getVideoItem()?.getMovingThumbnails() ?: getTileItem()?.getMovingThumbnails()
 internal fun ItemWrapper.getLengthText() = getVideoItem()?.getLengthText() ?: getMusicItem()?.getLengthText() ?: getTileItem()?.getBadgeText() ?: getLockupItem()?.getDurationText()
 internal fun ItemWrapper.getBadgeText() = getVideoItem()?.getBadgeText() ?: getMusicItem()?.getBadgeText() ?: getTileItem()?.getBadgeText()

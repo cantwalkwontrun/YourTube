@@ -1,6 +1,7 @@
 package com.liskovsoft.youtubeapi.browse.v2.gen
 
 import com.liskovsoft.youtubeapi.common.models.gen.MenuWrapper
+import com.liskovsoft.youtubeapi.common.models.gen.ThumbnailItem
 import com.liskovsoft.youtubeapi.common.models.gen.NavigationEndpointItem
 import com.liskovsoft.youtubeapi.common.models.gen.PlaylistItem
 import com.liskovsoft.youtubeapi.common.models.gen.ResponseContext
@@ -14,8 +15,15 @@ import com.liskovsoft.youtubeapi.next.v2.gen.EngagementPanel
 internal data class BrowseResult(
     val contents: Contents?,
     val header: Header?,
-    val onResponseReceivedActions: List<OnResponseReceivedAction?>?
+    val onResponseReceivedActions: List<OnResponseReceivedAction?>?,
+    val metadata: Metadata? = null
 ) {
+    data class Metadata(val channelMetadataRenderer: ChannelMetadata?)
+    data class ChannelMetadata(val externalId: String?, val avatar: ThumbnailItem?)
+
+    fun ownerAvatar(channelId: String): ThumbnailItem? =
+        metadata?.channelMetadataRenderer?.takeIf { it.externalId == channelId }?.avatar
+
     data class Contents(
         val twoColumnBrowseResultsRenderer: TwoColumnBrowseResultsRenderer?,
         val singleColumnBrowseResultsRenderer: TwoColumnBrowseResultsRenderer?

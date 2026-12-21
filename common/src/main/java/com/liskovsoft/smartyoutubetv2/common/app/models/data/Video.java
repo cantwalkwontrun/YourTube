@@ -147,6 +147,7 @@ public final class Video {
         video.itemType = item.getType();
         video.videoId = item.getVideoId();
         video.channelId = item.getChannelId();
+        video.authorImageUrl = item.getChannelImageUrl();
         video.bgImageUrl = item.getBackgroundImageUrl();
         video.cardImageUrl = item.getCardImageUrl();
         video.author = item.getAuthor();

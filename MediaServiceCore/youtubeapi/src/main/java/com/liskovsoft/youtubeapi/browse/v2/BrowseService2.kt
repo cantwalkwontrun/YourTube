@@ -354,6 +354,12 @@ internal open class BrowseService2 {
         return getChannelTV(channelId, params) ?: getChannelWeb(channelId)?.let { Pair(it, null) }
     }
 
+    // Public channel metadata only. Never follow redirects to an unrelated creator.
+    fun getChannelAvatar(channelId: String): com.liskovsoft.youtubeapi.common.models.gen.ThumbnailItem? {
+        val query = BrowseApiHelper.getChannelHomeQuery(AppClient.WEB, channelId)
+        return RetrofitHelper.get(mBrowseApi.getBrowseResult(query), false)?.ownerAvatar(channelId)
+    }
+
     private fun getChannelWeb(channelId: String?, auth: Boolean = false): List<MediaGroup?>? {
         if (channelId == null) {
             return null

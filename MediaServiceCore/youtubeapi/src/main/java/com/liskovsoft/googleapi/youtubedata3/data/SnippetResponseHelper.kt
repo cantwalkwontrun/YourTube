@@ -13,7 +13,15 @@ internal fun SnippetWrapper.getPublishedAt(): String? = snippet?.publishedAt
 internal fun SnippetWrapper.getDescription(): String? = snippet?.description
 internal fun SnippetWrapper.getChannelUrl(): String? = snippet?.customUrl
 internal fun SnippetWrapper.getCategoryId(): String? = snippet?.categoryId
-internal fun SnippetWrapper.getThumbnailUrl(): String? = snippet?.thumbnails?.medium?.url
+internal fun SnippetWrapper.Snippet.ThumbnailsHolder.avatarUrls(): Sequence<String> =
+    sequenceOf(medium, high, default, standard, maxres)
+        .mapNotNull { it?.url?.trim() }
+        .map { if (it.startsWith("//")) "https:$it" else it }
+        .filter { it.startsWith("https://") || it.startsWith("http://") }
+        .distinct()
+
+internal fun SnippetWrapper.getThumbnailUrl(): String? =
+    if (isChannel()) snippet?.thumbnails?.avatarUrls()?.firstOrNull() else snippet?.thumbnails?.medium?.url
 internal fun SnippetWrapper.getDurationIso(): String? = contentDetails?.duration
 internal fun SnippetWrapper.getItemCount(): Int? = contentDetails?.itemCount
 private fun SnippetWrapper.isVideo() = kind == TYPE_VIDEO
