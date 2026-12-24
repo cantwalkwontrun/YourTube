@@ -168,6 +168,10 @@ import java.lang.reflect.Method;
   private static final long MAX_PCM_DRIFT_US = 100_000;
   private long pcmClockOffsetUs = C.TIME_UNSET;
   private boolean pcmClockAligned;
+  private boolean pcmClockConfirmed;
+  private long pendingOffsetUs = C.TIME_UNSET;
+  private long pendingHeadUs;
+  private long sampledHeadUs;
   private long verifiedPcmLatencyUs;
   private long smoothedPlayheadOffsetUs;
   private long lastPlayheadSampleTimeUs;
@@ -224,7 +228,7 @@ import java.lang.reflect.Method;
       int bufferSize,
       boolean applyDolbyPassThroughQuirk) { // AMZN_CHANGE_ONELINE
     this.audioTrack = audioTrack;
-    pcmClockOffsetUs = C.TIME_UNSET;
+    resetSyncParams();
     verifiedPcmLatencyUs = 0;
     this.outputPcmFrameSize = outputPcmFrameSize;
     this.bufferSize = bufferSize;
@@ -249,9 +253,12 @@ import java.lang.reflect.Method;
     // AMZN_CHANGE_BEGIN
     // for dolby passthrough case, we don't need to sync sample
     // params because we don't depend on play head position for timestamp
-    if (Assertions.checkNotNull(this.audioTrack).getPlayState() == PLAYSTATE_PLAYING && !applyDolbyPassThroughQuirk) {
+    boolean playing = Assertions.checkNotNull(audioTrack).getPlayState() == PLAYSTATE_PLAYING;
+    if (playing && !applyDolbyPassThroughQuirk) {
       maybeSampleSyncParams();
     }
+    boolean monitorHead = playing && isOutputPcm && !applyDolbyPassThroughQuirk
+        && !sourceEnded && stopTimestampUs == C.TIME_UNSET;
 
     // If the device supports it, use the playback timestamp from AudioTrack.getTimestamp.
     // Otherwise, derive a smoothed position by sampling the track's frame position.
@@ -296,7 +303,7 @@ import java.lang.reflect.Method;
             " systemTimeUs = " + systemTimeUs +
             " timestampSysTimeUs  = " + timestampSysTimeUs);
       }
-      return positionUs;
+      return monitorHead ? boundPcmPosition(positionUs, verifiedPcmLatencyUs) : positionUs;
       // AMZN_CHANGE_END
     } else {
       long positionUs;
@@ -318,10 +325,15 @@ import java.lang.reflect.Method;
         }
       }
       if (!sourceEnded) {
-        // If the driver does not expose latency, keep the last confirmed speaker
-        // delay during fallback. Jumping to the raw head would put video ahead.
-        long delayUs = latencyUs == 0 && shouldUseAudioTimestamp() ? verifiedPcmLatencyUs : latencyUs;
+        // Changing from a measured delay (even zero) to a different driver estimate
+        // at the instant a timestamp stalls would move the picture abruptly.
+        boolean useMeasuredDelay = isOutputPcm && shouldUseAudioTimestamp() && !isLatencyQuirkEnabled
+            && (pcmClockConfirmed || latencyUs == 0);
+        long delayUs = useMeasuredDelay ? verifiedPcmLatencyUs : latencyUs;
         positionUs -= delayUs;
+        if (monitorHead) {
+          positionUs = boundPcmPosition(positionUs, delayUs);
+        }
       }
       if (VDBG) { 
         log.v("getCurrentPositionUs : post-latency adjustment positionUs = "  + positionUs +
@@ -474,8 +486,19 @@ import java.lang.reflect.Method;
     audioTimestampPoller = null;
   }
 
+  // Neither a cached timestamp nor the smoothing window knows that a speaker has stalled.
+  // A forward jump is irreversible in the renderer. Allow one sample interval for head jitter.
+  private long boundPcmPosition(long positionUs, long delayUs) {
+    long audibleHeadUs = sampledHeadUs - delayUs;
+    if (Math.abs(positionUs - audibleHeadUs) > MAX_PCM_DRIFT_US) {
+      return audibleHeadUs;
+    }
+    return Math.min(positionUs, audibleHeadUs + MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US);
+  }
+
   private void maybeSampleSyncParams() {
     long playbackPositionUs = getPlaybackHeadPositionUs();
+    sampledHeadUs = playbackPositionUs;
     if (playbackPositionUs == 0) {
       // The AudioTrack hasn't output anything yet.
       return;
@@ -537,15 +560,42 @@ import java.lang.reflect.Method;
         // publish fresh times but advance the frame counter only a little after a stall.
         long offsetUs = framesToDurationUs(audioTimestampPositionFrames)
             + (systemTimeUs - audioTimestampSystemTimeUs) - playbackPositionUs;
-        if (pcmClockOffsetUs == C.TIME_UNSET) {
-          pcmClockOffsetUs = offsetUs;
-        }
-        pcmClockAligned = Math.abs(offsetUs - pcmClockOffsetUs) <= MAX_PCM_DRIFT_US;
-        if (pcmClockAligned && audioTimestampPoller.isTimestampAdvancing()) {
-          verifiedPcmLatencyUs = offsetUs < 0 && offsetUs >= -MAX_LATENCY_US ? -offsetUs : 0;
-        }
+        updatePcmClock(playbackPositionUs, offsetUs, audioTimestampPoller.isTimestampAdvancing());
       }
       audioTimestampPoller.acceptTimestamp();
+    }
+  }
+
+  private void updatePcmClock(long headUs, long offsetUs, boolean advancing) {
+    if (pcmClockOffsetUs == C.TIME_UNSET) {
+      pcmClockOffsetUs = offsetUs;
+    }
+    pcmClockAligned = Math.abs(offsetUs - pcmClockOffsetUs) <= MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US;
+    // A stalled clock may restart at the correct rate, still hundreds of milliseconds late.
+    // Keep the confirmed route delay until a pause, underrun or a new AudioTrack.
+    if (pcmClockConfirmed) {
+      return;
+    }
+    if (!pcmClockAligned && advancing) {
+      // The first startup reading may precede the real speaker delay. Require a stable
+      // replacement over moving frames so a single stale timestamp cannot move the clock.
+      if (pendingOffsetUs == C.TIME_UNSET
+          || Math.abs(offsetUs - pendingOffsetUs) > MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US) {
+        pendingOffsetUs = offsetUs;
+        pendingHeadUs = headUs;
+        return;
+      }
+      if (headUs - pendingHeadUs < MAX_PCM_DRIFT_US) {
+        return;
+      }
+      pcmClockOffsetUs = offsetUs;
+      pcmClockAligned = true;
+    }
+    pendingOffsetUs = C.TIME_UNSET;
+    if (pcmClockAligned && advancing) {
+      pcmClockConfirmed = true;
+      pcmClockOffsetUs = offsetUs;
+      verifiedPcmLatencyUs = offsetUs < 0 && offsetUs >= -MAX_LATENCY_US ? -offsetUs : 0;
     }
   }
 
@@ -585,6 +635,11 @@ import java.lang.reflect.Method;
   }
 
   private void resetSyncParams() {
+    // Keep the last measured delay during the gap, but validate the next route from scratch.
+    pcmClockOffsetUs = C.TIME_UNSET;
+    pendingOffsetUs = C.TIME_UNSET;
+    pcmClockAligned = false;
+    pcmClockConfirmed = false;
     smoothedPlayheadOffsetUs = 0;
     playheadOffsetCount = 0;
     nextPlayheadOffsetIndex = 0;

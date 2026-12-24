@@ -830,6 +830,18 @@ final class CinemaControls extends FrameLayout {
             }
             return true;
         }
+        if (e.getAction()==ACTION_DOWN && (key==KEYCODE_MEDIA_PLAY || key==KEYCODE_MEDIA_PAUSE ||
+                key==KEYCODE_MEDIA_PLAY_PAUSE)) {
+            if (e.getRepeatCount()>0) return consumed.indexOfKey(key)>=0;
+            consumed.delete(key);
+            if (getVisibility()!=VISIBLE || !validTarget()) return false;
+            consumed.put(key,true);
+            last=SystemClock.uptimeMillis();
+            if (key==KEYCODE_MEDIA_PLAY_PAUSE) player.togglePlaybackFromUser();
+            else player.setPlaybackFromUser(key==KEYCODE_MEDIA_PLAY);
+            update();
+            return true;
+        }
         // Compact controls hold focus outside the Leanback grid that normally receives digits.
         if (e.getAction()==ACTION_DOWN && key>=KEYCODE_0 && key<=KEYCODE_9) {
             if (e.getRepeatCount()>0) return consumed.indexOfKey(key)>=0;
@@ -887,8 +899,11 @@ final class CinemaControls extends FrameLayout {
             return true;
         }
         activeKey=key;
-        consumed.put(key,false);
+        // Play/pause has no hold action. Respond on press and swallow repeats and release.
+        boolean toggle=ok && mode==Mode.MAIN && action==1;
+        consumed.put(key,toggle);
         last=SystemClock.uptimeMillis();
+        if (toggle) accept(false);
         if (side) {
             int step=CinemaPolicy.horizontalStep(key==KEYCODE_DPAD_RIGHT,
                     getLayoutDirection()==LAYOUT_DIRECTION_RTL,mode==Mode.SEEK);

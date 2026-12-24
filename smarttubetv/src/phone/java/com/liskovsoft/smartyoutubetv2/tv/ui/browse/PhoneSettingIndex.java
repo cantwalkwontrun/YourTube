@@ -19,7 +19,7 @@ final class PhoneSettingIndex {
             case "Player, quality and audio":labels="Video presets|Audio language|Sleep timer|Volume|Zoom|Buffer";break;
             case "Accounts and sign-in":labels="Account password|Switch account";break;
             case "Reset settings":labels="Reset all settings|Reset this page|Restore defaults";break;
-            case "Nearby link":labels="Watch on TV|TV remote|Link a TV|Pair a device|Manage TV|Wi-Fi|WiFi|Link with TV code|Local network|Bluetooth|Casting|Sync|Volume buttons|Repeat while held";break;
+            case "Nearby link":labels="Watch on TV|TV remote|Link a TV|Pair a device|Manage TV|Wi-Fi|WiFi|Scan TV QR code|Scan QR code|Link with TV code|Local network|Bluetooth|Casting|Sync|Volume buttons|Repeat while held";break;
         }
         entries.put(section,section+"|"+labels+"|"+hint);
     }

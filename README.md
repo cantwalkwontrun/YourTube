@@ -24,10 +24,11 @@ Swipe between tabs, pull down to refresh Home, or drag the player down to keep w
 ### YourTube remote and casting
 
 1. Open YourTube on both devices. Connect your phone or tablet to Wi-Fi. The TV can use Wi-Fi or Ethernet on the same local network.
-2. On the TV, choose **Cast → YourTube remote → Wi-Fi**. On the phone or tablet, tap **Cast → Link with TV code** and enter the number beside the QR code. Alternatively, tap **Cast → Wi-Fi** to scan it. The separate **YouTube app only** option is for Google’s YouTube app. If already linked by Bluetooth, disconnect the current cast and select **Link over Wi-Fi** under the remote settings on both devices.
-3. Check that the numbers match, select **Allow** on the TV and confirm **Link** on the phone if prompted. Next time, tap **Cast**. Bluetooth can stay off. Remote access covers playback, volume and the queue. Home filter sync is optional and requires consent on both devices.
+2. On the TV, choose **Cast → Show QR and TV code**. You can also find it under **Settings → Queue and casting**. The separate **YouTube app only** option is for Google’s YouTube app.
+3. On your phone or tablet, tap **Cast → Scan TV QR code**. To skip the camera, choose **Link with TV code** and enter the number next to the QR code, including any leading zeros. Disconnect an active cast before switching links.
+4. Check that the numbers match, select **Allow** on the TV and confirm **Link** on the phone if prompted. Next time, tap **Cast**. Bluetooth can stay off. Remote access covers playback, volume and the queue. Home filter sync is optional and requires consent on both devices.
 
-If the TV’s network address changes, select **Update Wi-Fi link** on both devices to scan a fresh code. Guest networks and some VPNs block communication between devices. Bluetooth remains available by selecting **Bluetooth** and pairing the devices in Android settings. Forgetting a Wi-Fi link leaves any previous Bluetooth link available.
+If the TV’s network address changes, choose **Show QR and TV code** on the TV and scan or enter the fresh code on your phone. Guest networks and some VPNs block communication between devices. Bluetooth remains available by selecting **Bluetooth** and pairing the devices in Android settings. Forgetting a Wi-Fi link leaves any previous Bluetooth link available.
 
 ### Android TV
 

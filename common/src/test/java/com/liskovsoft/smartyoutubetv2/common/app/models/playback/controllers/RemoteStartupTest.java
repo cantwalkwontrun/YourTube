@@ -99,6 +99,10 @@ public class RemoteStartupTest {
         VideoStateController state=presenter.getController(VideoStateController.class);
         presenter.onNewVideo(Video.from("local"));
         assertTrue(state.deferNearbyPlay(false));
+        assertFalse(state.requestedPlayback(true));
+        assertTrue(state.deferNearbyPlay(true));
+        assertTrue(state.requestedPlayback(false));
+        assertTrue(state.deferNearbyPlay(false));
         presenter.setView(view());
         calls.clear();
         Method restore=VideoStateController.class.getDeclaredMethod("restorePosition");
@@ -107,6 +111,7 @@ public class RemoteStartupTest {
         assertTrue(calls.contains("setPlayWhenReady=false"));
         presenter.setView(null);
         presenter.onNewVideo(Video.from("local"));
+        assertTrue(state.requestedPlayback(true));
         presenter.setView(view());
         calls.clear();
         restore.invoke(state);

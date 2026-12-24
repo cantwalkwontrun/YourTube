@@ -56,7 +56,7 @@ public class AddDeviceFragment extends GuidedStepSupportFragment implements AddD
     @NonNull
     public GuidanceStylist.Guidance onCreateGuidance(@NonNull Bundle savedInstanceState) {
         String title = getString(R.string.signin_view_title);
-        String description = getString(R.string.add_device_view_description);
+        String description = getString(R.string.yt_google_code_info) + "\n\n" + getString(R.string.add_device_view_description);
         return new GuidanceStylist.Guidance(title, description, "", null);
     }
 

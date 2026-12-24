@@ -890,7 +890,14 @@ public class PhoneWatchTest {
             assertEquals("seek",jump.getString("action"));
             assertEquals(30000,jump.getLong("value"));
             pause.performClick();
+            assertSame(pause,find(screen,"Play"));
+            // A passive refresh while the first receipt is pending must not undo the tap.
+            render.invoke(screen,"A",true,a,progress);
+            pause.performClick();
+            assertSame(pause,find(screen,"Pause"));
             assertEquals("pause",queue.remove().getString("action"));
+            assertEquals("play",queue.remove().getString("action"));
+            assertTrue(queue.isEmpty());
             next.performClick();
             assertEquals("next",queue.remove().getString("action"));
 

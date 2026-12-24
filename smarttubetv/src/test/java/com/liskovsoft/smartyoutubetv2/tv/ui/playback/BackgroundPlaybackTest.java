@@ -360,12 +360,11 @@ public class BackgroundPlaybackTest {
     @Test public void twentyFourHzSubmissionLeadDoesNotDropAnOnTimeFrame() throws Exception {
         class Probe extends com.google.android.exoplayer2.video.MediaCodecVideoRenderer {
             long recovery = -1;
-            boolean rendered, dropped;
+            boolean rendered, dropped, recoverable=true;
             Probe() {
                 super(RuntimeEnvironment.getApplication(),
                         com.google.android.exoplayer2.mediacodec.MediaCodecSelector.DEFAULT);
             }
-            @Override protected boolean shouldForceRenderOutputBuffer(long early, long elapsed) { return false; }
             @Override protected void renderOutputBufferV21(android.media.MediaCodec codec, int index, long pts, long release) {
                 rendered = true;
             }
@@ -374,7 +373,7 @@ public class BackgroundPlaybackTest {
             }
             @Override protected boolean maybeDropBuffersToKeyframe(android.media.MediaCodec codec, int index, long pts, long position) {
                 recovery = position;
-                return true;
+                return recoverable;
             }
             void frame(long pts) throws Exception {
                 processOutputBuffer(9_000_000L, android.os.SystemClock.elapsedRealtime()*1000L,
@@ -400,8 +399,19 @@ public class BackgroundPlaybackTest {
             probe.frame(9_000_000L);
             assertTrue(probe.rendered);
             assertFalse(probe.dropped);
+            ReflectionHelpers.setField(probe, "lastRenderTimeUs", android.os.SystemClock.elapsedRealtime()*1000L);
             probe.frame(8_800_000L);
             assertTrue(probe.dropped);
+            // After a stall, a new keyframe is preferable to force-rendering a stale picture.
+            ReflectionHelpers.setField(probe, "lastRenderTimeUs", android.os.SystemClock.elapsedRealtime()*1000L-150_000L);
+            probe.rendered = false;
+            probe.frame(8_300_000L);
+            assertEquals(9_000_000L,probe.recovery);
+            assertFalse(probe.rendered);
+            probe.recoverable=false;
+            probe.frame(8_300_000L);
+            assertTrue(probe.rendered);
+            probe.recoverable=true;
             probe.setAudioDelayMs(-200);
             probe.setOperatingRate(2f);
             probe.frame(6_000_000L);
@@ -410,6 +420,39 @@ public class BackgroundPlaybackTest {
             ReflectionHelpers.setField(sampler, "sampledVsyncTimeNs", previous);
             display.release();
             texture.release();
+        }
+    }
+
+    @Test public void compactPlayPauseActsOnPressAndNeverRepeatsOnHoldOrRelease() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        class Probe extends PlaybackFragment {
+            Video item = Video.from("01234567890");
+            boolean playing = true;
+            int changes;
+            @Override public Video getVideo() { return item; }
+            @Override public boolean isEngineInitialized() { return true; }
+            @Override public long getDurationMs() { return 60000; }
+            @Override public long getPositionMs() { return 0; }
+            @Override public float getSpeed() { return 1f; }
+            @Override public boolean getPlayWhenReady() { return playing; }
+            @Override public boolean isPlaying() { return playing; }
+            @Override public void setPlayWhenReady(boolean value) { playing=value; changes++; }
+        }
+        Probe player = new Probe();
+        CinemaControls controls = new CinemaControls(host, player);
+        controls.setVisibility(android.view.View.VISIBLE);
+        org.robolectric.util.ReflectionHelpers.setField(controls, "playingId", player.item.videoId);
+        ReflectionHelpers.setField(host,"cinema",controls);
+        ReflectionHelpers.setField(host,"mPlaybackFragment",player);
+        int count=0;
+        for(int key:new int[]{KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE}){
+            assertTrue(host.dispatchTranslatedKeyEvent(new KeyEvent(1,1,KeyEvent.ACTION_DOWN,key,0)));
+            assertEquals(++count,player.changes);
+            assertEquals(count%2==0,player.playing);
+            assertTrue(host.dispatchTranslatedKeyEvent(new KeyEvent(1,501,KeyEvent.ACTION_DOWN,key,1)));
+            assertTrue(host.dispatchTranslatedKeyEvent(new KeyEvent(1,600,KeyEvent.ACTION_UP,key,0)));
+            assertEquals(count,player.changes);
         }
     }
 }

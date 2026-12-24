@@ -67,7 +67,10 @@ final class NearbyPairTls {
             }
             generator.generateKeyPair();
         }
-        return new NearbyPairTls((PrivateKey)store.getKey(ALIAS,null),(X509Certificate)store.getCertificate(ALIAS));
+        PrivateKey key=(PrivateKey)store.getKey(ALIAS,null);
+        X509Certificate cert=(X509Certificate)store.getCertificate(ALIAS);
+        if(key==null || cert==null)throw new java.security.KeyStoreException("TV pairing identity unavailable");
+        return new NearbyPairTls(key,cert);
     }
 
     static void handshake(SSLSocket socket) throws Exception {

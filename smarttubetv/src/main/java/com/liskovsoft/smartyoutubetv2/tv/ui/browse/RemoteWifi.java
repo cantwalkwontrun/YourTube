@@ -70,7 +70,12 @@ final class RemoteWifi implements Closeable {
         server=pairing?new ServerSocket():identity.server.getServerSocketFactory().createServerSocket();
         checkOpen();
         server.setReuseAddress(true);
-        server.bind(new InetSocketAddress(pairing?PAIR_PORT:PORT),4);
+        try{
+            server.bind(new InetSocketAddress(pairing?PAIR_PORT:PORT),4);
+        }catch(IOException failed){
+            server.close();
+            throw failed;
+        }
     }
 
     private SSLSocket dial(String address,String pin,int port)throws Exception{
@@ -263,6 +268,7 @@ final class RemoteWifi implements Closeable {
             listen(identity,false);
             accept(null,peer.token,null);
         }
+        socket.setTcpNoDelay(true);
         socket.setSoTimeout(15000);
         return socket;
     }

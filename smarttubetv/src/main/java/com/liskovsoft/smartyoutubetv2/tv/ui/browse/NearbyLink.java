@@ -36,6 +36,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private volatile RemoteWifi network;
     private volatile boolean online;
     private volatile boolean paused;
+    private final Object wakeSender=new Object();
     private final CountDownLatch stopped=new CountDownLatch(1);
     private volatile boolean casting;
     private Object castSession;
@@ -62,8 +63,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         long now=SystemClock.elapsedRealtime();
         boolean active=current.volumeActive(now);
         boolean hold=active && !"1".equals(AppPrefs.instance(current.ctx).getProfileData("mobile.v1.singleVolumeStep"));
-        return current.volume.key(key==KeyEvent.KEYCODE_VOLUME_UP?1:-1,action==KeyEvent.ACTION_DOWN,
+        boolean handled=current.volume.key(key==KeyEvent.KEYCODE_VOLUME_UP?1:-1,action==KeyEvent.ACTION_DOWN,
                 event.getDownTime(),now,event.getRepeatCount(),active,hold)!=NearbyVolume.LOCAL;
+        if(handled && current.volume.ready())current.wake();
+        return handled;
     }
     // The mobile UI installs an application-only listener. Never keep an Activity alive.
     static Runnable volumeChanged=()->{};
@@ -79,6 +82,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         if(this!=volumeOwner())return;
         boolean hold=!"1".equals(AppPrefs.instance(ctx).getProfileData("mobile.v1.singleVolumeStep"));
         volume.remote(direction,SystemClock.elapsedRealtime(),hold);
+        if(volume.ready())wake();
     }
     private boolean mediaActive(long now){
         return online && casting && compatible && !disconnectPending
@@ -91,6 +95,17 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         return reply.optBoolean("volumeKeys")
                 && !"1".equals(AppPrefs.instance(ctx).getProfileData("mobile.v1.localVolumeKeys"));
     }
+    private void wake(){
+        synchronized(wakeSender){wakeSender.notifyAll();}
+    }
+
+    // Keep the idle state refresh, but wake immediately for input. Never dequeue until receipt.
+    private void waitForInput()throws InterruptedException{
+        synchronized(wakeSender){
+            if(link==this && commands.isEmpty() && !volume.ready())wakeSender.wait(900);
+        }
+    }
+
     private JSONObject nextCommand() throws JSONException {
         // Serialize expiration with enqueue on the main thread, before the handshake.
         if(!online){
@@ -180,6 +195,22 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     static void command(String action,String id,long value,String title) {
         enqueue(action,id,value,title,null);
     }
+    // Keep local play/pause intent through older replies without editing the TV snapshot.
+    static boolean displayedPlaying(JSONObject snapshot){
+        boolean playing=snapshot.optBoolean("playing");
+        NearbyLink current=link;
+        if(current==null || !current.online || current.commands.isEmpty() ||
+                !NearbyQueue.sameOccurrence(snapshot,current.state))return playing;
+        String video=snapshot.optJSONObject("current").optString("id");
+        for(JSONObject cmd:current.commands){
+            String action=cmd.optString("action");
+            if(("play".equals(action) || "pause".equals(action)) &&
+                    NearbyQueue.matches(cmd,video,snapshot.optInt("queuePosition"),snapshot.optLong("revision")))
+                playing="play".equals(action);
+        }
+        return playing;
+    }
+
     static void openRow(Video video){
         JSONObject row=link==null?null:link.visibleRows.get(video);
         if(row==null){if(link!=null)toast(link.ctx,"Queue changed. Choose the video again.");return;}
@@ -221,7 +252,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             }
             if(!online())toast(link.ctx,"Waiting to send to the TV");
             if(!link.commands.offer(cmd)) toast(link.ctx,"Please wait for the TV");
-            else if("disconnect".equals(action)){link.disconnectPending=true;link.volume.clear();volumeChanged.run();}
+            else{
+                if("disconnect".equals(action)){link.disconnectPending=true;link.volume.clear();volumeChanged.run();}
+                link.wake();
+            }
         } catch(JSONException ignored) {}
     }
     private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
@@ -341,7 +375,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         NearbyLink old=link;
         link=null;
         if(old!=null && old.phone)volumeChanged.run();
-        if(old!=null)old.stopped.countDown();
+        if(old!=null){old.stopped.countDown();old.wake();}
         if(old!=null) new Thread(()->{close(old.network);close(old.server);close(old.socket);}).start();
     }
     private NearbyLink(Context a) {
@@ -411,7 +445,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                     java.net.Socket secure=network.open(ctx,phone,selected);
                     active=secure;
                     in=new DataInputStream(secure.getInputStream());
-                    out=new DataOutputStream(secure.getOutputStream());
+                    // Send the length and small command body together in one TLS write.
+                    out=new DataOutputStream(new BufferedOutputStream(secure.getOutputStream()));
                 }else{
                     phase=phone?"connect":"listen";
                     openBluetooth();
@@ -446,7 +481,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                         phase="exchange";
                         retry.exchanged(SystemClock.elapsedRealtime());
                     } finally {MAIN.removeCallbacks(expire);}
-                    if(phone)for(int i=0;i<18 && commands.isEmpty() && !volume.ready() && link==this;i++)SystemClock.sleep(50);
+                    if(phone)waitForInput();
                 }
             } catch(Exception e) {
                 failure=e.getClass().getSimpleName();
@@ -728,7 +763,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             float speed=player.getSpeed();
             if(speed>0 && !Float.isInfinite(speed))reply.put("speed",speed);
         }
-        if(player!=null) reply.put("moving",player.isPlaying()).put("playing",player.getPlayWhenReady()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
+        VideoStateController state=p.getController(VideoStateController.class);
+        boolean playing=player!=null && player.getPlayWhenReady();
+        reply.put("playing",state!=null?state.requestedPlayback(playing):playing);
+        if(player!=null)reply.put("moving",player.isPlaying()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
         long revision=queue.orderRevision();
         boolean full=request.optBoolean("fullQueue");
         reply.put("revision",revision).put("fullQueue",full);

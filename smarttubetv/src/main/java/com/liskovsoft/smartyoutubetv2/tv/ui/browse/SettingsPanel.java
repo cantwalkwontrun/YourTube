@@ -467,6 +467,8 @@ final class SettingsPanel {
         for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_dearrow)
             row("DeArrow advanced","›","Original language and fallback thumbnail choices.",()->pages.open(item),nested(item));
         heading("Queue and casting");
+        row(RemoteSetup.SHOW_CODE,"›","Link YourTube on a phone or tablet. Scan the QR code or enter the TV code.",
+                ()->RemoteSetup.showCode(ui.host),"link with tv code pair phone tablet scan qr wifi wi-fi remote");
         row("Cast name",CastName.get(ui.host,CastName.DEFAULT),
             "Name this TV for casting from YouTube. Use a room name, up to 40 characters. Enter YourTube to reset.",
             this::editCastName,"device name rename TV receiver screen name installation name");
@@ -552,7 +554,7 @@ final class SettingsPanel {
     private void inherited(SettingsItem item) {
         String name=item.title;
         if (item.imageResId==drawable.settings_main_ui) name=ui.host.getString(R.string.yt_library);
-        else if (item.imageResId==drawable.settings_cast) name="YouTube TV code and casting";
+        else if (item.imageResId==drawable.settings_cast) name="YouTube app only";
         else if (item.imageResId==drawable.settings_player) name="Player settings";
         else if (item.imageResId==drawable.settings_search) name="Search preferences";
         else if (item.imageResId==drawable.settings_backup) name="Full backup and restore";
@@ -575,7 +577,7 @@ final class SettingsPanel {
     private String helpFor(SettingsItem item) {
         int id=item.imageResId;
         if (id==drawable.settings_account) return "Sign in, switch profiles or manage account access.";
-        if (id==drawable.settings_cast) return "Link the regular YouTube app with a TV code or manage its casting settings.";
+        if (id==drawable.settings_cast) return "Connect the Google YouTube app or manage its casting settings.";
         if (id==drawable.settings_language) return "Choose the app language and content region.";
         if (id==drawable.settings_player) return "Change playback behaviour, controls and video quality.";
         if (id==drawable.settings_subtitles) return "Adjust captions, text size and subtitle appearance.";

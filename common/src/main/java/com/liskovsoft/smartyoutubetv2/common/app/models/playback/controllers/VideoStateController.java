@@ -82,6 +82,11 @@ public class VideoStateController extends BasePlayerController {
         deferPlayIfAttaching(false);
     }
 
+    /** Report the last accepted transport action while the current video is loading. */
+    public boolean requestedPlayback(boolean playing) {
+        return isAttaching() && pendingPlay != null ? pendingPlay : playing;
+    }
+
     public boolean isAttaching() {
         return attaching != null && attaching == getVideo();
     }

@@ -213,9 +213,9 @@ public class RemoteSetupTest {
     @Test public void castIconOffersTheTwoAppsWithDistinctIcons(){
         new CastIcon(host).showOptions();
         View sheet=dialog();
-        assertNotNull(find(sheet,"YourTube remote").getCompoundDrawablesRelative()[0]);
+        assertNotNull(find(sheet,"Show QR and TV code").getCompoundDrawablesRelative()[0]);
         assertNotNull(find(sheet,"YouTube app only").getCompoundDrawablesRelative()[0]);
-        assertNotEquals(SettingsIcons.preference(host,"YourTube remote"),SettingsIcons.preference(host,"YouTube app only"));
+        assertNotEquals(SettingsIcons.preference(host,"Show QR and TV code"),SettingsIcons.preference(host,"YouTube app only"));
         assertNull(find(sheet,"Nearby link"));
     }
 
@@ -247,7 +247,7 @@ public class RemoteSetupTest {
     @Test public void wifiSetupIsAvailableWithBluetoothOff(){
         shadowOf(adapter).setEnabled(false);
         RemoteSetup.connect(host);
-        TextView wifi=find(dialog(),"Wi-Fi");
+        TextView wifi=find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code");
         assertNotNull(wifi);
         assertTrue(wifi.isFocusable());
         if(mobile()){
@@ -268,7 +268,7 @@ public class RemoteSetupTest {
         NearbyLink bt=saved();
         shadowOf(adapter).setEnabled(false);
         RemoteSetup.manage(host);
-        assertNotNull(find(dialog(),"Wi-Fi"));
+        assertNotNull(find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code"));
         find(dialog(),"Cancel").performClick();
         assertSame(bt,NearbyLink.current());
         assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
@@ -286,7 +286,7 @@ public class RemoteSetupTest {
         assertFalse(NearbyLink.prefs(host).getBoolean("sync",true));
         assertEquals(peer.id(),RemoteWifi.Peer.load(NearbyLink.prefs(host)).id());
         RemoteSetup.manage(host);
-        assertNotNull(find(dialog(),"Update Wi-Fi link"));
+        assertNotNull(find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code"));
         assertNull(find(dialog(),"Bluetooth settings"));
         NearbyLink.prefs(host).edit().putString("viewer","other").apply();
         assertFalse(NearbyLink.enabled(host));
@@ -348,7 +348,7 @@ public class RemoteSetupTest {
         assertNotNull(input);
         input.setText("123 456 789 012");
         find(dialog(),"Link").performClick();
-        assertNotNull(input.getError());
+        assertTrue(input.getError().toString().contains("Show QR and TV code"));
         assertNull(shadowOf(host).getNextStartedActivityForResult());
         find(dialog(),"Cancel").performClick();
         assertFalse(NearbyLink.hasPeer(host));
@@ -379,6 +379,8 @@ public class RemoteSetupTest {
             TextView digits=find(sheet,"00001 012 345");
             assertNotNull(digits);
             assertTrue(digits.isShown());
+            assertEquals(invite,readTvQr(pairing));
+            assertEquals("192.168.0.1",RemoteTvCode.address(RemoteTvCode.normalize(digits.getText().toString())));
             assertNull(find(sheet,invite));
             assertNull(find(sheet,"Show pairing text"));
             find(sheet,"Cancel").performClick();
@@ -390,7 +392,7 @@ public class RemoteSetupTest {
         NearbyLink link=saved();
         commands(link).offer(new JSONObject().put("action","add"));
         RemoteSetup.manage(host);
-        find(dialog(),"Link over Wi-Fi").performClick();
+        find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code").performClick();
         assertNotNull(find(dialog(),"Replace the remote link?"));
         find(dialog(),"Cancel").performClick();
         assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
@@ -401,10 +403,10 @@ public class RemoteSetupTest {
     @Test public void aLateScannerResultCannotConsumeANewerRequest(){
         if(!mobile())return;
         RemoteSetup.manage(host);
-        find(dialog(),"Wi-Fi").performClick();
+        find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code").performClick();
         android.content.Intent first=shadowOf(host).getNextStartedActivityForResult().intent;
         RemoteSetup.connect(host);
-        find(dialog(),"Wi-Fi").performClick();
+        find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code").performClick();
         android.content.Intent next=shadowOf(host).getNextStartedActivityForResult().intent;
         assertNotEquals(first.getStringExtra(PairScanner.SCAN_ID),next.getStringExtra(PairScanner.SCAN_ID));
         RemoteSetup.scanResult(host,PairScanner.REMOTE_REQUEST,Activity.RESULT_CANCELED,first);
@@ -457,5 +459,186 @@ public class RemoteSetupTest {
         wifi.onStateChanged(null,androidx.lifecycle.Lifecycle.Event.ON_STOP);
         ShadowLooper.shadowMainLooper().idle();
         assertTrue(completed[0]);
+    }
+
+    @Test public void attachedCastHasDirectYourTubePairing(){
+        if(mobile())return;
+        CastIcon icon=new CastIcon(host);
+        host.setContentView(icon);
+        assertTrue(icon.isAttachedToWindow());
+        assertTrue(icon.performClick());
+        assertNotNull(find(dialog(),"Show QR and TV code"));
+        assertNotNull(find(dialog(),"Bluetooth"));
+        assertNotNull(find(dialog(),"YouTube app only"));
+    }
+
+    private String readTvQr(Dialog pairing){
+        View decor=pairing.getWindow().getDecorView();
+        int width=pairing.getWindow().getAttributes().width;
+        decor.measure(View.MeasureSpec.makeMeasureSpec(width>0?width:960,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(540,View.MeasureSpec.AT_MOST));
+        decor.layout(0,0,decor.getMeasuredWidth(),decor.getMeasuredHeight());
+        java.util.ArrayList<View> images=new java.util.ArrayList<>();
+        decor.findViewsWithText(images,"Private pairing QR code",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals(1,images.size());
+        android.widget.ImageView qr=(android.widget.ImageView)images.get(0);
+        assertTrue(qr.isShown());
+        assertEquals(qr.getWidth(),qr.getHeight());
+        // Check each clipping ancestor inside the dialog. The JVM has no window compositor.
+        android.graphics.Rect bounds=new android.graphics.Rect(0,0,qr.getWidth(),qr.getHeight());
+        for(View v=qr;v.getParent() instanceof View;v=(View)v.getParent()){
+            View parent=(View)v.getParent();
+            bounds.offset(v.getLeft()-parent.getScrollX(),v.getTop()-parent.getScrollY());
+            assertTrue(bounds.left>=0 && bounds.top>=0);
+            assertTrue(bounds.right<=parent.getWidth() && bounds.bottom<=parent.getHeight());
+        }
+        android.graphics.Bitmap bitmap=((android.graphics.drawable.BitmapDrawable)qr.getDrawable()).getBitmap();
+        int size=bitmap.getWidth();
+        assertEquals(size,qr.getWidth());
+        int[] pixels=new int[size*size];
+        bitmap.getPixels(pixels,0,size,0,0,size,size);
+        byte[] frame=new byte[pixels.length];
+        for(int i=0;i<pixels.length;i++)frame[i]=(byte)pixels[i];
+        return PairScannerActivity.decode(frame,size,size);
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-mdpi")
+    public void longerTvCodeAndScanUseTheSameNetworkAddress() throws Exception {
+        String address="172.31.255.254";
+        String code=RemoteTvCode.create(address);
+        String invite=RemoteWifi.invite(address,NearbyPair.random());
+        Dialog pairing=PairScanner.show(host,invite,code,180000,()->{});
+        try{
+            TextView digits=find(dialog(),RemoteTvCode.display(code));
+            assertEquals(invite,readTvQr(pairing));
+            assertEquals(address,RemoteTvCode.address(RemoteTvCode.normalize(digits.getText().toString())));
+            assertEquals(1,digits.getLineCount());
+        }finally{pairing.dismiss();}
+    }
+
+    @Test public void activeWiredOrWirelessTvAddressIsPreferredOverOtherInterfaces() throws Exception {
+        android.net.LinkProperties links=new android.net.LinkProperties();
+        for(String ip:new String[]{"2001:db8::1","192.168.1.51"}){
+            java.net.InetAddress address=java.net.InetAddress.getByName(ip);
+            android.net.LinkAddress entry=ReflectionHelpers.callConstructor(android.net.LinkAddress.class,
+                ReflectionHelpers.ClassParameter.from(java.net.InetAddress.class,address),
+                ReflectionHelpers.ClassParameter.from(int.class,address instanceof java.net.Inet4Address?24:64));
+            ReflectionHelpers.callInstanceMethod(links,"addLinkAddress",ReflectionHelpers.ClassParameter.from(android.net.LinkAddress.class,entry));
+        }
+        android.net.NetworkCapabilities caps=new android.net.NetworkCapabilities();
+        assertNull(RemoteWifiSetup.activeAddress(caps,links));
+        for(int transport:new int[]{android.net.NetworkCapabilities.TRANSPORT_ETHERNET,
+                android.net.NetworkCapabilities.TRANSPORT_WIFI,android.net.NetworkCapabilities.TRANSPORT_VPN}){
+            ReflectionHelpers.callInstanceMethod(caps,"addTransportType",ReflectionHelpers.ClassParameter.from(int.class,transport));
+            assertEquals(transport==android.net.NetworkCapabilities.TRANSPORT_VPN?null:"192.168.1.51",
+                    RemoteWifiSetup.activeAddress(caps,links));
+        }
+    }
+
+    @Test public void approvalTimeoutOffersAFreshCodeWithoutReplacingTheLink()throws Exception{
+        saved();
+        RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
+                ReflectionHelpers.ClassParameter.from(Activity.class,host),
+                ReflectionHelpers.ClassParameter.from(boolean.class,true));
+        RemoteWifiSetup wifi=new RemoteWifiSetup(host,setup);
+        Runnable timeout=ReflectionHelpers.getField(wifi,"decisionTimeout");
+        timeout.run();
+        assertNotNull(find(dialog(),RemoteWifiSetup.Failure.APPROVAL.message));
+        assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        assertNotNull(find(dialog(),mobile()?"Link with TV code":"Try again"));
+    }
+
+    @Test public void failureKeepsAnActionablePathBackToTheRightCode(){
+        RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
+                ReflectionHelpers.ClassParameter.from(Activity.class,host),
+                ReflectionHelpers.ClassParameter.from(boolean.class,true));
+        RemoteWifiSetup wifi=new RemoteWifiSetup(host,setup);
+        for(RemoteWifiSetup.Failure failure:RemoteWifiSetup.Failure.values()){
+            wifi.showFailure(failure);
+            assertNotNull(find(dialog(),failure.message));
+            if(mobile()){
+                assertNotNull(find(dialog(),"Scan TV QR code"));
+                find(dialog(),"Link with TV code").performClick();
+                assertNotNull(find(dialog(),"Link"));
+                find(dialog(),"Cancel").performClick();
+            }else{
+                assertNotNull(find(dialog(),"Try again"));
+                find(dialog(),"Close").performClick();
+            }
+            assertFalse(NearbyLink.hasPeer(host));
+        }
+    }
+
+    @org.robolectric.annotation.Implements(value=RemoteWifiSetup.class,isInAndroidSdk=false)
+    public static class FakeAddress {
+        @org.robolectric.annotation.Implementation protected static String address(Context context){return "192.168.0.42";}
+    }
+
+    @org.robolectric.annotation.Implements(value=NearbyPairTls.class,isInAndroidSdk=false)
+    public static class FakeIdentity {
+        @org.robolectric.annotation.Implementation protected static NearbyPairTls load(Context context)throws Exception{
+            RemoteWifiTest.ephemeralIdentity();
+            return ReflectionHelpers.getStaticField(RemoteWifiTest.class,"tv");
+        }
+    }
+
+    @org.robolectric.annotation.Implements(value=RemoteWifi.class,isInAndroidSdk=false)
+    public static class FakeListener {
+        static volatile String invitation,digits;
+        static final java.util.concurrent.CountDownLatch closed=new java.util.concurrent.CountDownLatch(1);
+        @org.robolectric.annotation.Implementation protected void listen(NearbyPairTls identity,boolean pairing) {}
+        @org.robolectric.annotation.Implementation protected void receive(NearbyPairTls identity,String invite,String number,
+                String tv,RemoteWifi.Allow allow,RemoteWifi.PeerAction commit)throws Exception {
+            digits=number;
+            invitation=invite;
+            closed.await(6,TimeUnit.SECONDS);
+        }
+        @org.robolectric.annotation.Implementation protected void close(){closed.countDown();}
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-mdpi",shadows={FakeAddress.class,FakeIdentity.class,FakeListener.class})
+    public void castClickReachesTheListeningTvInvitationWithBluetoothOff()throws Exception{
+        if(mobile())return;
+        shadowOf(adapter).setEnabled(false);
+        CastIcon icon=new CastIcon(host);
+        host.setContentView(icon);
+        icon.performClick();
+        find(dialog(),"Show QR and TV code").performClick();
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        try{
+            while(FakeListener.invitation==null && System.nanoTime()<end){
+                ShadowLooper.shadowMainLooper().idle();
+                Thread.sleep(10);
+            }
+            assertNotNull(FakeListener.invitation);
+            assertEquals(FakeListener.invitation,readTvQr(ShadowDialog.getLatestDialog()));
+            assertNotNull(find(dialog(),RemoteTvCode.display(FakeListener.digits)));
+            assertEquals("192.168.0.42",RemoteTvCode.address(FakeListener.digits));
+            find(dialog(),"Cancel").performClick();
+            assertTrue(FakeListener.closed.await(2,TimeUnit.SECONDS));
+            assertFalse(NearbyLink.hasPeer(host));
+        }finally{FakeListener.closed.countDown();}
+    }
+
+    @Test public void inputWakesIdleSenderWithoutSpendingTheReceipt()throws Exception{
+        NearbyLink link=saved();
+        handshake(link,true,true);
+        ReflectionHelpers.setField(link,"state",new JSONObject().put("receiver","test")
+                .put("current",new JSONObject().put("id","test-video")).put("queuePosition",1).put("revision",1));
+        java.util.concurrent.FutureTask<Void> wait=new java.util.concurrent.FutureTask<>(()->{
+            ReflectionHelpers.callInstanceMethod(link,"waitForInput");
+            return null;
+        });
+        Thread sender=new Thread(wait,"Test remote idle");
+        sender.start();
+        try{
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+            while(sender.getState()!=Thread.State.TIMED_WAITING && !wait.isDone() && System.nanoTime()<deadline)
+                Thread.sleep(2);
+            assertFalse(wait.isDone());
+            NearbyLink.command("pause",null,0);
+            wait.get(500,TimeUnit.MILLISECONDS);
+            assertEquals("pause",commands(link).element().getString("action"));
+        }finally{wait.cancel(true);}
     }
 }

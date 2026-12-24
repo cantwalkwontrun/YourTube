@@ -3062,8 +3062,9 @@ public final class PhoneScreen extends LinearLayout {
         String tv=NearbyLink.linkedTvName();
         menu(!NearbyLink.online()?"Offline · Disconnect pauses the TV on reconnection":tv==null?"Watch on TV":tv,
                 active?new String[]{"Disconnect device","Manage TV"}:
-                        new String[]{tv==null?"Cast to linked TV":"Cast to "+tv,"Manage TV",RemoteSetup.TV_CODE},i->{
-            if(i==2) RemoteSetup.connectCode(host);
+                        new String[]{tv==null?"Cast to linked TV":"Cast to "+tv,"Manage TV",RemoteSetup.SCAN,RemoteSetup.TV_CODE},i->{
+            if(i==3) RemoteSetup.connectCode(host);
+            else if(i==2) RemoteSetup.scanCode(host);
             else if(i==1) NearbyLink.choose(host);
             else if(active && NearbyLink.casting()) NearbyLink.command("disconnect",null,0);
             else if(!active && !NearbyLink.casting()) RemoteSetup.connect(host);
@@ -4759,9 +4760,32 @@ public final class PhoneScreen extends LinearLayout {
     private CastTransport castTransport;
     private final class CastTransport {
         JSONObject rendered=NearbyLink.state();
+        boolean playing;
+
+        void render(JSONObject state){
+            rendered=state;
+            playing=NearbyLink.displayedPlaying(state);
+            if(pause!=null)showPlayPause(playing);
+        }
+
+        void toggle(){
+            if(this!=castTransport || !NearbyQueue.sameOccurrence(rendered,NearbyLink.state()))return;
+            send(playing?"pause":"play",0);
+            render(rendered);
+        }
+
         void send(String action,long value){
             if(this==castTransport && NearbyQueue.sameOccurrence(rendered,NearbyLink.state()))
                 NearbyLink.command(action,null,value);
+        }
+    }
+
+    private void showPlayPause(boolean playing){
+        String action=playing?"Pause":"Play";
+        if(!action.contentEquals(pause.getContentDescription())){
+            pause.setImageResource(playing?R.drawable.yt_pause:R.drawable.yt_play);
+            pause.setContentDescription(action);
+            YourTubeMotion.enter(pause,0);
         }
     }
 
@@ -4769,9 +4793,10 @@ public final class PhoneScreen extends LinearLayout {
         if(!signature.equals(key)){
             signature=key;
             controls(remote,current);
-        }else if(remote && castTransport!=null){
+        }
+        if(remote && castTransport!=null){
             // The video can recur with identical metadata. Keep the bar and any in-flight drag.
-            castTransport.rendered=state;
+            castTransport.render(state);
         }
     }
 
@@ -4834,7 +4859,7 @@ public final class PhoneScreen extends LinearLayout {
         CastTransport bound=remote?new CastTransport():null;
         castTransport=bound;
         pause=icon(R.drawable.yt_pause,"Pause",()->{
-            if(remote)bound.send(bound.rendered.optBoolean("playing")?"pause":"play",0);
+            if(remote)bound.toggle();
             else playback.phoneAction(1);
         });
         time=label("",12,remote?INK:Color.WHITE);
@@ -4965,15 +4990,10 @@ public final class PhoneScreen extends LinearLayout {
                 }
             }
             if(pause==null || !remote && player==null) return;
-            boolean playing=remote?state.optBoolean("playing"):player.getPlayWhenReady();
+            boolean playing=remote?castTransport!=null && castTransport.playing:player.getPlayWhenReady();
             long pos=Math.max(0,remote?state.optLong("position"):player.getPositionMs());
             long total=Math.max(0,remote?state.optLong("duration"):player.getDurationMs());
-            String action=playing?"Pause":"Play";
-            if(!action.contentEquals(pause.getContentDescription())){
-                pause.setImageResource(playing?R.drawable.yt_pause:R.drawable.yt_play);
-                pause.setContentDescription(action);
-                YourTubeMotion.enter(pause,0);
-            }
+            if(!remote)showPlayPause(playing);
             if(!remote && spacer!=null){
                 spacer.playing(playing);
                 if(subscription!=null){

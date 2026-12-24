@@ -1,7 +1,7 @@
 <resources>
     <string name="yt_remote_enter">Link with TV code</string>
     <string name="yt_remote_manual">Enter the number beside the QR code in YourTube on your TV.</string>
-    <string name="yt_remote_scan">On your TV, choose Cast → YourTube remote → Wi-Fi. Scan the QR code here.</string>
+    <string name="yt_remote_scan">On your TV, choose Cast → Show QR and TV code. Scan the QR code here.</string>
     <string name="yt_remote_code">YourTube TV code</string>
     <string name="yt_pair_scan">Scan QR code</string>
     <string name="yt_pair_manual">Enter pairing text</string>
@@ -16,6 +16,7 @@
     <string name="yt_pair_show_qr">Show QR code</string>
     <string name="yt_pair_expires">Expires in %1$d:%2$02d</string>
     <string name="yt_signin_heading">Sign in to YouTube</string>
-    <string name="yt_remote_wrong_qr">This code is for backups. Open Cast → YourTube remote → Wi-Fi on your TV.</string>
+    <string name="yt_remote_wrong_qr">This code is for backups. Open Cast → Show QR and TV code on your TV.</string>
     <string name="yt_pair_wrong_qr">This is a TV remote code. Open Cast to use it, or scan a backup code here.</string>
+    <string name="yt_google_code_info">Google YouTube app only. To link YourTube, go back to Cast → Show QR and TV code.</string>
 </resources>

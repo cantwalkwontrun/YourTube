@@ -180,4 +180,110 @@ public class AudioClockTest {
         assertTrue(advancing());
         assertEquals(0x100000010L, (long)ReflectionHelpers.<Long>callInstanceMethod(poller, "getTimestampPositionFrames"));
     }
+
+    @Test public void pauseDoesNotPinTheOldOutputLatencyWhenSpeakerTimingChanges() {
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        sample(320,320,10);
+        sample(360,360,40);
+        sample(960,960,600);
+        long recovered = sample(1560,1560,600);
+        assertTrue("Still using the previous output delay: "+recovered,Math.abs(recovered-1_560_000)<10_000);
+    }
+
+    @Test public void stoppedHeadBetweenTimestampPollsCannotAdvanceVideo() {
+        sample(950,950,10);
+        sample(1000,1000,50);
+        assertTrue(advancing());
+        Object holder = ReflectionHelpers.getField(poller, "audioTimestamp");
+        android.media.AudioTimestamp stamp = ReflectionHelpers.getField(holder,"audioTimestamp");
+        stamp.nanoTime -= 350_000_000L;
+        // No forced poll or ring reset. The speaker stopped with decoded frames still queued.
+        ReflectionHelpers.setField(poller,"lastTimestampSampleTimeUs",System.nanoTime()/1000 - 350_000L);
+        long position=ReflectionHelpers.callInstanceMethod(tracker,"getCurrentPositionUs",from(boolean.class,false));
+        assertTrue("Advanced beyond stopped head: "+position,position<=1_040_000);
+    }
+
+    @Test public void earlyStartupReadingCannotPinTheDelayForTheRestOfTheVideo() {
+        sample(20, 0, 10);
+        sample(280, 100, 260);
+        sample(880, 700, 600);
+        long position = sample(1480, 1300, 600);
+        assertEquals(1_300_000, position, 10_000);
+    }
+
+    @Test public void smoothingCannotRunAheadOfAStalledSpeakerWithAudioSyncFix() {
+        ReflectionHelpers.callInstanceMethod(tracker, "setAudioSyncFixEnabled", from(boolean.class, true));
+        Speaker.head = 48_000;
+        long now = System.nanoTime() / 1000;
+        // The last ten 30 ms samples all came from steady playback before the stall.
+        java.util.Arrays.fill(ReflectionHelpers.<long[]>getField(tracker, "playheadOffsets"), 1_000_000L - (now - 210_000));
+        ReflectionHelpers.setField(tracker, "playheadOffsetCount", 10);
+        ReflectionHelpers.setField(tracker, "lastPlayheadSampleTimeUs", now - 210_000);
+        long position = ReflectionHelpers.callInstanceMethod(tracker, "getCurrentPositionUs", from(boolean.class, false));
+        assertTrue("Smoothed position ran ahead: " + position, position <= 1_040_000);
+    }
+
+    @Test public void bufferedFramesCannotPullThePictureForwardAcrossAStallAndResume(){
+        ReflectionHelpers.setField(sink,"startMediaTimeState",1);
+        ReflectionHelpers.setField(sink,"writtenPcmBytes",48_000L*4*5);
+        sample(950,950,10);
+        sample(1000,1000,50);
+        AudioTimestamp timestamp=ReflectionHelpers.getField(ReflectionHelpers.getField(poller,"audioTimestamp"),"audioTimestamp");
+        long[] offsets=ReflectionHelpers.getField(tracker,"playheadOffsets");
+        // Move the sample times by one frame per iteration, retaining the entire smoothing window.
+        for(int i=1;i<=240;i++){
+            int head=1000+10*(Math.min(i,50)+Math.max(0,i-130));
+            Speaker.head=48*head;
+            Speaker.timestamp=Speaker.head;
+            for(int j=0;j<offsets.length;j++)offsets[j]+=10_000;
+            timestamp.nanoTime-=10_000_000;
+            age(poller,"lastTimestampSampleTimeUs");
+            age(tracker,"lastPlayheadSampleTimeUs");
+            long result=sink.getCurrentPositionUs(false);
+            assertEquals("Speaker position at step "+i,head*1_000L,result,40_000L);
+        }
+        assertTrue(advancing());
+    }
+
+    private static void age(Object target,String field){
+        long previous=ReflectionHelpers.getField(target,field);
+        ReflectionHelpers.setField(target,field,previous-10_000);
+    }
+
+    @Test public void staleClockThatResumesAtTheCorrectRateIsStillLate(){
+        sample(60,60,10);
+        sample(100,100,40);
+        sample(700,100,600);
+        sample(740,110,40);
+        assertEquals(1_340_000,sample(1340,710,600),10_000);
+        assertEquals(1_940_000,sample(1940,1310,600),10_000);
+        assertEquals(2_540_000,sample(2540,2540,600),10_000);
+    }
+
+    @Test public void sustainedSlowTimestampsDoNotAccumulateAsSpeakerDelay(){
+        sample(240,60,10);
+        sample(280,100,40);
+        for(int i=1;i<=120;i++){
+            int head=280+i*600;
+            long position=sample(head,head-180-10*i,600);
+            assertEquals("Speaker position after "+i+" polls",(head-180)*1000L,position,40_000);
+        }
+    }
+
+    @Test public void fallbackMustNotJumpToAConflictingDriverLatency(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        assertEquals(700_000,sample(880,100,600),10_000);
+    }
+
+    @Test public void zeroMeasuredDelayAlsoOverridesAnInflatedDriverLatency(){
+        sample(240,240,10);
+        sample(280,280,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",180_000L);
+        assertEquals(880_000,sample(880,280,600),10_000);
+    }
 }

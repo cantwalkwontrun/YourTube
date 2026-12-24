@@ -64,7 +64,8 @@ public final class CastIcon extends View {
         invalidate();
     }
 
-    private void link(Object account,boolean youtube) {
+    private void link(Object account,String action) {
+        boolean youtube="YouTube app only".equals(action);
         if (!(getContext() instanceof android.app.Activity)) return;
         android.app.Activity host=(android.app.Activity)getContext();
         if (com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) return;
@@ -75,7 +76,9 @@ public final class CastIcon extends View {
                     canLink(youtube,NearbyLink.casting(),NearbyLink.retryPaused()) &&
                     (receiver==null || !receiver.ownsReceiver()) &&
                     !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) {
-                if (!youtube) NearbyLink.choose(host);
+                if (RemoteSetup.SHOW_CODE.equals(action)) RemoteSetup.showCode(host);
+                else if ("Bluetooth".equals(action)) RemoteSetup.bluetooth(host);
+                else if (!youtube) NearbyLink.choose(host);
                 else new com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.RemoteControlSettingsPresenter(host).linkWithCode();
             }
         });
@@ -98,9 +101,9 @@ public final class CastIcon extends View {
         Context ctx = getContext();
         Object account=MediaServiceManager.instance().getSelectedAccount();
         RemoteController receiver = PlaybackPresenter.instance(ctx).getController(RemoteController.class);
-        if (ctx instanceof android.app.Activity &&
+        if (ctx instanceof android.app.Activity && NearbyLink.casting() &&
                 shouldRetryNearby(NearbyLink.retryPaused(), receiver!=null && receiver.ownsReceiver())) {
-            link(account,false);
+            link(account,"Manage remote");
             return;
         }
         if (NearbyLink.ownsNearby(receiver)) {
@@ -115,7 +118,7 @@ public final class CastIcon extends View {
                 .setNegativeButton("Cancel",null).show();
             return;
         }
-        if (receiver!=null && (receiver.isDisconnectingDevice() || receiver.isReconnectingDevice())) {
+        if (receiver!=null && receiver.ownsReceiver() && (receiver.isDisconnectingDevice() || receiver.isReconnectingDevice())) {
             updateReceiver(receiver);
             new YourTubeDialog.Builder(ctx).setTitle("Casting").setMessage(getContentDescription().toString())
                     .setPositiveButton("Close",null).show();
@@ -124,11 +127,13 @@ public final class CastIcon extends View {
         if (receiver == null || !receiver.isCastConnected()) {
             if (!(ctx instanceof android.app.Activity) ||
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled()) return;
+            String[] actions={RemoteSetup.SHOW_CODE,NearbyLink.hasPeer(ctx)?
+                    "Manage remote":"Bluetooth","YouTube app only"};
             new YourTubeDialog.Builder(ctx).setTitle("Connect a phone")
                     .setMessage(NearbyLink.online()?"YourTube remote is ready. Tap Cast on your phone.":
-                            "Choose YourTube remote for a TV code, QR code or Bluetooth.")
+                            "In YourTube on your phone or tablet, tap Cast and scan or enter the TV code.")
                     .setItemIcon(SettingsIcons::attach)
-                    .setItems(new String[]{"YourTube remote","YouTube app only"},(dialog,which)->link(account,which==1))
+                    .setItems(actions,(dialog,which)->link(account,actions[which]))
                     .setNegativeButton("Close",null).show();
             return;
         }

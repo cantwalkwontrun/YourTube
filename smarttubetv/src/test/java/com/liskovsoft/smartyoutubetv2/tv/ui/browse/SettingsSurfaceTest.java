@@ -586,4 +586,20 @@ public class SettingsSurfaceTest {
         assertSame(second,shown.get(0));
         assertSame(upload,shown.get(1));
     }
+
+    @Test public void pairingSearchLeadsToYourTubeCodesBeforeOtherAppsOrBackups() {
+        for (String term : new String[]{"TV code","Link with TV code","QR code","scan","pair phone"}) {
+            panel.query=term;
+            panel.refresh();
+            layout(surface);
+            View action=panel.rows.findViewWithTag("Queue and casting/Show QR and TV code");
+            assertNotNull(term,action);
+            assertTrue(action.isFocusable());
+            for(String other:new String[]{"Queue and casting/YouTube app only","Data/Backup and sync"}){
+                View legacy=panel.rows.findViewWithTag(other);
+                if("QR code".equals(term) && other.startsWith("Data/"))assertNotNull(legacy);
+                if(legacy!=null)assertTrue(panel.rows.indexOfChild(action)<panel.rows.indexOfChild(legacy));
+            }
+        }
+    }
 }

@@ -700,6 +700,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     processOutputFormat(codec, width, height);
   }
 
+  private boolean recoverToKeyframe(MediaCodec codec, int index, long presentationUs,
+      long positionUs, float playbackSpeed) throws ExoPlaybackException {
+    return maybeDropBuffersToKeyframe(codec, index, presentationUs,
+        positionUs + Util.getMediaDurationForPlayoutDuration(audioDelayUs, playbackSpeed));
+  }
+
   @Override
   protected boolean processOutputBuffer(
       long positionUs,
@@ -748,9 +754,15 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
     long elapsedRealtimeNowUs = SystemClock.elapsedRealtime() * 1000;
     boolean isStarted = getState() == STATE_STARTED;
-    if (!renderedFirstFrame
-        || (isStarted
-            && shouldForceRenderOutputBuffer(earlyUs, elapsedRealtimeNowUs - lastRenderTimeUs))) {
+    boolean forceRender = renderedFirstFrame && isStarted
+        && shouldForceRenderOutputBuffer(earlyUs, elapsedRealtimeNowUs - lastRenderTimeUs);
+    if (forceRender && positionUs != initialPositionUs
+        && shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
+        && recoverToKeyframe(codec, bufferIndex, presentationTimeUs, positionUs, playbackSpeed)) {
+      // After a long decoder stall, prefer a current keyframe over a visibly stale picture.
+      return false;
+    }
+    if (!renderedFirstFrame || forceRender) {
       long releaseTimeNs = System.nanoTime();
       notifyFrameMetadataListener(presentationTimeUs, releaseTimeNs, format);
       if (Util.SDK_INT >= 21) {
@@ -780,8 +792,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     // Drop decisions use the presentation deadline. The vsync submission lead alone
     // exceeds 30 ms on a 24 Hz TV, even when the frame is due exactly on time.
     if (shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
-        && maybeDropBuffersToKeyframe(codec, bufferIndex, presentationTimeUs,
-            positionUs + Util.getMediaDurationForPlayoutDuration(audioDelayUs, playbackSpeed))) {
+        && recoverToKeyframe(codec, bufferIndex, presentationTimeUs, positionUs, playbackSpeed)) {
       return false;
     } else if (shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)) {
       dropOutputBuffer(codec, bufferIndex, presentationTimeUs);

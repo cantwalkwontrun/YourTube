@@ -104,8 +104,14 @@ final class NearbyPair {
 
     static List<String> addresses()throws Exception{
         List<String> list=new ArrayList<>();
-        for(NetworkInterface net:Collections.list(NetworkInterface.getNetworkInterfaces())){
-            if(!net.isUp() || net.isLoopback())continue;
+        java.util.Enumeration<NetworkInterface> interfaces=NetworkInterface.getNetworkInterfaces();
+        if(interfaces==null)return list;
+        for(NetworkInterface net:Collections.list(interfaces)){
+            try{
+                if(!net.isUp() || net.isLoopback())continue;
+            }catch(java.net.SocketException unavailable){
+                continue; // One disappearing interface must not hide the TV's other connections.
+            }
             for(InetAddress address:Collections.list(net.getInetAddresses())){
                 String ip=address.getHostAddress();
                 if(address instanceof Inet4Address && local(ip)){
