@@ -146,7 +146,7 @@ final class LivingRoom {
             controller.refreshPlaybackQueue();
     }
     void queue() {
-        long revision=list.revision();
+        long revision=list.orderRevision();
         List<Video> snapshot=list.getAll();
         if (snapshot.isEmpty()) {toast("Queue empty");return;}
         boolean remote=phone();
@@ -164,11 +164,11 @@ final class LivingRoom {
         choose("Queue",titles,current,i->{
             if (GeneralData.instance(host).isChildModeEnabled())return;
             if (remote || phone()) { toast("Change the order in YouTube on your phone");return; }
-            if (revision!=list.revision()) {toast("Queue changed. Check it again.");queue();return;}
+            if (revision!=list.orderRevision()) {toast("Queue changed. Check it again.");queue();return;}
             if (i==snapshot.size()) {
                 new YourTubeDialog.Builder(host).setMessage("Clear upcoming videos? Playback will continue.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,x)->{
-                        if (!phone() && !GeneralData.instance(host).isChildModeEnabled() && revision==list.revision() && snapshot.equals(list.getAll())) {
+                        if (!phone() && !GeneralData.instance(host).isChildModeEnabled() && revision==list.orderRevision() && snapshot.equals(list.getAll())) {
                             if (list.getCurrent()==null) list.clear(); else list.removeAllAfterCurrent();
                             sync();
                         } else toast("Queue changed. Check it again.");

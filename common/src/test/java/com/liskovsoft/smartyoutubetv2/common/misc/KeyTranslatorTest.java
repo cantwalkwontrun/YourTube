@@ -38,4 +38,15 @@ public class KeyTranslatorTest {
         assertSame(down, translator.translate(down));
         assertEquals(1, translator.ratings);
     }
+
+    @Test public void speedKeysKeepTheirDirectionAfterChangingSpeedLists() {
+        float[] steps = com.liskovsoft.smartyoutubetv2.common.utils.Utils.SPEED_LIST_SHORT;
+        assertEquals(1.75f, PlayerKeyTranslator.stepSpeed(steps, 1.6f, true), 0f);
+        assertEquals(1.5f, PlayerKeyTranslator.stepSpeed(steps, 1.6f, false), 0f);
+        assertEquals(1.75f, PlayerKeyTranslator.stepSpeed(steps, 1.5f, true), 0f);
+        assertEquals(1.25f, PlayerKeyTranslator.stepSpeed(steps, 1.5f, false), 0f);
+        assertEquals(1.25f, PlayerKeyTranslator.stepSpeed(steps, -1f, true), 0f);
+        assertEquals(0.25f, PlayerKeyTranslator.stepSpeed(steps, 0.25f, false), 0f);
+        assertEquals(4f, PlayerKeyTranslator.stepSpeed(steps, 4f, true), 0f);
+    }
 }

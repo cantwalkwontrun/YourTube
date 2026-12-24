@@ -170,21 +170,26 @@ public class PlayerKeyTranslator extends GlobalKeyTranslator {
         PlaybackPresenter playbackPresenter = getPlaybackPresenter();
 
         if (playbackPresenter != null && playbackPresenter.getView() != null) {
-            float currentSpeed = playbackPresenter.getView().getSpeed();
-            int currentIndex = Arrays.binarySearch(speedSteps, currentSpeed);
-
-            if (currentIndex < 0) {
-                currentIndex = Arrays.binarySearch(speedSteps, 1.0f);
-            }
-
-            int newIndex = up ? currentIndex + 1 : currentIndex - 1;
-
-            float speed = newIndex >= 0 && newIndex < speedSteps.length ? speedSteps[newIndex] : speedSteps[currentIndex];
+            float speed = stepSpeed(speedSteps, playbackPresenter.getView().getSpeed(), up);
 
             PlayerData.instance(mContext).setSpeed(speed);
             playbackPresenter.getView().setSpeed(speed);
             MessageHelpers.showMessage(mContext, String.format("%sx", speed));
         }
+    }
+
+    static float stepSpeed(float[] steps, float current, boolean up) {
+        // The engine returns -1 before it has a player.
+        if (!(current > 0) || Float.isInfinite(current)) current = 1f;
+        int index = Arrays.binarySearch(steps, current);
+        if (index >= 0) {
+            index += up ? 1 : -1;
+        } else {
+            // A saved speed can fall between steps after changing the speed list.
+            int insertion = -index - 1;
+            index = up ? insertion : insertion - 1;
+        }
+        return steps[Math.max(0, Math.min(index, steps.length - 1))];
     }
 
     private void volumeUp(boolean up) {

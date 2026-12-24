@@ -57,4 +57,15 @@ public final class SegmentClock {
         }
         return durationMs > 0 ? Math.min(end, durationMs) : end;
     }
+
+    /** One notification per merged skip, from the first eligible category actually skipped. */
+    static SponsorSegment firstNotice(List<SponsorSegment> sorted, Set<SponsorSegment> notices,
+                                      long position, long target) {
+        if (notices.isEmpty() || target <= position) return null;
+        for (SponsorSegment s : sorted) {
+            if (s.getStartMs() >= target) break;
+            if (s.getEndMs() > position && notices.contains(s)) return s;
+        }
+        return null;
+    }
 }

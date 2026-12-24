@@ -12,6 +12,8 @@ public interface SignInService {
     boolean isSigned();
     List<Account> getAccounts();
     Account getSelectedAccount();
+    // Changes synchronously with account selection, even when UI callbacks coalesce.
+    long selectionRevision();
     void addOnAccountChange(OnAccountChange listener);
     void selectAccount(Account account);
     void removeAccount(Account account);

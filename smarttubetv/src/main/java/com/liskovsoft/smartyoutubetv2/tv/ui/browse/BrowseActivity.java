@@ -73,6 +73,7 @@ public class BrowseActivity extends LeanbackActivity {
             checkedWelcome=true;
             UpdateWelcome.show(this);
         }
+        if (focused && !phone) syncHandler.post(()->RepoUpdates.retryOffer(this));
     }
 
     boolean canSpeak() {

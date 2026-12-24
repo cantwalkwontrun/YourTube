@@ -171,7 +171,9 @@ public class PhoneDownloadsTest {
         saved(dir,d,"other");
         saved(other,a,"other");
         PhoneDownloads.reorder(dir,d,a);
-        assertEquals(2,PhoneDownloads.deleteFiles(dir,"test",new HashSet<>(Arrays.asList(a,b,d,"../other/"+a))));
+        HashSet<String> deleted=new HashSet<>();
+        assertEquals(2,PhoneDownloads.deleteFiles(dir,"test",new HashSet<>(Arrays.asList(a,b,d,"../other/"+a)),deleted));
+        assertEquals(new HashSet<>(Arrays.asList(a,b)),deleted);
         assertEquals(Arrays.asList(d,c),PhoneDownloads.orderedIds(dir));
         assertEquals(Arrays.asList(a),PhoneDownloads.orderedIds(other));
         assertFalse(new File(dir,a+".json").exists());
@@ -216,4 +218,50 @@ public class PhoneDownloadsTest {
         assertEquals(0,data.getJSONArray("segments").length());
         assertFalse(PhoneDownloads.mergeDetails(data,"aaaaaaaaaaa",100,metadata));
     }
+
+    @Test public void queueRemovalDependsOnMediaDeletionEvenIfMetadataCleanupFails() throws Exception {
+        File video=temp.newFile("saved.mp4"), missing=new File(temp.getRoot(),"missing.json");
+        HashSet<String> deleted=new HashSet<>();
+        assertFalse(PhoneDownloads.deletePair(video,missing,"a",deleted));
+        assertFalse(PhoneDownloads.deletePair(video,missing,"b",deleted));
+        assertEquals(java.util.Collections.singleton("a"),deleted);
+    }
+
+    @Test public void redownloadAfterInterruptedOrderReplacementComesFirst() throws Exception {
+        String a="aaaaaaaaaaa",b="bbbbbbbbbbb";
+        File dir=temp.newFolder("backup");
+        saved(dir,a,"test");
+        saved(dir,b,"test");
+        PhoneDownloads.reorder(dir,a,b);
+        assertTrue(new File(dir,"order.json").renameTo(new File(dir,"order.bak")));
+        assertEquals(Arrays.asList(b,a),PhoneDownloads.orderedIds(dir));
+        assertEquals(1,PhoneDownloads.deleteFiles(dir,"test",java.util.Collections.singleton(a)));
+        saved(dir,a,"test");
+        assertEquals(Arrays.asList(a,b),PhoneDownloads.orderedIds(dir));
+    }
+
+    @Test public void repairedIndexCanRecoverTitleFromMatchingMetadata() throws Exception {
+            String id="aaaaaaaaaaa";
+            Class<com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata> type=
+                    com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata.class;
+            com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata metadata=type.cast(
+                    java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},(p,m,args)->{
+                        switch(m.getName()){
+                            case "getVideoId":return id;
+                            case "getChannelId":return "UC1";
+                            case "getTitle":return "Recovered title";
+                            case "isAuthorVerified":return false;
+                            case "getDurationMs":return 65000L;
+                            default:return null;
+                        }
+                    }));
+            JSONObject repaired=new JSONObject().put("title",id).put("scope","test");
+            assertFalse(PhoneDownloads.mergeDetails(repaired,"bbbbbbbbbbb",0,metadata));
+            assertEquals(id,repaired.getString("title"));
+            assertTrue(PhoneDownloads.mergeDetails(repaired,id,0,metadata));
+            assertEquals("Recovered title",repaired.getString("title"));
+            repaired.put("title","Personal title");
+            PhoneDownloads.mergeDetails(repaired,id,0,metadata);
+            assertEquals("Personal title",repaired.getString("title"));
+        }
 }

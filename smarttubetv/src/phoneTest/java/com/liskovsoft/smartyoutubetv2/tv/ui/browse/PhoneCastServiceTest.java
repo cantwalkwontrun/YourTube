@@ -101,7 +101,7 @@ public class PhoneCastServiceTest {
         JSONObject reply=new JSONObject().put("current",video).put("duration",90000).put("position",12000).put("moving",true);
         route.update(reply);
         Notification.Builder builder=new Notification.Builder(RuntimeEnvironment.getApplication(),"cast").setSmallIcon(android.R.drawable.ic_media_play);
-        route.decorate(builder);
+        route.decorate(RuntimeEnvironment.getApplication(),builder);
         Notification card=builder.build();
         assertEquals("Video title",card.extras.getCharSequence(Notification.EXTRA_TITLE));
         assertEquals("Channel",card.extras.getCharSequence(Notification.EXTRA_TEXT));
@@ -141,5 +141,64 @@ public class PhoneCastServiceTest {
         PhoneCastService.attach(app);
         assertNull(NearbyLink.volumeOwner());
         assertNull(Shadows.shadowOf(app).getNextStartedService());
+    }
+
+    private Notification castCard(){
+        Notification.Builder builder=new Notification.Builder(RuntimeEnvironment.getApplication(),"cast")
+                .setSmallIcon(android.R.drawable.ic_media_play);
+        route.decorate(RuntimeEnvironment.getApplication(),builder);
+        return builder.build();
+    }
+
+    private void assertCompactCastAction(String label,int action){
+        Notification card=castCard();
+        assertNotNull(card.actions);
+        assertEquals(1,card.actions.length);
+        assertArrayEquals(new int[]{0},card.extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS));
+        assertEquals(label,card.actions[0].title);
+        android.content.Intent command=Shadows.shadowOf(card.actions[0].actionIntent).getSavedIntent();
+        assertEquals(PhoneMediaButton.class.getName(),command.getComponent().getClassName());
+        assertEquals(route.session.getSessionToken(),command.getParcelableExtra("token"));
+        assertEquals(action,command.getIntExtra("action",-1));
+    }
+
+    @Test public void legacyCardRefreshesOnlyForMetadataOrButtonChanges() throws Exception {
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk"))
+                .put("duration",60000).put("moving",true);
+        assertTrue(route.update(reply));
+        assertCompactCastAction("Pause",1);
+        MediaMetadata same=route.metadata;
+        assertFalse(route.update(reply.put("position",4500)));
+        assertEquals(4500,route.playback.getPosition());
+        assertTrue(route.update(reply.put("moving",false)));
+        assertSame(same,route.metadata);
+        assertCompactCastAction("Play",2);
+        assertTrue(route.update(reply.put("playing",true)));
+        assertCompactCastAction("Pause",1);
+        assertFalse(route.update(reply.put("moving",true)));
+        assertTrue(route.update(reply.put("duration",61000)));
+        assertTrue(route.update(new JSONObject()));
+        Notification empty=castCard();
+        assertTrue(empty.actions==null || empty.actions.length==0);
+    }
+
+    @Test public void localAndReplacementSessionsCannotReuseCastButton() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk")).put("moving",true);
+        route.update(reply);
+        android.app.PendingIntent old=castCard().actions[0].actionIntent;
+        android.app.PendingIntent local=android.app.PendingIntent.getBroadcast(app,1,
+                new android.content.Intent(app,PhoneMediaButton.class),android.app.PendingIntent.FLAG_IMMUTABLE);
+        assertNotEquals(local,old);
+        route.close();
+        route=new PhoneCastService.Route(app,steps::add);
+        route.update(reply);
+        assertNotEquals(old,castCard().actions[0].actionIntent);
+    }
+
+    @Test public void android13AndLaterUseOnlyTheNativeSessionControls(){
+        assertEquals(1,PhoneCastService.Route.legacyButton(32,PlaybackState.STATE_PLAYING));
+        assertEquals(0,PhoneCastService.Route.legacyButton(33,PlaybackState.STATE_PLAYING));
+        assertEquals(0,PhoneCastService.Route.legacyButton(34,PlaybackState.STATE_PAUSED));
     }
 }

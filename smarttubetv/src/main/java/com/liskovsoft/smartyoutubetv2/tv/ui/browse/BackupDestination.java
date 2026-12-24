@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 
 import java.io.*;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.UUID;
 
 /** One user-selected target per profile. Network and provider calls run on the backup worker. */
@@ -30,6 +31,7 @@ final class BackupDestination {
     private String revision,kind,address;
     private boolean loaded;
     private byte[] observed;
+    private Uri loadedDocument;
     private BackupDestinationDav dav;
 
     BackupDestination(Context c,String profile){
@@ -46,9 +48,11 @@ final class BackupDestination {
         kind=prefs.getString("kind","local");
         address=prefs.getString("address","");
         dav=null;
+        loadedDocument=null;
         loaded=false;
     }
     boolean configured(){return !revision.isEmpty();}
+    boolean needsNetwork(){return "webdav".equals(kind);}
     String label(){
         switch(kind){
             case "tree": return "Android folder · "+Uri.parse(address).getAuthority();
@@ -163,7 +167,9 @@ final class BackupDestination {
             loaded=false;
             SyncPlan.decode(bytes,owner);
             if(observed!=null)SyncPlan.decode(observed,owner);
-            if(!Arrays.equals(observed,load()))throw new IOException("Backup changed");
+            Uri checked=loadedDocument;
+            if(!Arrays.equals(observed,load()) || !Objects.equals(checked,loadedDocument))
+                throw new IOException("Backup changed");
             guard();
             switch(kind){
                 case "local":
@@ -175,7 +181,9 @@ final class BackupDestination {
                 case "webdav": dav.write(bytes);break;
                 case "document":
                 case "tree":
-                    Uri uri=document(true);
+                    // A fresh name lookup could select a replacement we never read.
+                    Uri uri=checked!=null?checked:createDocument();
+                    guard();
                     try{writeDocument(uri,bytes);}
                     catch(IOException failed){
                         if(observed!=null){
@@ -208,9 +216,9 @@ final class BackupDestination {
                 return dav.read();
             case "tree":
             case "document":
-                Uri uri=document(false);
-                if(uri==null)return null;
-                byte[] content=bounded(context.getContentResolver().openInputStream(uri));
+                loadedDocument=document();
+                if(loadedDocument==null)return null;
+                byte[] content=bounded(context.getContentResolver().openInputStream(loadedDocument));
                 return content.length==0?null:content;
             default:throw new IOException("Unknown destination");
         }
@@ -223,7 +231,7 @@ final class BackupDestination {
         }
     }
 
-    private Uri document(boolean create)throws IOException{
+    private Uri document()throws IOException{
         Uri root=Uri.parse(address);
         if("document".equals(kind))return root;
         String id=DocumentsContract.getTreeDocumentId(root);
@@ -241,12 +249,15 @@ final class BackupDestination {
                 found=DocumentsContract.buildDocumentUriUsingTree(root,cursor.getString(0));
             }
         }
-        if(found==null && create){
-            if(observed!=null)throw new IOException("Backup moved");
-            found=DocumentsContract.createDocument(resolver,DocumentsContract.buildDocumentUriUsingTree(root,id),"application/json",filename);
-            if(found==null)throw new IOException("Could not create backup");
-        }
         return found;
+    }
+
+    private Uri createDocument()throws IOException{
+        Uri root=Uri.parse(address);
+        Uri parent=DocumentsContract.buildDocumentUriUsingTree(root,DocumentsContract.getTreeDocumentId(root));
+        Uri created=DocumentsContract.createDocument(context.getContentResolver(),parent,"application/json",filename);
+        if(created==null)throw new IOException("Could not create backup");
+        return created;
     }
 
     static byte[] bounded(InputStream stream)throws IOException{

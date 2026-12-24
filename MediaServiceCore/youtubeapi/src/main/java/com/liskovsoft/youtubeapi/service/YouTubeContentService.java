@@ -708,8 +708,10 @@ class YouTubeContentService implements ContentService {
     }
 
     @Override
-    public void clearHistory() {
-        getActionsService().clearWatchHistory();
+    public void clearHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner) {
+        java.util.Map<String, String> headers = getSignInService().headersFor(owner);
+        if (headers == null) throw new IllegalStateException("Watch history account unavailable");
+        getActionsService().clearWatchHistory(headers);
     }
 
     @Override

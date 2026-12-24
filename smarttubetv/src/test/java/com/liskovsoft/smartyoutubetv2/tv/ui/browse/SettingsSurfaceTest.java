@@ -1,6 +1,12 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.errors.ErrorFragmentData;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
+import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
+import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import android.app.Application;
@@ -471,5 +477,72 @@ public class SettingsSurfaceTest {
             groups++;
         }
         assertEquals(12,groups);
+    }
+
+    @Test public void rememberSpeedReopensWithOnlyTheChosenModeSelected() {
+        OptionCategory group = AppDialogUtil.createRememberSpeedCategory(surface.host);
+        assertEquals(4, group.options.size());
+        for (int selected : new int[]{1, 2, 3, 0}) {
+            group.options.get(selected).onSelect(true);
+            group = AppDialogUtil.createRememberSpeedCategory(surface.host);
+            for (int i = 0; i < group.options.size(); i++) {
+                assertEquals("mode " + selected + ", option " + i,
+                        i == selected, group.options.get(i).isSelected());
+            }
+        }
+    }
+
+    @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    @Test public void laterHomeTimeoutDoesNotClearEarlierRowsButEmptyHomeRetries() throws Exception {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_ROW,-1);
+        BrowsePresenter presenter=surface.presenter;
+        org.robolectric.util.ReflectionHelpers.setField(presenter,"mCurrentSection",home);
+        java.util.Map<?,?> rows=org.robolectric.util.ReflectionHelpers.getField(presenter,"mRowMapping");
+        rows.remove(MediaGroup.TYPE_HOME); // retries still issue empty REPLACE without network
+        class Probe extends FrameLayout implements BrowseView {
+            int errors, replacements;
+            Probe(android.content.Context c) {super(c);}
+            public void showError(ErrorFragmentData data){errors++;}
+            public boolean isEmpty(){return surface.homeEmpty();}
+            public void updateSection(VideoGroup group){
+                if(group.getAction()==VideoGroup.ACTION_REPLACE)replacements++;
+                surface.update(group);
+            }
+            public void addSection(int i,BrowseSection s){}
+            public void removeSection(BrowseSection s){}
+            public void removeAllSections(){}
+            public void selectSection(int i,boolean b){}
+            public void updateSection(SettingsGroup g){}
+            public void clearSection(BrowseSection s){}
+            public void selectSectionItem(int i){}
+            public void selectSectionItem(Video item){}
+            public void showProgressBar(boolean show){}
+            public boolean isProgressBarShowing(){return false;}
+            public void focusOnContent(){}
+            public void updateBadge(){}
+        }
+        Probe probe=new Probe(surface.host);
+        presenter.setView(probe);
+        assertSame(probe,presenter.getView());
+        java.lang.reflect.Method result=BrowsePresenter.class.getDeclaredMethod("handleLoadError",Throwable.class);
+        result.setAccessible(true);
+        Throwable timeout=new IllegalStateException(new java.net.SocketTimeoutException());
+        org.robolectric.shadows.ShadowLooper clock=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+        VideoGroup loaded=VideoGroup.from(Collections.singletonList(Video.from("sample")),home);
+        loaded.setAction(VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        assertFalse(probe.isEmpty());
+        result.invoke(presenter,timeout);
+        clock.idleFor(31,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(0,probe.errors);
+        assertEquals(0,probe.replacements);
+        assertFalse(probe.isEmpty());
+        VideoGroup empty=VideoGroup.from(home);
+        empty.setAction(VideoGroup.ACTION_REPLACE);
+        surface.update(empty);
+        result.invoke(presenter,timeout);
+        clock.idleFor(31,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(1,probe.errors);
+        assertEquals(1,probe.replacements);
     }
 }

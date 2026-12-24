@@ -45,4 +45,14 @@ public class NearbyRetryTest {
         assertFalse(NearbyRetry.resumeCast(true,false,"old","new",false));
         assertFalse(NearbyRetry.resumeCast(true,false,null,"new",true));
     }
+
+    @Test public void savedPeerCanRecoverAfterPermissionLossWithoutPairingAgain(){
+        assertEquals(NearbyRetry.Recovery.PERMISSION,NearbyRetry.recovery(true,false,false,false));
+        assertEquals(NearbyRetry.Recovery.PERMISSION,NearbyRetry.recovery(true,false,true,true));
+        assertEquals(NearbyRetry.Recovery.RETRY,NearbyRetry.recovery(true,true,false,false));
+        assertEquals(NearbyRetry.Recovery.RETRY,NearbyRetry.recovery(true,true,true,true));
+        assertEquals(NearbyRetry.Recovery.NONE,NearbyRetry.recovery(true,true,true,false));
+        assertEquals(NearbyRetry.Recovery.INACTIVE,NearbyRetry.recovery(false,false,false,false));
+        assertEquals(NearbyRetry.Recovery.INACTIVE,NearbyRetry.recovery(false,true,true,true));
+    }
 }

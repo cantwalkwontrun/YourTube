@@ -97,4 +97,47 @@ public class PhoneMenuSheetTest {
         assertEquals(1, dismissals);
         assertEquals(0, clicks);
     }
+
+    @Test public void swipeCrossingSlopOnlyOnReleaseCancelsRow() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_MOVE, 42);
+        send(MotionEvent.ACTION_UP, 130);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(1, dismissals);
+    }
+
+    @Test public void swipeWithoutIntermediateMoveCancelsRow() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_UP, 130);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(1, dismissals);
+    }
+
+    @Test public void releaseBelowThresholdButAboveSlopDoesNotChooseAction() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_UP, 69);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(0, dismissals);
+    }
+
+    @Test public void headerDragUsesReleasePosition() {
+        layout(4);
+        View handle = list.getChildAt(0);
+        View.OnTouchListener drag = PhoneMotion.dragSheet(list, 48, 140, () -> dismissals++);
+        int[] actions = { MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP };
+        for (int[] trace : new int[][] { {40, 110, 65}, {40, 70, 110} }) {
+            for (int i = 0; i < actions.length; i++) {
+                MotionEvent e = MotionEvent.obtain(0, time += 20, actions[i], 100, trace[i], 0);
+                drag.onTouch(handle, e);
+                e.recycle();
+            }
+            assertEquals(trace[2] == 65 ? 0 : 1, dismissals);
+        }
+    }
 }

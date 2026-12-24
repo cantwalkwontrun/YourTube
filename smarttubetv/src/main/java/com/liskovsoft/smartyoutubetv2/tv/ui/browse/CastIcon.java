@@ -82,15 +82,21 @@ public final class CastIcon extends View {
         return session!=null && account==currentAccount && session==currentSession;
     }
 
+    static boolean shouldRetryNearby(boolean paused, boolean receiverOwned) {
+        return paused && !receiverOwned;
+    }
+
     public void showOptions() {
         Context ctx = getContext();
         Object account=MediaServiceManager.instance().getSelectedAccount();
-        if (NearbyLink.retryPaused() && ctx instanceof android.app.Activity) {
+        RemoteController receiver = PlaybackPresenter.instance(ctx).getController(RemoteController.class);
+        if (ctx instanceof android.app.Activity &&
+                shouldRetryNearby(NearbyLink.retryPaused(), receiver!=null && receiver.ownsReceiver())) {
             android.app.Activity host=(android.app.Activity)ctx;
             com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment.requestUnlock(host,()->NearbyLink.choose(host));
             return;
         }
-        if (NearbyLink.ownsNearby(PlaybackPresenter.instance(ctx).getController(RemoteController.class))) {
+        if (NearbyLink.ownsNearby(receiver)) {
             Object session=NearbyLink.castSession();
             Object video=PlaybackPresenter.instance(ctx).getVideo();
             new YourTubeDialog.Builder(ctx).setTitle("YourTube Mobile")
@@ -102,7 +108,6 @@ public final class CastIcon extends View {
                 .setNegativeButton("Cancel",null).show();
             return;
         }
-        RemoteController receiver = PlaybackPresenter.instance(ctx).getController(RemoteController.class);
         if (receiver!=null && (receiver.isDisconnectingDevice() || receiver.isReconnectingDevice())) {
             updateReceiver(receiver);
             new YourTubeDialog.Builder(ctx).setTitle("Casting").setMessage(getContentDescription().toString())

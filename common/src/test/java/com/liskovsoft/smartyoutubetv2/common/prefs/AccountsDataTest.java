@@ -1,6 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.common.prefs;
 
 import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
+import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowLooper;
+import java.time.Duration;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.utils.LocalPassword;
 import java.io.File;
@@ -21,7 +28,7 @@ import static org.junit.Assert.*;
 public class AccountsDataTest {
     @Before public void resetPreferences() throws Exception {
         // Each Robolectric application owns a new files directory.
-        for (Class<?> type : new Class<?>[]{AppPrefs.class, GeneralData.class, PlayerData.class}) {
+        for (Class<?> type : new Class<?>[]{AppPrefs.class, VideoStateService.class, GeneralData.class, PlayerData.class}) {
             java.lang.reflect.Field singleton = type.getDeclaredField("sInstance");
             singleton.setAccessible(true);
             singleton.set(null, null);
@@ -204,5 +211,70 @@ public class AccountsDataTest {
         }
         assertTrue(data.savePassword(first,null));
         assertNull(new AccountsData(prefs).passwordFor(first));
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void resumeByIdUsesLatestCardOrLinkEvenAfterSeekingBackwards() {
+        VideoStateService states = VideoStateService.instance(RuntimeEnvironment.getApplication());
+        Video card = Video.from("abcdefghijk");
+        card.itemType = MediaItem.TYPE_VIDEO;
+        Video link = Video.from(card.videoId);
+        assertNotEquals(card, link);
+        states.save(new State(card, 120_000, 600_000));
+        states.save(new State(link, 240_000, 600_000));
+        assertEquals(240_000, states.getByVideoId(card.videoId).positionMs);
+        states.save(new State(card, 180_000, 600_000));
+        assertEquals(180_000, states.getByVideoId(link.videoId).positionMs);
+        ShadowLooper.shadowMainLooper().idleFor(Duration.ofSeconds(11));
+        states.onProfileChanged();
+        assertEquals(180_000, states.getByVideoId(link.videoId).positionMs);
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void progressAndClearSurviveImmediateSwitchesBetweenAccountsSharingSettings() {
+        AppPrefs profiles = AppPrefs.instance(RuntimeEnvironment.getApplication());
+        profiles.enableMultiProfiles(false);
+        profiles.onAccountChanged(profile(1));
+        VideoStateService states = VideoStateService.instance(RuntimeEnvironment.getApplication());
+        Video card = Video.from("abcdefghijk");
+        states.save(new State(card, 120_000, 600_000));
+        profiles.onAccountChanged(profile(2));
+        assertNull(states.getByVideoId(card.videoId));
+        ShadowLooper.shadowMainLooper().idleFor(Duration.ofSeconds(11));
+        assertTrue(android.text.TextUtils.isEmpty(profiles.getStateUpdaterData()));
+        states.save(new State(card, 240_000, 600_000));
+        states.persistNow();
+        profiles.onAccountChanged(profile(1));
+        assertEquals(120_000, states.getByVideoId(card.videoId).positionMs);
+        states.clear();
+        profiles.onAccountChanged(profile(2));
+        assertEquals(240_000, states.getByVideoId(card.videoId).positionMs);
+        profiles.onAccountChanged(profile(1));
+        assertNull(states.getByVideoId(card.videoId));
+    }
+
+    @Test public void disablingCaptionsClearsRepeatedSelectionsAndLegacyDuplicates() {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        PlayerData player = PlayerData.instance(app);
+        player.setSubtitlesPerChannelEnabled(true);
+        player.enableSubtitlesPerChannel("A");
+        player.enableSubtitlesPerChannel("A");
+        player.enableSubtitlesPerChannel("B");
+        player.disableSubtitlesPerChannel("A");
+        assertFalse(player.isSubtitlesPerChannelEnabled("A"));
+        assertTrue(player.isSubtitlesPerChannelEnabled("B"));
+        player.beforeProfileChange();
+        String key = "video_player_data";
+        String[] saved = Helpers.splitData(prefs.getProfileData(key));
+        saved[54] = Helpers.mergeArray("A", "A", "B");
+        assertTrue(prefs.setProfileData(key, Helpers.mergeData((Object[]) saved)));
+        player.onProfileChanged();
+        assertTrue(player.isSubtitlesPerChannelEnabled("A"));
+        player.disableSubtitlesPerChannel("A");
+        player.beforeProfileChange();
+        player.onProfileChanged();
+        assertFalse(player.isSubtitlesPerChannelEnabled("A"));
+        assertTrue(player.isSubtitlesPerChannelEnabled("B"));
     }
 }

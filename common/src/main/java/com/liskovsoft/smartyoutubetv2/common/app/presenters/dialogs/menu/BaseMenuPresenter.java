@@ -464,11 +464,13 @@ public abstract class BaseMenuPresenter extends BasePresenter<Void> {
             return;
         }
 
+        com.liskovsoft.mediaserviceinterfaces.oauth.Account owner = mServiceManager.getSelectedAccount();
+        long revision = mServiceManager.historyRevision();
         getDialogPresenter().appendSingleButton(
                 UiOptionItem.from(getContext().getString(R.string.clear_history),
                         optionItem -> AppDialogUtil.showConfirmationDialog(getContext(),
                                 getContext().getString(R.string.clear_history), () -> {
-                                    mServiceManager.clearHistory(getContext(), () -> {
+                                    mServiceManager.clearHistory(getContext(), owner, revision, () -> {
                                         getDialogPresenter().closeDialog();
                                         presenter.refresh();
                                     });

@@ -1667,6 +1667,8 @@ final class YourTubeSurface extends LinearLayout {
             describeIfChanged(play,wanted ? player.getPlayer().isPlaying()?"Pause":"Pause while buffering" : "Play");
             textIfChanged(position,HomeLayoutPolicy.position(ms,duration,video.isLive));
         }
+        // Background playback can stop without another window focus change.
+        RepoUpdates.retryOffer(host);
         postDelayed(tick,1500);
     }
 }

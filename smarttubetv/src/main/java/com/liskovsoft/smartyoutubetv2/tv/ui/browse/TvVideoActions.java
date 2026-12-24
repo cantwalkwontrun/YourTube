@@ -80,7 +80,7 @@ public final class TvVideoActions {
             if(duration<=0)return true;
             MediaServiceManager.instance().updateHistory(video,duration);
             video.markFullyViewed();
-            VideoStateService.instance(host).save(new VideoStateService.State(video,duration));
+            VideoStateService.instance(host).save(new VideoStateService.State(video,duration,duration));
             Playlist.instance().sync(video);
             refresh.run();
             Toast.makeText(host,"Marked as watched",Toast.LENGTH_SHORT).show();

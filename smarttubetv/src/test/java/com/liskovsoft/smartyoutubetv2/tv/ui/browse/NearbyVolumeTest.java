@@ -42,4 +42,23 @@ public class NearbyVolumeTest {
         keys.clear();
         assertEquals(0,keys.poll(501));
     }
+
+    @Test public void expiredInitialPressCannotSuppressFreshHeldRepeat(){
+        keys.key(1,true,1000,1000,0,true,true);
+        keys.key(1,true,1000,1500,1,true,true);
+        assertEquals(1,keys.poll(1501));
+        assertEquals(0,keys.poll(1501));
+    }
+    @Test public void liveInitialPressStillCoalescesARepeatAtTheExpiryBoundary(){
+        keys.key(-1,true,1000,1000,0,true,true);
+        keys.key(-1,true,1000,1400,1,true,true);
+        assertEquals(-1,keys.poll(1400));
+        assertEquals(0,keys.poll(1400));
+    }
+    @Test public void expiredBackgroundStepsCannotSuppressFreshOppositeTap(){
+        for(int i=0;i<4;i++)keys.remote(1,1000+110*i,true);
+        keys.remote(-1,1800,true);
+        assertEquals(-1,keys.poll(1801));
+        assertEquals(0,keys.poll(1801));
+    }
 }

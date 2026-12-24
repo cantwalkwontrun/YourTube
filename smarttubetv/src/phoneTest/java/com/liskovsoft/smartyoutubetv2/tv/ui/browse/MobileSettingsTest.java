@@ -2,7 +2,13 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons;
+import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorRules;
 import android.view.*;
 import android.widget.*;
 import java.lang.reflect.*;
@@ -125,5 +131,62 @@ public class MobileSettingsTest {
             }
         }
         return null;
+    }
+
+    @Test public void advancedMarkerOnlyOverridesHiddenCategoryMarker() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        SponsorBlockData sb = SponsorBlockData.instance(app);
+        Video video = Video.from("abcdefghijk");
+        video.playDownload = true;
+        video.offlineSegments = java.util.Collections.singletonList(new SponsorSegment() {
+            public long getStartMs() { return 10_000; }
+            public long getEndMs() { return 20_000; }
+            public String getCategory() { return "sponsor"; }
+            public String getAction() { return "skip"; }
+        });
+        int[] markers = {-1};
+        PlaybackView view = (PlaybackView) Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+                new Class<?>[]{PlaybackView.class}, (proxy, method, args) -> {
+            switch (method.getName()) {
+                case "isEngineInitialized": return true;
+                case "getDurationMs": return 90_000L;
+                case "getPositionMs": return 0L;
+                case "isPlaying": return false;
+                case "setSponsorMarkers":
+                    markers[0] = args[0] == null ? -1 : ((java.util.List<?>) args[0]).size();
+                    break;
+            }
+            return null;
+        });
+        SponsorBlockController controller = new SponsorBlockController() {
+            @Override public android.content.Context getContext() { return app; }
+            @Override public Video getVideo() { return video; }
+            @Override public PlaybackView getPlayer() { return view; }
+        };
+        try {
+            sb.setSponsorBlockEnabled(true);
+            sb.setAction("sponsor", SponsorBlockData.ACTION_SKIP_ONLY);
+            sb.disableColorMarker("sponsor");
+            for (String category : new String[]{"intro", "sponsor"}) {
+                JSONObject predicate = new JSONObject().put("kind", "check").put("attribute", "category")
+                        .put("operator", "==").put("value", category);
+                JSONObject rule = new JSONObject().put("predicate", predicate)
+                        .put("yourTubeAction", SponsorBlockData.ACTION_DO_NOTHING);
+                assertTrue(prefs.setProfileData(SponsorRules.KEY, new JSONArray().put(rule).toString()));
+                controller.onVideoLoaded(video);
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertEquals("sponsor".equals(category) ? 1 : 0, markers[0]);
+            }
+            // A segment below the minimum stays hidden even when the predicate would match.
+            sb.setIgnoredDurationMs(15_000);
+            controller.refresh();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(0, markers[0]);
+        } finally {
+            controller.onEngineReleased();
+            prefs.setProfileData(SponsorRules.KEY, "[]");
+            sb.resetPlaybackDefaults();
+        }
     }
 }

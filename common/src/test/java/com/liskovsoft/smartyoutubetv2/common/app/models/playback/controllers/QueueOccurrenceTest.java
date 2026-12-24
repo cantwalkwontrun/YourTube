@@ -199,4 +199,93 @@ public class QueueOccurrenceTest {
         assertFalse(queue.restoreTail(Arrays.asList(first,null)));
         assertEquals(2,queue.getAllAfterCurrent().size());
     }
+
+    @Test public void repeatWrapsWhenTheSameBrowseCardWasQueuedAgain() {
+        Video a=Video.from("a"), b=Video.from("b");
+        queue.setCurrent(a);
+        queue.setCurrent(b);
+        assertTrue(queue.schedule(a,false));
+        assertTrue(queue.queueControl(queue.orderRevision(),"loopQueue"));
+        queue.setCurrent(queue.getNext());
+        assertEquals(3,queue.currentPosition());
+        queue.setCurrent(queue.getNext());
+        assertEquals(1,queue.currentPosition());
+        assertSame(b,queue.getNext());
+    }
+
+    private static Video savedDownload(String id,String owner){
+        Video v=Video.from(id);
+        v.playDownload=true;
+        v.downloadOwner=owner;
+        v.offlineSegments=java.util.Collections.emptyList();
+        return v;
+    }
+
+    @Test public void deletingDownloadsUpdatesBothCursorsAndKeepsStreamsAndOtherOwners(){
+        Video a=savedDownload("a","one"), b=savedDownload("b","one");
+        Video c=savedDownload("c","one"), d=savedDownload("d","one");
+        Video stream=Video.from("a"), foreign=savedDownload("c","two");
+        Video playing=Video.from("playing");
+        queue.setCurrent(Video.from(a));
+        queue.setCurrent(playing);
+        queue.restoreTail(Arrays.asList(Video.from(c),stream,foreign));
+        queue.openDownloads(Arrays.asList(a,b,c,d),b);
+        assertSame(c,queue.getAllAfterCurrent().get(0));
+        long revision=queue.orderRevision();
+        assertFalse(queue.removeDeletedDownloads("other",java.util.Collections.singleton("c"),true));
+        assertEquals(revision,queue.orderRevision());
+        assertTrue(queue.removeDeletedDownloads("one",new java.util.HashSet<>(Arrays.asList("a","c")),true));
+        assertEquals(revision+1,queue.orderRevision());
+        assertSame(b,queue.getCurrent());
+        assertEquals(1,queue.currentPosition());
+        assertSame(d,queue.getAllAfterCurrent().get(0));
+        queue.resumeStreamingQueue();
+        assertSame(playing,queue.getCurrent());
+        assertEquals(1,queue.currentPosition());
+        assertEquals(3,queue.queueSize());
+        assertSame(stream,queue.getNext());
+        assertSame(foreign,queue.getAll().get(2));
+    }
+
+    @Test public void replacementDownloadDoesNotReviveDeletedFileInParkedQueue(){
+        Video original=savedDownload("a","one"), replacement=savedDownload("a","one");
+        Video stream=Video.from("stream");
+        queue.setCurrent(original);
+        queue.schedule(stream,false);
+        queue.removeDeletedDownloads("one",java.util.Collections.singleton("a"),true);
+        assertSame(original,queue.getCurrent());
+        queue.openDownloads(Arrays.asList(replacement),replacement);
+        assertSame(replacement,queue.getCurrent());
+        queue.resumeStreamingQueue();
+        assertNull(queue.getCurrent());
+        assertEquals(1,queue.queueSize());
+        assertSame(stream,queue.getAll().get(0));
+    }
+
+    @Test public void deletedPlayingFileRetiresOnAdvanceAndCannotLoopBack(){
+        Video a=savedDownload("a","one"), b=savedDownload("b","one"), c=savedDownload("c","one");
+        queue.openDownloads(Arrays.asList(a,b,c),a);
+        assertTrue(queue.queueControl(queue.orderRevision(),"loopQueue"));
+        queue.removeDeletedDownloads("one",new java.util.HashSet<>(Arrays.asList("a","b")),true);
+        assertSame(a,queue.getCurrent());
+        assertSame(c,queue.getNext());
+        queue.setCurrent(c);
+        assertSame(c,queue.getCurrent());
+        assertNull(queue.getPrevious());
+        assertFalse(queue.isLoopingQueue());
+        assertNull(queue.getNext());
+        assertTrue(queue.removeDeletedDownloads("one",java.util.Collections.singleton("c"),false));
+        assertEquals(0,queue.queueSize());
+    }
+
+    @Test public void closingDeletedPlayingFileLeavesOnlyTheRemainingDownloads(){
+        Video a=savedDownload("a","one"), b=savedDownload("b","one");
+        queue.openDownloads(Arrays.asList(a,b),a);
+        queue.removeDeletedDownloads("one",java.util.Collections.singleton("a"),true);
+        assertSame(a,queue.getCurrent());
+        queue.finishDeletedDownload();
+        assertNull(queue.getCurrent());
+        assertEquals(1,queue.queueSize());
+        assertSame(b,queue.getAll().get(0));
+    }
 }

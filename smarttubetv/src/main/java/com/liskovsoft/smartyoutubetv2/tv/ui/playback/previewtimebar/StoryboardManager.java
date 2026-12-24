@@ -55,6 +55,8 @@ public class StoryboardManager {
         mSeekPositions = null;
         mStoryboard = null;
         mCachedImageNums.clear();
+        mCurrentImgNum = -1;
+        mSeekDirection = DIRECTION_RIGHT;
 
         RxHelper.disposeActions(mFormatAction);
 
@@ -142,6 +144,8 @@ public class StoryboardManager {
 
         //Log.d(TAG, "Loading preview. Position: %s, groupNum: %s, groupDurationMS: %s, groupSize", currentPosition, groupNum, mStoryboard.getGroupDurationMS(), size);
 
+        // A thumbnail can finish after the storyboard was cleared or replaced.
+        long[] positions = mSeekPositions;
         Glide.with(mContext)
                 .asBitmap()
                 .load(mStoryboard.getGroupUrl(groupNum))
@@ -152,7 +156,7 @@ public class StoryboardManager {
                     @Override
                     public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
                         //Log.d(TAG, "onPreviewLoaded: image hashCode: %s", resource.hashCode());
-                        callback.onBitmapLoaded(resource);
+                        if (mSeekPositions == positions) callback.onBitmapLoaded(resource);
                     }
 
                     @Override

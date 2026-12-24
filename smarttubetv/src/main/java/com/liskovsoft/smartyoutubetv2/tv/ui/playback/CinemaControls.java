@@ -830,6 +830,21 @@ final class CinemaControls extends FrameLayout {
             }
             return true;
         }
+        // Compact controls hold focus outside the Leanback grid that normally receives digits.
+        if (e.getAction()==ACTION_DOWN && key>=KEYCODE_0 && key<=KEYCODE_9) {
+            if (e.getRepeatCount()>0) return consumed.indexOfKey(key)>=0;
+            consumed.delete(key);
+            if (getVisibility()!=VISIBLE || !playerData.isNumberKeySeekEnabled()) return false;
+            consumed.put(key,true);
+            if (validTarget() && player.getDurationMs()>0) {
+                resetInteraction();
+                finishSeek(false);
+                // The existing number handler seeks but returns false. Own the release here.
+                player.handleMappedButton(key);
+                update();
+            }
+            return true;
+        }
         if (e.getAction()!=ACTION_DOWN || (!ok && !side && !vertical && key!=KEYCODE_BACK && key!=KEYCODE_MENU)) return false;
         if (e.getRepeatCount()>0) {
             if (activeKey!=key || !side) return consumed.indexOfKey(key)>=0 || getVisibility()==VISIBLE;

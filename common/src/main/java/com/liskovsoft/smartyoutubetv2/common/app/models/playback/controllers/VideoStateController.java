@@ -54,15 +54,29 @@ public class VideoStateController extends BasePlayerController {
      * Fired after user clicked on video in browse activity<br/>
      * or video is opened from the intent
      */
-    // The Nearby receiver may be commanded before an engine exists, or while
-    // the previous engine still belongs to a different occurrence of the same ID.
+    // Keep the latest explicit command for this occurrence until tracks attach.
+    // Player state changes alone cannot distinguish a command from initial buffering.
     private Video attaching;
-    private Boolean nearbyPlay;
+    private Boolean pendingPlay;
+
+    private boolean deferPlayIfAttaching(boolean play) {
+        if (!isAttaching()) return false;
+        pendingPlay = play;
+        return true;
+    }
 
     public boolean deferNearbyPlay(boolean play) {
-        if (attaching == null || attaching != getVideo()) return false;
-        nearbyPlay = play;
-        return true;
+        return deferPlayIfAttaching(play);
+    }
+
+    @Override
+    public void onPlayClicked() {
+        deferPlayIfAttaching(true);
+    }
+
+    @Override
+    public void onPauseClicked() {
+        deferPlayIfAttaching(false);
     }
 
     public boolean isAttaching() {
@@ -71,8 +85,9 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onNewVideo(Video item) {
+        // The loader can retry the same occurrence before its first tracks attach.
+        if (attaching != item) pendingPlay = null;
         attaching = item;
-        nearbyPlay = null;
         if (item == null) {
             return;
         }
@@ -256,7 +271,7 @@ public class VideoStateController extends BasePlayerController {
         restoreState();
         if (attaching == item) {
             attaching = null;
-            nearbyPlay = null;
+            pendingPlay = null;
         }
     }
 
@@ -409,8 +424,9 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onFinish() {
+        Playlist.instance().finishDeletedDownload();
         attaching = null;
-        nearbyPlay = null;
+        pendingPlay = null;
         Utils.removeCallbacks(mUpdateHistory);
         mIncognito = false;
         CastJournal.privatePlayback(false);
@@ -636,7 +652,7 @@ public class VideoStateController extends BasePlayerController {
 
         if (!mIsPlayBlocked) {
             RemoteController remote = getController(RemoteController.class);
-            boolean playEnabled = attaching == item && nearbyPlay != null ? nearbyPlay : isPlayEnabled();
+            boolean playEnabled = attaching == item && pendingPlay != null ? pendingPlay : isPlayEnabled();
             if (remote != null && remote.pausePending(item)) playEnabled = false;
             getPlayer().setPlayWhenReady(playEnabled);
             if (!getPlayer().isOverlayShown()) {

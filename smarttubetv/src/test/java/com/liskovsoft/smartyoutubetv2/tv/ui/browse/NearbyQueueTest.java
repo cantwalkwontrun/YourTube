@@ -52,7 +52,7 @@ public class NearbyQueueTest {
 
     @Test public void reconnectDropsOpensBehindPendingEdits() throws Exception {
         java.util.Queue<JSONObject> pending=new java.util.concurrent.ArrayBlockingQueue<>(24);
-        for(String name:new String[]{"add","open","openRow","seek","clearQueue","editRow","first"})
+        for(String name:new String[]{"add","open","openRow","seek","clearQueue","clearUpcoming","editRow","first"})
             pending.add(new JSONObject().put("action",name));
         NearbyQueue.expirePlayback(pending);
         for(String name:new String[]{"add","editRow","first"})
@@ -111,5 +111,13 @@ public class NearbyQueueTest {
             NearbyQueue.receive(new DataInputStream(new ByteArrayInputStream(data,0,data.length-1)));
             fail("Incomplete queue accepted");
         }catch(EOFException expected){}
+    }
+
+    @Test public void replacementTvCannotConfirmAnOldEdit() throws Exception {
+        JSONObject tv=new JSONObject().put("receiver","tv").put("revision",8);
+        assertTrue(NearbyQueue.sameQueue("tv",8,tv));
+        assertFalse(NearbyQueue.sameQueue("other",8,tv));
+        assertFalse(NearbyQueue.sameQueue("tv",7,tv));
+        assertFalse(NearbyQueue.sameQueue("",8,new JSONObject()));
     }
 }

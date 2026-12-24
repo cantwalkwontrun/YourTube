@@ -1,10 +1,9 @@
 package com.liskovsoft.youtubeapi.search;
 
 import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
+import org.json.JSONObject;
 
 public class SearchApiHelper {
-    private static final String FIRST_SEARCH = "\"query\":\"%s\"";
-    private static final String FIRST_SEARCH_EXT = "\"query\":\"%s\",\"params\":\"%s\"";
     private static final String CONTINUATION_SEARCH = "\"continuation\":\"%s\"";
 
     public static String getSearchQuery(String searchText) {
@@ -12,10 +11,7 @@ public class SearchApiHelper {
     }
 
     public static String getSearchQuery(String searchText, int options) {
-        String params = SearchFilterHelper.toParams(options);
-        String search = params != null ?
-                String.format(FIRST_SEARCH_EXT, escape(searchText), params) : String.format(FIRST_SEARCH, escape(searchText));
-        return PostDataHelper.createQueryTV(search);
+        return PostDataHelper.createQueryTV(searchFields(searchText, options));
     }
 
     /**
@@ -28,9 +24,9 @@ public class SearchApiHelper {
         return PostDataHelper.createQueryTV(continuation);
     }
 
-    private static String escape(String text) {
-        return text
-                .replaceAll("'", "\\\\'")
-                .replaceAll("\"", "\\\\\"");
+    private static String searchFields(String searchText, int options) {
+        String query = "\"query\":" + JSONObject.quote(searchText);
+        String params = SearchFilterHelper.toParams(options);
+        return params == null ? query : query + ",\"params\":" + JSONObject.quote(params);
     }
 }

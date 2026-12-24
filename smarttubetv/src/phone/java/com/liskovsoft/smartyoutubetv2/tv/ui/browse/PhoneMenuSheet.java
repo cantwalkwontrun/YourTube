@@ -27,7 +27,20 @@ final class PhoneMenuSheet extends ScrollView {
         View content = getChildAt(0);
         if (content == null) return super.dispatchTouchEvent(event);
         float x = event.getRawX(), y = event.getRawY();
-        switch (event.getActionMasked()) {
+        int action = event.getActionMasked();
+        float dy = y - originY;
+        // A fast swipe can cross touch slop only on UP. Cancel the row before it clicks.
+        if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
+                && !ignore && !dragging && !canScrollVertically(-1)
+                && dy > slop && dy > Math.abs(x - originX)) {
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            offset = PhoneMotion.grab(content);
+            dragging = true;
+        }
+        switch (action) {
             case MotionEvent.ACTION_DOWN:
                 originX = x;
                 originY = y;
@@ -39,16 +52,6 @@ final class PhoneMenuSheet extends ScrollView {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (ignore) break;
-                float dy = y - originY;
-                if (!dragging && !canScrollVertically(-1) && dy > slop && dy > Math.abs(x - originX)) {
-                    // Cancel the pressed action (including destructive rows) before moving the sheet.
-                    MotionEvent cancel = MotionEvent.obtain(event);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
-                    offset = PhoneMotion.grab(content);
-                    dragging = true;
-                }
                 if (dragging) {
                     content.setTranslationY(Math.max(0, offset + dy - slop));
                     return true;

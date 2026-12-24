@@ -83,6 +83,7 @@ public class QueueTransitionsTest {
     }
 
     @Before public void prepare() {
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(org.robolectric.RuntimeEnvironment.getApplication());
         reset();
         queue.setCurrent(start);
         queue.replaceUpcoming(start, Arrays.asList(first, middle, last));
@@ -256,5 +257,26 @@ public class QueueTransitionsTest {
             retry.setAccessible(true);
             return (Runnable) retry.get(this);
         }
+    }
+
+    @Test public void nearbyNextWrapsWithoutMetadataOrReinsertingHistory() {
+        queue.clear();
+        queue.setCurrent(start);
+        queue.schedule(first, false);
+        assertTrue(queue.queueControl(queue.orderRevision(), "loopQueue"));
+        queue.setCurrent(first);
+        assertFalse(start.fromQueue);
+        assertFalse(start.belongsToPlaybackQueue());
+        VideoLoaderController loader = new VideoLoaderController() {
+            @Override public PlaybackView getPlayer() { return null; }
+        };
+        Video next = queue.selectNextQueueRow();
+        assertSame(start, next);
+        loader.onNewVideo(next);
+        queue.setCurrent(next);
+        assertEquals(2, queue.queueSize());
+        assertEquals(1, queue.currentPosition());
+        assertSame(first, queue.getNext());
+        assertFalse(start.fromQueue);
     }
 }

@@ -44,7 +44,7 @@ public interface ActionsApi {
 
     @Headers("Content-Type: application/json")
     @POST("https://www.youtube.com/youtubei/v1/history/clear_watch_history")
-    Call<Void> clearWatchHistory(@Body String historyQuery);
+    Call<Void> clearWatchHistory(@retrofit2.http.HeaderMap java.util.Map<String, String> headers, @Body String historyQuery);
 
     @Headers("Content-Type: application/json")
     @POST("https://www.youtube.com/youtubei/v1/history/clear_search_history")

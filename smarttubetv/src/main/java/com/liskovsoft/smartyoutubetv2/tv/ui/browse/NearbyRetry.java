@@ -16,6 +16,14 @@ final class NearbyRetry {
         return failures<DELAYS_MS.length?DELAYS_MS[failures++]:-1;
     }
 
+    enum Recovery { INACTIVE, PERMISSION, RETRY, NONE }
+
+    static Recovery recovery(boolean enabled,boolean permitted,boolean hasLink,boolean paused){
+        if(!enabled)return Recovery.INACTIVE;
+        if(!permitted)return Recovery.PERMISSION;
+        return !hasLink || paused ? Recovery.RETRY : Recovery.NONE;
+    }
+
     // Keep the prior session for an explicit retry without trapping local playback.
     static boolean routesToTv(boolean phone,boolean casting,boolean paused){
         return casting && !(phone && paused);

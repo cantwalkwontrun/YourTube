@@ -100,4 +100,14 @@ public class PhonePagesTest {
         feed.removeViewAt(1);
         assertEquals(135,saved.resolve(feed));
     }
+
+    @Test public void refreshingAPlaylistKeepsOneBackStepAndItsPosition(){
+        PhonePages pages=new PhonePages();
+        PhonePages.Page results=pages.visit(PhonePages.PLAYLIST_RESULTS,"mix");
+        PhonePages.Page playlist=pages.visit(6,"");
+        playlist.position=new PhonePages.Position(320,"track",4);
+        for(int i=0;i<3;i++)assertSame(playlist,pages.visit(6,""));
+        assertEquals(320,pages.current.position.y);
+        assertSame(results,pages.back(2));
+    }
 }

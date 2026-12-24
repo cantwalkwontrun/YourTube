@@ -106,4 +106,30 @@ public class SegmentClockExtraTest {
         assertEquals(101, SegmentClock.wallTime(101, 0f));
         assertEquals(51, SegmentClock.wallTime(101, 2f));
     }
+
+    @Test public void mergedRunHonorsLaterNotificationAndStopsAtGap() {
+        SponsorSegment past = segment(0, 100, 1000);
+        SponsorSegment silent = segment(100, 200, 1000);
+        SponsorSegment adjacent = segment(200, 300, 1000);
+        SponsorSegment later = segment(301, 400, 1000);
+        List<SponsorSegment> run = Arrays.asList(past, silent, adjacent, later);
+        long end = SegmentClock.endOfRun(run, 100, 1000);
+        assertEquals(300, end);
+        java.util.Set<SponsorSegment> notices = new java.util.HashSet<>(Arrays.asList(past, later));
+        assertNull(SegmentClock.firstNotice(run, notices, 100, end));
+        notices.add(adjacent);
+        assertSame(adjacent, SegmentClock.firstNotice(run, notices, 100, end));
+        notices.add(silent);
+        assertSame(silent, SegmentClock.firstNotice(run, notices, 100, end));
+    }
+
+    @Test public void mergedNoticeExcludesConsumedSegmentsInsideAnActiveSkip() {
+        SponsorSegment outer = segment(100, 400, 1000);
+        SponsorSegment consumed = segment(150, 200, 1000);
+        SponsorSegment active = segment(200, 300, 1000);
+        List<SponsorSegment> run = Arrays.asList(outer, active);
+        java.util.Set<SponsorSegment> notices = new java.util.HashSet<>(Arrays.asList(consumed, active));
+        assertSame(active, SegmentClock.firstNotice(run, notices, 100, 400));
+        assertNull(SegmentClock.firstNotice(run, notices, 300, 400));
+    }
 }

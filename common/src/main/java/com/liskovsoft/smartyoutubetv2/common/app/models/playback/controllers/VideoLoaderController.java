@@ -234,7 +234,8 @@ public class VideoLoaderController extends BasePlayerController {
 
     @Override
     public boolean onKeyDown(int keyCode) {
-        Utils.removeCallbacks(mRestartEngine);
+        // The player passes -1 to refresh the controls timer after a handled input.
+        if (keyCode != -1) Utils.removeCallbacks(mRestartEngine);
 
         return false;
     }
@@ -315,17 +316,19 @@ public class VideoLoaderController extends BasePlayerController {
         if (next != null) {
             openVideoInt(next);
         } else if (!current.isSynced) { // Maybe there's nothing left. E.g. when casting from phone
-            // Wait in a loop while suggestions have been loaded...
-            if (!current.isRemote && metadataWaits++>=6) {
-                getPlayer().setPlayWhenReady(false);
-                return;
-            }
-            if (showLoadingMsg && (current.isRemote || metadataWaits==1)) {
+            if (showLoadingMsg && metadataWaits == 0) {
                 MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
             }
-            // Short videos next fix (suggestions aren't loaded yet)
+            // Only count scheduled end retries. The sender's metadata can fail permanently.
             if (getPlayer() != null && getPlayer().getDurationMs() > 0 &&
                     Math.abs(getPlayer().getDurationMs() - getPlayer().getPositionMs()) < 100) {
+                if (metadataWaits >= 6) {
+                    Utils.removeCallbacks(mMetadataSync);
+                    mMetadataSync = null;
+                    getPlayer().setPlayWhenReady(false);
+                    return;
+                }
+                metadataWaits++;
                 retryEnd(current, 1_000, 99);
             }
         }

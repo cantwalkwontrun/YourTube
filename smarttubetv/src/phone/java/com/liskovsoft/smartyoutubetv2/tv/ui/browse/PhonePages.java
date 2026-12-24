@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.view.View;
 import android.widget.LinearLayout;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -44,6 +45,21 @@ final class PhonePages {
         com.liskovsoft.mediaserviceinterfaces.data.MediaGroup historyCursor;
         int channelOffset;
         PhoneChannelHeader.Data channel;
+        MediaItem playlist;
+
+        String channelSourceId(){
+            // Keep the original query as the navigation key after resolving the uploader.
+            return query.startsWith("video:") && channel!=null && channel.id!=null && channel.id.startsWith("UC")
+                    ?channel.id:query;
+        }
+
+        boolean samePlaylist(MediaItem selection){
+            // Retry and appearance changes reuse the page without a new selection.
+            if(selection==null || selection==playlist)return true;
+            String id=selection.getPlaylistId();
+            return playlist!=null && id!=null && !id.isEmpty() && id.equals(playlist.getPlaylistId());
+        }
+
         final PhoneFeed feed=new PhoneFeed();
         long subscriptionRevision = -1;
         void refreshSubscriptions(long revision) {
@@ -69,15 +85,17 @@ final class PhonePages {
         if(home!=null){home.items.clear();home.feed.reset();home.position=null;}
     }
 
-    Page visit(int number,String query){
+    Page visit(int number,String query){return visit(number,query,null);}
+    Page visit(int number,String query,MediaItem playlist){
         Page next=new Page(number,query);
+        next.playlist=playlist;
         if(next.tab()){
             parents.clear();
             if(tabs[number]==null)tabs[number]=next;
             return current=tabs[number];
         }
         if(current!=null){
-            if(current.number==number && current.query.equals(query) && number!=6)return current;
+            if(current.number==number && current.query.equals(query) && current.samePlaylist(playlist))return current;
             // Refining an inline search should keep Back one step from the original feed.
             if(current.number==number && (number==HistorySearch.PAGE || number==PLAYLIST_RESULTS ||
                     (number==0 && !current.query.isEmpty())))return current=next;

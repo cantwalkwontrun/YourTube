@@ -772,7 +772,14 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                     return false;
                 }
 
-                return super.dispatchSetPlayWhenReady(player, playWhenReady);
+                if (player != mPlayer) return false;
+                // A session command can arrive before the first tracks of the next video.
+                if (mPlaybackPresenter.getPlayer() == PlaybackFragment.this && getVideo() == mPlaybackPresenter.getVideo()) {
+                    if (playWhenReady) mPlaybackPresenter.onPlayClicked();
+                    else mPlaybackPresenter.onPauseClicked();
+                }
+                PlaybackFragment.this.setPlayWhenReady(playWhenReady);
+                return true;
             }
         });
     }
@@ -1772,6 +1779,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void resetPlayerState() {
         mExoPlayerController.resetPlayerState();
+        // Metadata for the next video may be delayed or unavailable.
+        androidx.leanback.widget.PlaybackSeekDataProvider provider = previews();
+        if (provider instanceof StoryboardSeekDataProvider) {
+            ((StoryboardSeekDataProvider) provider).init(null, 0);
+        }
         // Hide last frame of the previous video
         showBackgroundColor(R.color.player_background);
         setChatReceiver(null);

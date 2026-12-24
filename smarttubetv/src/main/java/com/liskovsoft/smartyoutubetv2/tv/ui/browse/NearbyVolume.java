@@ -32,6 +32,7 @@ final class NearbyVolume {
             if(!active || !hold || now-last[i]<110)return CONSUMED;
         }
         last[i]=now;
+        discardExpired(now);
         if(pending.size()<(repeats==0?4:1))pending.addLast(new Step(direction,now));
         return direction;
     }
@@ -47,15 +48,20 @@ final class NearbyVolume {
         if(repeat && gap<110)return;
         lastRemote=now;
         lastDirection=direction;
+        discardExpired(now);
         if(pending.size()<4)pending.addLast(new Step(direction,now));
     }
     synchronized boolean ready(){return !pending.isEmpty();}
-    synchronized int poll(long now){
+    private void discardExpired(long now){
         while(!pending.isEmpty()){
-            Step step=pending.removeFirst();
-            if(now>=step.at && now-step.at<=400)return step.direction;
+            long at=pending.getFirst().at;
+            if(now>=at && now-at<=400)break;
+            pending.removeFirst();
         }
-        return 0;
+    }
+    synchronized int poll(long now){
+        discardExpired(now);
+        return pending.isEmpty()?0:pending.removeFirst().direction;
     }
     synchronized void clear(){pending.clear();lastRemote=-1;}
 }

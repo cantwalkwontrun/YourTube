@@ -80,9 +80,11 @@ public class ActionsService {
         RetrofitHelper.get(wrapper, false);
     }
 
-    public void clearWatchHistory() {
-        Call<Void> wrapper = mActionsApi.clearWatchHistory(ActionsApiHelper.getEmptyQuery());
-        RetrofitHelper.get(wrapper);
+    public void clearWatchHistory(java.util.Map<String, String> headers) {
+        Call<Void> wrapper = mActionsApi.clearWatchHistory(headers, ActionsApiHelper.getEmptyQuery());
+        // Never supplement this owner's headers with a newly selected channel's page ID.
+        com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper.addAuthSkip(wrapper.request());
+        RetrofitHelper.requireMutation(wrapper);
     }
 
     public void clearSearchHistory() {

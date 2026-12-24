@@ -43,4 +43,62 @@ public class UpdateOfferTest {
         assertEquals(install,called[0]);
         assertFalse(d.isShowing());
     }
+
+    @Test public void unfocusedAutomaticOfferWaitsAndLaterDoesNotReopenIt() throws Exception {
+        org.robolectric.android.controller.ActivityController<Activity> controller =
+                Robolectric.buildActivity(Activity.class).setup();
+        Activity host=controller.get();
+        // Robolectric focus changes do not mark the decor window visible on API 28.
+        Object attached=org.robolectric.util.ReflectionHelpers.getField(host.getWindow().getDecorView(),"mAttachInfo");
+        org.robolectric.util.ReflectionHelpers.setField(attached,"mWindowVisibility",View.VISIBLE);
+        android.content.SharedPreferences prefs=host.getSharedPreferences("yourtube_updates",0);
+        String hash=new String(new char[64]).replace((char)0,'a');
+        java.io.File dir=new java.io.File(host.getCacheDir(),"signed-updates");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        java.io.File file=new java.io.File(dir,hash+".apk");
+        assertTrue(file.createNewFile() || file.isFile());
+        int code=com.liskovsoft.smartyoutubetv2.tv.BuildConfig.VERSION_CODE+1;
+        prefs.edit().putString("readyDigest","sha256:"+hash).putInt("readyCode",code)
+                .putString("readyVersion","2.0").putLong("last",System.currentTimeMillis()).apply();
+        controller.windowFocusChanged(false);
+        Dialog before=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        RepoUpdates.offer(host,false,file,code);
+        RepoUpdates.retryOffer(host);
+        assertSame(before,org.robolectric.shadows.ShadowDialog.getLatestDialog());
+        controller.windowFocusChanged(true);
+        RepoUpdates.retryOffer(host);
+        Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue("Activity has focus",host.hasWindowFocus());
+        assertEquals("Decor visible",View.VISIBLE,host.getWindow().getDecorView().getWindowVisibility());
+        assertEquals("2.0",RepoUpdates.ready(host));
+        assertNotSame(before,dialog);
+        assertTrue(dialog.isShowing());
+        find(dialog.getWindow().getDecorView(),"Later").performClick();
+        Dialog dismissed=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        controller.windowFocusChanged(true);
+        RepoUpdates.retryOffer(host);
+        assertFalse(dialog.isShowing());
+        assertSame(dismissed,org.robolectric.shadows.ShadowDialog.getLatestDialog());
+        assertEquals("2.0",RepoUpdates.ready(host));
+
+        controller.windowFocusChanged(false);
+        RepoUpdates.offer(host,false,file,code);
+        RepoUpdates.enable(host,false);
+        RepoUpdates.enable(host,true);
+        controller.windowFocusChanged(true);
+        RepoUpdates.retryOffer(host);
+        assertSame(dismissed,org.robolectric.shadows.ShadowDialog.getLatestDialog());
+
+        controller.windowFocusChanged(false);
+        RepoUpdates.offer(host,false,file,code);
+        prefs.edit().putLong("last",System.currentTimeMillis()-86400001L).apply();
+        controller.windowFocusChanged(true);
+        RepoUpdates.retryOffer(host);
+        assertSame(dismissed,org.robolectric.shadows.ShadowDialog.getLatestDialog());
+        RepoUpdates.offer(host,false,file,code);
+        Dialog immediate=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotSame(dialog,immediate);
+        assertTrue(immediate.isShowing());
+        immediate.dismiss();
+    }
 }

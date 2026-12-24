@@ -36,12 +36,16 @@ public class PlaybackIntentTest {
     private long revision;
     private long position = 30_000;
     private int advances;
+    private int restarts;
     private boolean waiting = true;
     private Video opened;
     private final PlaybackView view = (PlaybackView) Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
             new Class<?>[]{PlaybackView.class}, (proxy, method, args) -> {
                 switch (method.getName()) {
                     case "isEmbed": case "isEmbedMuted": return false;
+                    case "restartEngine": restarts++; return null;
+                    case "isOverlayShown": return false;
+                    case "setVolume": case "setPitch": return null;
                     case "getPlayWhenReady": return ready;
                     case "setPlayWhenReady": ready = (Boolean) args[0]; revision++; return null;
                     case "transportRevision": return revision;
@@ -228,5 +232,83 @@ public class PlaybackIntentTest {
         else if (expected == 0) position -= 1_000;
         retry.run();
         assertEquals(expected, advances);
+    }
+
+    @Test public void sessionPauseDuringBufferingSurvivesTrackAttachment() {
+        checkBufferingCommand(false);
+    }
+
+    @Test public void sessionPlaySupersedesPauseBeforeTrackAttachment() {
+        checkBufferingCommand(true);
+    }
+
+    private void checkBufferingCommand(boolean resume) {
+        video.incognito = true;
+        state.onNewVideo(video);
+        try {
+            assertTrue(state.isAttaching());
+            state.setPlayEnabled(!resume);
+            // ExoPlayer does not report a READY pause while it is still buffering.
+            state.onPauseClicked();
+            view.setPlayWhenReady(false);
+            if (resume) {
+                state.onPlayClicked();
+                view.setPlayWhenReady(true);
+            }
+            state.onNewVideo(video); // Engine retry, same occurrence
+            state.onVideoLoaded(video);
+            assertEquals(resume, ready);
+            assertFalse(state.isAttaching());
+        } finally {
+            state.onFinish();
+        }
+    }
+
+    @Test public void openingCinemaControlsKeepsPendingEngineRetry() {
+        VideoLoaderController loader = new FixtureLoader();
+        org.robolectric.shadows.ShadowLooper main =
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+        loader.restartEngine();
+        loader.onKeyDown(-1);
+        main.idleFor(1_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(1, restarts);
+        loader.restartEngine();
+        loader.onKeyDown(android.view.KeyEvent.KEYCODE_BACK);
+        main.idleFor(1_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(1, restarts);
+        loader.restartEngine();
+        loader.onEngineReleased();
+        main.idleFor(1_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(1, restarts);
+    }
+
+    @Test public void failedCastMetadataStopsPollingAfterSixRetries() throws Exception {
+        video.isRemote = true;
+        video.isSynced = false;
+        VideoLoaderController loader = new FixtureLoader();
+        SuggestionsController suggestions = new SuggestionsController() {
+            @Override public Video getNext() { return null; }
+        };
+        Class<VideoLoaderController> type = VideoLoaderController.class;
+        field(type, "mSuggestionsController").set(loader, suggestions);
+        Method wait = type.getDeclaredMethod("waitMetadataSync", Video.class, boolean.class);
+        wait.setAccessible(true);
+        try {
+            // Manual Next attempts away from the end must not exhaust the automatic retries.
+            for (int i = 0; i < 7; i++) wait.invoke(loader, video, false);
+            assertTrue(ready);
+            assertNull(field(type, "mMetadataSync").get(loader));
+            position = 600_000;
+            for (int i = 0; i < 6; i++) {
+                wait.invoke(loader, video, false);
+                assertTrue(ready);
+                assertNotNull(field(type, "mMetadataSync").get(loader));
+            }
+            wait.invoke(loader, video, false);
+            assertFalse(ready);
+            assertNull(field(type, "mMetadataSync").get(loader));
+        } finally {
+            loader.onEngineReleased();
+        }
     }
 }

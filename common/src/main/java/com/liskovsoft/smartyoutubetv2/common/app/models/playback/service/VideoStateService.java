@@ -31,7 +31,10 @@ public class VideoStateService implements ProfileChangeListener {
     private final AppPrefs mPrefs;
     private static final String DELIM = "&si;";
     private boolean mIsHistoryBroken;
+    private boolean mPersistPending;
     private final Runnable mPersistStateInt = () -> {
+        if (!mPersistPending) return;
+        mPersistPending = false;
         try {
             persistStateInt();
         } catch (OutOfMemoryError e) {
@@ -69,13 +72,15 @@ public class VideoStateService implements ProfileChangeListener {
     }
 
     public State getByVideoId(String videoId) {
+        // A link and a feed card can have different item types for one ID.
+        // Use the last matching entry in the same list snapshot, as mergeProgress does.
+        State latest = null;
         for (State state : mStates) {
             if (Helpers.equals(videoId, state.video.videoId)) {
-                return state;
+                latest = state;
             }
         }
-
-        return null;
+        return latest;
     }
 
     public void removeByVideoId(String videoId) {
@@ -165,12 +170,16 @@ public class VideoStateService implements ProfileChangeListener {
     }
 
     public void persistNow() {
-        Utils.post(mPersistStateInt);
+        schedulePersist(0);
     }
 
     private void persistState() {
-        // Improve memory and disc usage
-        Utils.postDelayed(mPersistStateInt, PERSIST_DELAY_MS);
+        schedulePersist(PERSIST_DELAY_MS);
+    }
+
+    private void schedulePersist(long delayMs) {
+        mPersistPending = true;
+        Utils.postDelayed(mPersistStateInt, delayMs);
     }
 
     public static class State {
@@ -262,6 +271,14 @@ public class VideoStateService implements ProfileChangeListener {
 
             return false;
         }
+    }
+
+    @Override
+    public void beforeProfileChange() {
+        // Both the history file and the in-memory list change with the profile.
+        // Finish any pending save while they still belong to the outgoing account.
+        Utils.removeCallbacks(mPersistStateInt);
+        mPersistStateInt.run();
     }
 
     @Override

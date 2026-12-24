@@ -5,6 +5,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Manages a playlist of videos.
@@ -120,6 +121,12 @@ public class Playlist {
     }
 
     private void changed() {
+        // The open file can finish playing. Once we leave it, Previous and repeat
+        // must not reopen the deleted file or discard a fresh copy with the same ID.
+        if (deletedPlaying != null && deletedPlaying != getCurrent()) {
+            pruneDownloads(row -> row == deletedPlaying, false);
+            deletedPlaying = null;
+        }
         if (mPlaylist.size() < 2) loopQueue = false;
         mOrderRevision++;
         mRevision++;
@@ -142,6 +149,47 @@ public class Playlist {
     private List<Video> streaming;
     private int streamingPosition;
     private boolean streamingLoop;
+
+    private Video deletedPlaying;
+
+    public void finishDeletedDownload() {
+        if (deletedPlaying != null && deletedPlaying == getCurrent()) {
+            // No row is playing once the open file is closed. changed() retires it.
+            clearPosition();
+        }
+    }
+    private interface DeletedRow { boolean matches(Video row); }
+
+    /** Apply the file worker's result on the main thread, including a parked queue. */
+    public boolean removeDeletedDownloads(String owner, Set<String> ids, boolean keepPlaying) {
+        int before = mPlaylist.size();
+        pruneDownloads(row -> row.playDownload && owner.equals(row.downloadOwner) && ids.contains(row.videoId), keepPlaying);
+        if (mPlaylist.size() == before) return false;
+        changed();
+        return true;
+    }
+
+    private void pruneDownloads(DeletedRow deleted, boolean keepPlaying) {
+        mCurrentIndex = pruneRows(mPlaylist, mCurrentIndex, deleted, keepPlaying);
+        if (streaming != null) {
+            streamingPosition = pruneRows(streaming, streamingPosition, deleted, false);
+            if (streaming.size() < 2) streamingLoop = false;
+        }
+    }
+
+    private int pruneRows(List<Video> rows, int cursor, DeletedRow deleted, boolean keepPlaying) {
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            Video row = rows.get(i);
+            if (!deleted.matches(row)) continue;
+            if (keepPlaying && i == cursor) {
+                deletedPlaying = row;
+                continue;
+            }
+            rows.remove(i);
+            if (i <= cursor) cursor--;
+        }
+        return cursor;
+    }
 
     public void openDownloads(List<Video> saved, Video selected) {
         if (selected == null || !selected.playDownload || selected.downloadOwner == null) return;
@@ -270,6 +318,11 @@ public class Playlist {
                 if (sameId(video, mPlaylist.get(i))) mPlaylist.remove(i);
             }
         }
+        // A browse card may still be referenced in history. Keep the newly queued
+        // occurrence distinct so that repeat can wrap back to the earlier row.
+        for (int i=0; i<mCurrentIndex; i++) {
+            if (mPlaylist.get(i)==video) mPlaylist.set(i,Video.from(video));
+        }
         video.insertedDownload=video.playDownload && !inDownloads();
         mPlaylist.add(first ? start : mPlaylist.size(), video);
         changed();
@@ -344,6 +397,13 @@ public class Playlist {
             if (sameId(video, mPlaylist.get(i))) return true;
         }
         return false;
+    }
+
+    /** Select a real queue occurrence before dispatch, even before metadata arrives. */
+    public Video selectNextQueueRow() {
+        Video next = getNext();
+        return next == null ? null :
+                selectQueueRow(mOrderRevision, (mCurrentIndex + 1) % mPlaylist.size(), next.videoId);
     }
 
     /**

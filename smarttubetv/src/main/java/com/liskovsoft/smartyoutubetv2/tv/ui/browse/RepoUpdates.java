@@ -30,7 +30,10 @@ public final class RepoUpdates {
         return c.getSharedPreferences("yourtube_updates",Context.MODE_PRIVATE);
     }
     static boolean enabled(Context c) {return prefs(c).getBoolean("auto",true);}
-    static void enable(Context c,boolean value) {prefs(c).edit().putBoolean("auto",value).apply();}
+    static void enable(Context c,boolean value) {
+        if (!value) deferredFile=null;
+        prefs(c).edit().putBoolean("auto",value).apply();
+    }
     static String name(String[] supported) {
         for (String abi:supported) {
             if ("arm64-v8a".equals(abi)) return "YourTube-arm64.apk";
@@ -172,6 +175,7 @@ public final class RepoUpdates {
             if (manual) Toast.makeText(ctx,"An update check is already running.",Toast.LENGTH_SHORT).show();
             return;
         }
+        deferredFile=null;
         p.edit().putLong("attempt",now).apply();
         if (manual) Toast.makeText(ctx,"Checking GitHub for updates…",Toast.LENGTH_SHORT).show();
         new Thread(()->{
@@ -230,11 +234,33 @@ public final class RepoUpdates {
             } finally {checking.set(false);}
         },"YourTube release check").start();
     }
-    private static void offer(Activity host,boolean manual,File file,int code) {
+    // Main thread only. Retain the verified file, never an Activity or a prompt across restarts.
+    private static File deferredFile;
+    private static int deferredCode;
+
+    static void retryOffer(Activity host) {
+        if (deferredFile==null || !host.hasWindowFocus()) return;
+        long age=System.currentTimeMillis()-prefs(host).getLong("last",0);
+        if (age<0 || age>=DAY) {
+            deferredFile=null;
+            return;
+        }
+        offer(host,false,deferredFile,deferredCode);
+    }
+
+    static void offer(Activity host,boolean manual,File file,int code) {
         SharedPreferences p=prefs(host);
+        deferredFile=null;
+        if ((!manual && !enabled(host)) || GeneralData.instance(host.getApplicationContext()).isChildModeEnabled()) return;
         if (host.isDestroyed() || host.isFinishing() || host.getWindow().getDecorView().getWindowVisibility()!=View.VISIBLE ||
-                GeneralData.instance(host).isChildModeEnabled() || (!manual &&
-                (!host.hasWindowFocus() || !enabled(host) || PlaybackPresenter.instance(host).isPlaying()))) return;
+                (!manual && (!host.hasWindowFocus() || PlaybackPresenter.instance(host).isPlaying()))) {
+            // Only automatic TV checks download an APK without an explicit request.
+            if (!manual) {
+                deferredFile=file;
+                deferredCode=code;
+            }
+            return;
+        }
         String version=ready(host);
         if(version.isEmpty() || p.getInt("readyCode",0)!=code || !file.equals(pendingFile(host,p.getString("readyDigest",""))))return;
         p.edit().putLong("last",System.currentTimeMillis()).apply();

@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import io.reactivex.Observable;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import java.util.*;
@@ -8,6 +11,37 @@ import java.util.*;
 /** One window of views per feed, with the remaining remote cursors held by its page. */
 final class PhoneFeed {
     static final int SIZE=40;
+
+    enum TitleSource {
+        DEFAULT, ORIGINAL, COMMUNITY;
+
+        static TitleSource choose(boolean original,boolean deArrow,boolean titles){
+            if(deArrow && titles)return COMMUNITY;
+            return original?ORIGINAL:DEFAULT;
+        }
+
+        void retain(Video card){
+            if(this!=COMMUNITY)card.deArrowTitle=null;
+            if(this!=ORIGINAL)card.unlocalizedTitle=null;
+        }
+    }
+
+    // Snapshot the window before it can be trimmed. YouTube oEmbed accepts only
+    // one ID per call, so limit concurrent lookups and reuse successful results.
+    static Observable<Map.Entry<Video,String>> originalTitles(MediaItemService service,List<Video> window){
+        Map<String,Video> pending=new LinkedHashMap<>();
+        for(Video v:window){
+            if(v.videoId!=null && !v.videoId.isEmpty() && v.unlocalizedTitle==null)
+                pending.put(v.videoId,v);
+        }
+        return Observable.fromIterable(pending.entrySet())
+            .flatMap(entry->Observable.defer(()->service.getUnlocalizedTitleObserve(entry.getKey()))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .filter(title->!title.trim().isEmpty())
+                .<Map.Entry<Video,String>>map(title->new AbstractMap.SimpleImmutableEntry<>(entry.getValue(),title))
+                .onErrorResumeNext(Observable.empty()),2);
+    }
+
     final ArrayDeque<MediaGroup> cursors=new ArrayDeque<>();
     private final Set<String> keys=new HashSet<>();
     int start;

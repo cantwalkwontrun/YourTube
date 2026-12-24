@@ -122,4 +122,130 @@ public class SyncPlaybackTest {
             assertEquals(A, playlist.getAll().get(0).videoId);
         }
     }
+
+    private DeviceSync selectedSync(String... selected) {
+        DeviceSync sync = new DeviceSync(context);
+        android.content.SharedPreferences.Editor editor = sync.prefs.edit().putBoolean("trusted_phone", true);
+        for (String key : SyncPlan.KEYS) editor.putBoolean(key, Arrays.asList(selected).contains(key));
+        editor.apply();
+        return sync;
+    }
+
+    @Test public void skippedCategoryKeepsItsLastSharedBaseline() throws Exception {
+        DeviceSync sync = selectedSync("playback", "appearance");
+        JSONObject original = new JSONObject().put("speed", 1);
+        JSONObject all = new JSONObject().put("playback", original).put("appearance", new JSONObject());
+        JSONObject partial = new JSONObject().put("appearance", new JSONObject().put("menu", "Options"));
+        for (String peer : new String[]{"local-off", "peer-off"}) {
+            sync.checkpoint(peer, all, DeviceSync.revisions(all));
+            boolean omittedHere = "local-off".equals(peer);
+            sync.checkpoint(peer, omittedHere ? partial : all, DeviceSync.revisions(omittedHere ? all : partial));
+            JSONObject base = new JSONObject(sync.prefs.getString(DeviceSync.checkpoint(peer), "{}"));
+            String rev = SyncPlan.fingerprint(original);
+            assertEquals(rev + "/" + rev, base.getString("playback"));
+            SyncPlan plan = new SyncPlan(SyncPlan.Mode.AUTO, new JSONObject().put("settings", all),
+                    java.util.Collections.singletonMap("playback", new JSONObject().put("speed", 2)),
+                    java.util.Collections.singletonMap("playback", base.getString("playback")), "phone", 100L);
+            assertTrue(plan.write);
+            assertFalse(plan.imports.containsKey("playback"));
+        }
+    }
+
+    @Test public void unsharedProgressCannotLeakChangeOrInterruptAnExchange() throws Exception {
+        DeviceSync tv = selectedSync("appearance", "progress");
+        service.save(new State(Video.from(A), 100, 500, 1f, 123));
+        JSONObject request = new JSONObject().put("auto", false).put("categories", new JSONArray().put("appearance"));
+        JSONObject first = tv.respond("phone", request).getJSONObject("settings");
+        assertTrue(first.has("appearance"));
+        assertFalse(first.has("progress"));
+        service.save(new State(Video.from(B), 200, 500, 1f, 124));
+        JSONObject excluded = new JSONObject().put("progress", new JSONArray().put(progress(C, 100, 125)));
+        JSONObject ack = tv.respond("phone", new JSONObject(request.toString())
+                .put("expected", SyncPlan.fingerprint(first)).put("revision", DeviceSync.revisions(first))
+                .put("patch", new JSONObject().put("progress", excluded)));
+        assertFalse(ack.has("conflict"));
+        assertFalse(ack.getJSONObject("settings").has("progress"));
+        request.getJSONArray("categories").put("progress");
+        assertEquals(2, tv.respond("phone", request).getJSONObject("settings")
+                .getJSONObject("progress").getJSONArray("progress").length());
+    }
+
+    @Test public void previewIncludesOnlyRestorableCategoriesAndRejectsNoOverlap() throws Exception {
+        DeviceSync sync = selectedSync("appearance");
+        JSONObject file = new JSONObject().put("progress", SyncPlayback.capture(context, "progress"));
+        JSONObject empty = sync.incoming(file);
+        assertEquals("", SyncMenu.restoreDetails(empty));
+        try {
+            sync.replace(empty, file);
+            fail();
+        } catch (IllegalStateException expected) {
+            assertEquals(0, empty.length());
+        }
+        file.put("appearance", sync.snapshot().get("appearance"));
+        JSONObject before = sync.incoming(file);
+        assertEquals("\n• Appearance and navigation (replace)", SyncMenu.restoreDetails(before));
+        sync.prefs.edit().putBoolean("appearance", false).putBoolean("progress", true).apply();
+        assertEquals("\n• Watch progress (merge)", SyncMenu.restoreDetails(sync.incoming(file)));
+        try {
+            sync.replace(before, file);
+            fail();
+        } catch (SyncPlan.Conflict expected) {
+            assertTrue(service.isEmpty());
+        }
+    }
+
+    @Test public void freshQueueReceivesRepeatsButCannotPublishAnImplicitClear() throws Exception {
+        DeviceSync sync = selectedSync("queue");
+        playlist.setCurrent(Video.from(A));
+        assertTrue(playlist.restoreTail(Arrays.asList(Video.from(B), Video.from(B), Video.from(C))));
+        JSONObject file = sync.snapshot();
+        playlist.clear();
+        assertTrue(DeviceSync.revisions(sync.snapshot(true)).has("queue"));
+        JSONObject before = sync.incoming(file);
+        assertTrue(before.get("queue") instanceof SyncPlayback.EmptySession);
+        try {
+            sync.snapshot();
+            fail();
+        } catch (IllegalStateException expected) {
+            assertNull(playlist.getCurrent());
+        }
+        sync.replace(before, file);
+        assertNull(playlist.getCurrent());
+        assertEquals(Arrays.asList(Video.from(B), Video.from(B), Video.from(C)), playlist.getAll());
+        assertNotSame(playlist.getAll().get(0), playlist.getAll().get(1));
+        playlist.clear();
+        Video privateVideo = Video.from(A);
+        privateVideo.incognito = true;
+        playlist.setCurrent(privateVideo);
+        assertEquals(0, sync.incoming(file).length());
+        assertSame(privateVideo, playlist.getCurrent());
+        playlist.clear();
+        sync.prefs.edit().putBoolean("queue", false).apply();
+        assertEquals(0, sync.incoming(file).length());
+    }
+
+    @Test public void onlyExplicitSendCanFillAnEmptyRespondingQueue() throws Exception {
+        DeviceSync sync = selectedSync("queue", "progress");
+        JSONObject request = new JSONObject().put("auto", false).put("categories", new JSONArray().put("queue"));
+        assertFalse(sync.respond("phone", request).getJSONObject("settings").has("queue"));
+        JSONObject target = sync.respond("phone", request.put("send", true)).getJSONObject("settings");
+        assertTrue(target.has("queue"));
+        JSONObject tail = new JSONObject().put("queue", new JSONArray().put(new JSONObject().put("id", A)));
+        JSONObject patch = new JSONObject().put("queue", tail);
+        sync.respond("phone", request.put("expected", SyncPlan.fingerprint(target))
+                .put("revision", DeviceSync.revisions(patch)).put("patch", patch));
+        assertNull(playlist.getCurrent());
+        assertEquals(Arrays.asList(Video.from(A)), playlist.getAll());
+    }
+
+    @Test public void markedWatchedProgressSurvivesSerialization() throws Exception {
+        State complete=new State(Video.from(A),60000,60000);
+        for(State state:Arrays.asList(complete,State.from(complete.toString()))){
+            service.clear();
+            service.save(state);
+            JSONObject item=SyncPlayback.capture(context,"progress").getJSONArray("progress").getJSONObject(0);
+            assertEquals(60000,item.getLong("positionMs"));
+            assertEquals(60000,item.getLong("durationMs"));
+        }
+    }
 }

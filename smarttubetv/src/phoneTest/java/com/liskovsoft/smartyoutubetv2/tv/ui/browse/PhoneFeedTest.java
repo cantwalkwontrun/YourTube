@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import io.reactivex.Observable;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import java.lang.reflect.Proxy;
@@ -81,5 +84,59 @@ public class PhoneFeedTest {
         assertTrue(PhoneFeed.threshold(true,true,90).endsWith("any progress"));
         assertTrue(PhoneFeed.threshold(false,false,90).endsWith("off"));
         assertTrue(PhoneFeed.threshold(false,true,90).endsWith("90%"));
+    }
+
+    @Test public void originalTitlesWorkWithAndWithoutCommunityThumbnails(){
+        Video v=Video.from("id");
+        v.title="Translated";
+        v.altCardImageUrl="thumb";
+        v.deArrowTitle="Community";
+        v.unlocalizedTitle="Original";
+        for(boolean thumbnails:new boolean[]{false,true}){
+            PhoneFeed.TitleSource.choose(true,thumbnails,false).retain(v);
+            assertEquals("Original",v.getTitle());
+            assertEquals("thumb",v.altCardImageUrl);
+        }
+        PhoneFeed.TitleSource.choose(false,false,false).retain(v);
+        assertEquals("Translated",v.getTitle());
+        assertEquals(PhoneFeed.TitleSource.COMMUNITY,PhoneFeed.TitleSource.choose(true,true,true));
+    }
+
+    @Test public void originalTitleBatchSkipsCachedIdsAndIsolatesUnavailableTitles(){
+        List<String> requested=Collections.synchronizedList(new ArrayList<>());
+        MediaItemService api=fixture(MediaItemService.class,(o,m,a)->{
+            assertEquals("getUnlocalizedTitleObserve",m.getName());
+            requested.add((String)a[0]);
+            if(a[0].equals("failed"))return Observable.error(new IllegalStateException());
+            return Observable.just(a[0].equals("blank")?" ":"Original");
+        });
+        Video cached=Video.from("cached"), target=Video.from("target");
+        cached.unlocalizedTitle="Previously loaded";
+        List<Video> window=Arrays.asList(cached,Video.from("failed"),Video.from("blank"),target,target);
+        Map.Entry<Video,String> result=PhoneFeed.originalTitles(api,window).blockingSingle();
+        assertSame(target,result.getKey());
+        assertEquals("Original",result.getValue());
+        Collections.sort(requested);
+        assertEquals(Arrays.asList("blank","failed","target"),requested);
+    }
+
+    @Test public void leavingFeedCancelsOriginalTitleBatch() throws Exception {
+        io.reactivex.subjects.PublishSubject<String> waiting=io.reactivex.subjects.PublishSubject.create();
+        List<String> calls=Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(2);
+        MediaItemService api=fixture(MediaItemService.class,(o,m,a)->{
+            calls.add((String)a[0]);
+            return waiting.doOnSubscribe(d->started.countDown());
+        });
+        List<Video> window=Arrays.asList(Video.from("a"),Video.from("b"),Video.from("c"));
+        io.reactivex.observers.TestObserver<Map.Entry<Video,String>> observer=PhoneFeed.originalTitles(api,window).test();
+        assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+        Collections.sort(calls);
+        assertEquals(Arrays.asList("a","b"),calls);
+        observer.dispose();
+        assertFalse(waiting.hasObservers());
+        waiting.onNext("late");
+        observer.assertNoValues();
+        assertEquals(2,calls.size());
     }
 }

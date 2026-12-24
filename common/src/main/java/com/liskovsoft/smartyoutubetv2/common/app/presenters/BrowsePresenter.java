@@ -1201,7 +1201,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         getView().showProgressBar(false);
 
-        if (getView().isEmpty() || error != null) {
+        // A later Home shelf can fail after usable rows have arrived.
+        // The automatic retry would clear those rows before loading replacements.
+        if (getView().isEmpty() || (error != null && !isHomeSection())) {
             ErrorFragmentData errorFragmentData;
             if (error != null && !Helpers.containsAny(error.getMessage(), "fromNullable result is null")) {
                 errorFragmentData = new CategoryEmptyError(getContext(), error);

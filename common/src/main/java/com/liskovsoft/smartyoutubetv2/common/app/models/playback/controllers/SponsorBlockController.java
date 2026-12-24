@@ -324,9 +324,13 @@ public class SponsorBlockController extends BasePlayerController {
             if(SponsorOptions.POINT.equals(s.getCategory()) && "poi".equals(s.getAction()) && point==null &&
                     !profile.markersOnly() && profile.choice(SponsorOptions.POINT)==SponsorProfiles.INHERIT &&
                     options.highlight(getSponsorBlockData())>=2 && !highlightHandled)point=s;
+            boolean ruleMarker=false;
             if(!extra && !profile.markersOnly() && (chapter || SponsorProfiles.seekable(s)) &&
                     s.getEndMs()>s.getStartMs() && s.getEndMs()-s.getStartMs()>=profile.minimum()){
-                action=rules.evaluate(s,channelId,author,sourceTitle,length,action);
+                int resolved=rules.evaluate(s,channelId,author,sourceTitle,length,action);
+                // An explicit Marker only rule overrides a hidden category marker.
+                ruleMarker=resolved==ACTION_DO_NOTHING && action!=ACTION_DO_NOTHING;
+                action=resolved;
                 if(action==SponsorProfiles.IGNORE)continue;
                 if(action==ACTION_SKIP_ONLY || action==ACTION_SKIP_WITH_TOAST){
                     if(manual)action=ACTION_SHOW_DIALOG;
@@ -335,7 +339,7 @@ public class SponsorBlockController extends BasePlayerController {
             }
             presentation.add(s);
             if(action==ACTION_SKIP_WITH_TOAST)notices.add(s);
-            if (length>0 && (extra || profile.marker(s.getCategory()) || chapter)) {
+            if (length>0 && (extra || ruleMarker || profile.marker(s.getCategory()) || chapter)) {
                 SeekBarSegment mark=new SeekBarSegment();
                 mark.startProgress=s.getStartMs()/(float)length;
                 mark.endProgress=chapter?mark.startProgress:Math.min(1,s.getEndMs()/(float)length);
@@ -475,7 +479,7 @@ public class SponsorBlockController extends BasePlayerController {
         if (skip!=null && lastEnd<0) {
             long target=SegmentClock.endOfRun(automatic,pos,length);
             if (target>pos) {
-                execute(skip,target,notices.contains(skip));
+                execute(skip,target,true);
                 schedule(25);
                 return;
             }
@@ -497,13 +501,14 @@ public class SponsorBlockController extends BasePlayerController {
         segmentMuted=false;
     }
 
-    private void execute(SponsorSegment s,long end,boolean notify) {
+    private void execute(SponsorSegment s,long end,boolean automaticSkip) {
         if (!current() || !segments.contains(s) || profile==null || !profile.enabled()) return;
         long pos=getPlayer().getPositionMs();
         long length=getPlayer().getDurationMs();
         if (!SegmentClock.contains(s,pos) || !SegmentClock.valid(s,length)) return;
         long target=length>0?Math.min(end,length):end;
         if (target<=pos) return;
+        SponsorSegment notice=automaticSkip ? SegmentClock.firstNotice(automatic,notices,pos,target) : null;
         lastStart=s.getStartMs();
         lastEnd=target;
         undoAt=lastStart;
@@ -523,7 +528,7 @@ public class SponsorBlockController extends BasePlayerController {
             removeConsumed(prompts);
         }
         closePrompt();
-        if (notify) MessageHelpers.showMessage(getContext(),"SponsorBlock · "+category(s)+" skipped");
+        if (notice!=null) MessageHelpers.showMessage(getContext(),"SponsorBlock · "+category(notice)+" skipped");
     }
 
     private void removeConsumed(List<SponsorSegment> items) {

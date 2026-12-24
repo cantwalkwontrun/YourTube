@@ -43,7 +43,7 @@ final class PhoneMotion {
                     case MotionEvent.ACTION_UP:
                         if(Math.abs(event.getRawY()-down)<android.view.ViewConfiguration.get(handle.getContext()).getScaledTouchSlop())
                             handle.performClick();
-                        else if(sheet.getTranslationY()>threshold){dismiss.run();return true;}
+                        else if(offset+event.getRawY()-down>threshold){dismiss.run();return true;}
                         settle(sheet,0,duration,null);
                         break;
                     case MotionEvent.ACTION_CANCEL:

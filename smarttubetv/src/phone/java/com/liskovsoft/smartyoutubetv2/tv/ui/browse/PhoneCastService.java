@@ -52,7 +52,7 @@ public final class PhoneCastService extends Service {
         if(owner==null)return;
         try{
             if(route==null)route=new Route(app,owner);
-            route.update(NearbyLink.state());
+            if(route.update(NearbyLink.state()) && running!=null)running.refresh();
             if(route.target==null && route.id.matches("[a-zA-Z0-9_-]{11}"))route.loadArt(Glide.with(app));
         }catch(RuntimeException unavailable){
             // A platform media error must never tear down the Bluetooth transport.
@@ -80,6 +80,10 @@ public final class PhoneCastService extends Service {
 
     static final class Route {
         final NearbyVolume.Target owner;
+        // PendingIntent matching ignores the token extra. Keep each route distinct from
+        // local playback and from replacement sessions, even after process restart.
+        private final String buttonIdentity=CHANNEL+"."+java.util.UUID.randomUUID();
+        private int button;
         final MediaSession session;
         VolumeProvider provider;
         private RequestManager images;
@@ -112,8 +116,16 @@ public final class PhoneCastService extends Service {
             }
         }
 
-        void update(JSONObject reply){
-            if(closed)return;
+        // Android 13+ draws its own controls from PlaybackState. Older versions
+        // display the explicit pause (1) or play (2) action handled by PhoneMediaButton.
+        static int legacyButton(int sdk,int state){
+            if(sdk>=33 || state==PlaybackState.STATE_NONE)return 0;
+            return state==PlaybackState.STATE_PAUSED?2:1;
+        }
+
+        // Always update the session clock. Only republish the card when its content changes.
+        boolean update(JSONObject reply){
+            if(closed)return false;
             // Older TVs expose only relative up/down steps, without a readable level.
             int max=Math.max(1,reply.optInt("volumeMax",2));
             int level=Math.max(0,Math.min(max,reply.optInt("volumeLevel",1)));
@@ -155,6 +167,10 @@ public final class PhoneCastService extends Service {
                     .setState(next,position,next==PlaybackState.STATE_PLAYING?1f:0f).build();
             session.setPlaybackState(playback);
             if(!session.isActive())session.setActive(true);
+            int action=legacyButton(Build.VERSION.SDK_INT,next);
+            boolean changedButton=button!=action;
+            button=action;
+            return refresh || changedButton;
         }
 
         private void publishMetadata(){
@@ -166,7 +182,6 @@ public final class PhoneCastService extends Service {
             if(art!=null)data.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,art);
             metadata=data.build();
             session.setMetadata(metadata);
-            if(running!=null && route==this)running.refresh();
         }
 
         private void clearArt(){
@@ -184,13 +199,26 @@ public final class PhoneCastService extends Service {
                     if(closed || target!=this)return;
                     art=image.copy(Bitmap.Config.ARGB_8888,false);
                     publishMetadata();
+                    if(running!=null && route==Route.this)running.refresh();
                 }
             };
             images.asBitmap().load("https://i.ytimg.com/vi/"+id+"/mqdefault.jpg").centerCrop().into(target);
         }
 
-        void decorate(Notification.Builder builder){
-            builder.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
+        @SuppressWarnings("deprecation")
+        void decorate(Context app,Notification.Builder builder){
+            Notification.MediaStyle style=new Notification.MediaStyle().setMediaSession(session.getSessionToken());
+            if(button!=0){
+                Intent intent=new Intent(app,PhoneMediaButton.class).setAction(buttonIdentity)
+                        .putExtra("token",session.getSessionToken()).putExtra("action",button);
+                PendingIntent tap=PendingIntent.getBroadcast(app,ID+button,intent,
+                        Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
+                boolean pause=button==1;
+                builder.addAction(pause?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,
+                        pause?"Pause":"Play",tap);
+                style.setShowActionsInCompactView(0);
+            }
+            builder.setStyle(style)
                     .setContentTitle(metadata.getString(MediaMetadata.METADATA_KEY_TITLE))
                     .setContentText(metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
                     .setLargeIcon(art);
@@ -214,7 +242,7 @@ public final class PhoneCastService extends Service {
         }else builder=new Notification.Builder(this);
         builder.setSmallIcon(R.drawable.yt_pref_cast).setContentTitle("YourTube")
                 .setShowWhen(false).setOngoing(true).setOnlyAlertOnce(true);
-        if(route!=null)route.decorate(builder);
+        if(route!=null)route.decorate(this,builder);
         Intent open=getPackageManager().getLaunchIntentForPackage(getPackageName());
         if(open!=null)builder.setContentIntent(PendingIntent.getActivity(this,ID,open,
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0)));

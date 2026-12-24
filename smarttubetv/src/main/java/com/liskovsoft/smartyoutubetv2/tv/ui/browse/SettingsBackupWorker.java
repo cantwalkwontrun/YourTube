@@ -8,6 +8,12 @@ import java.util.concurrent.TimeUnit;
 public final class SettingsBackupWorker extends Worker {
     public SettingsBackupWorker(@NonNull Context context,@NonNull WorkerParameters params){super(context,params);}
 
+    static Constraints constraints(BackupDestination destination){
+        // A document provider can work offline. Only WebDAV always needs a connection.
+        return new Constraints.Builder().setRequiredNetworkType(
+            destination.needsNetwork()?NetworkType.CONNECTED:NetworkType.NOT_REQUIRED).build();
+    }
+
     static void schedule(DeviceSync sync,int days){
         WorkManager manager=WorkManager.getInstance(sync.context);
         String name="settings_backup_"+sync.owner;
@@ -15,6 +21,7 @@ public final class SettingsBackupWorker extends Worker {
         else manager.enqueueUniquePeriodicWork(name,ExistingPeriodicWorkPolicy.UPDATE,
             new PeriodicWorkRequest.Builder(SettingsBackupWorker.class,days,TimeUnit.DAYS)
                 .setInitialDelay(days,TimeUnit.DAYS)
+                .setConstraints(constraints(new BackupDestination(sync.context,sync.owner)))
                 .setInputData(new Data.Builder().putString("profile",sync.owner).build()).build());
         sync.prefs.edit().putInt("days",days).apply();
     }

@@ -61,4 +61,124 @@ public class PhoneDataIntegrityTest {
         try(FileWriter out=new FileWriter(meta)){out.write(new JSONObject().put("scope","foreign").toString());}
         assertTrue(PhoneDownloads.list(c).isEmpty());
     }
+
+    private static java.util.concurrent.ExecutorService downloadsExecutor(String name) throws Exception {
+        java.lang.reflect.Field field=PhoneDownloads.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return (java.util.concurrent.ExecutorService)field.get(null);
+    }
+
+    private static void drainDownloads(String name) throws Exception {
+        downloadsExecutor(name).submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static void simulateDownloadRestart(String owner) throws Exception {
+        // PhoneScreen tests in the same Robolectric sandbox have already scanned this owner.
+        // Reset only the process-start guard, once per test. Retries must release it themselves.
+        drainDownloads("EDITS");
+        drainDownloads("WORK");
+        java.lang.reflect.Field guard=PhoneDownloads.class.getDeclaredField("prepared");
+        guard.setAccessible(true);
+        ((java.util.Set<?>)guard.get(null)).remove(owner);
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData.instance(
+            RuntimeEnvironment.getApplication()).isPasswordAccepted());
+    }
+
+    private static java.util.concurrent.CountDownLatch holdDownloadWorker() throws Exception {
+        java.util.concurrent.CountDownLatch hold=new java.util.concurrent.CountDownLatch(1);
+        downloadsExecutor("WORK").submit(()->hold.await(10,java.util.concurrent.TimeUnit.SECONDS));
+        return hold;
+    }
+
+    @Test public void offlineLaunchPreservesRequestButCleansCompletedPairs() throws Exception {
+        Application c=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(c);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(c,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        simulateDownloadRestart(owner);
+        Video waiting=Video.from("a1234567890"),done=Video.from("b1234567890");
+        PhoneDownloads.persist(dir,waiting,owner,720,true);
+        PhoneDownloads.persist(dir,done,owner,360,false);
+        assertTrue(new File(dir,done.videoId+".mp4").createNewFile());
+        assertTrue(new File(dir,done.videoId+".json").createNewFile());
+        File job=new File(dir,waiting.videoId+".request");
+        byte[] before=java.nio.file.Files.readAllBytes(job.toPath());
+        org.robolectric.Shadows.shadowOf(c.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
+        assertTrue(PhoneOffline.disconnected(c));
+        assertEquals(0,DownloadNetwork.limit(c));
+        java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
+        try{
+            PhoneDownloads.initialise(c);
+            drainDownloads("EDITS");
+            // This distinguishes a skipped scan from a scan that deferred the unfinished job.
+            assertFalse(new File(dir,done.videoId+".request").exists());
+            assertArrayEquals(before,java.nio.file.Files.readAllBytes(job.toPath()));
+            assertTrue("Offline scan queued network work",PhoneDownloads.pending().isEmpty());
+        }finally{
+            // Even a regression that submitted the job must find a local pair before WORK resumes.
+            try{
+                new File(dir,waiting.videoId+".mp4").createNewFile();
+                new File(dir,waiting.videoId+".json").createNewFile();
+            }finally{
+                hold.countDown();
+                drainDownloads("WORK");
+            }
+        }
+        assertTrue(job.exists());
+        // A new scan must still reconcile files while offline.
+        PhoneDownloads.initialise(c);
+        drainDownloads("EDITS");
+        assertFalse(job.exists());
+    }
+
+    @Test public void restoredJobSurvivesConnectionAndProfileChangesWhileQueued() throws Exception {
+        Application c=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(c);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(c,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        simulateDownloadRestart(owner);
+        Video source=Video.from("c1234567890");
+        PhoneDownloads.persist(dir,source,owner,720,true);
+        File job=new File(dir,source.videoId+".request");
+        byte[] before=java.nio.file.Files.readAllBytes(job.toPath());
+        android.net.ConnectivityManager cm=c.getSystemService(android.net.ConnectivityManager.class);
+        for(boolean switchProfile:new boolean[]{false,true}){
+            org.robolectric.Shadows.shadowOf(cm).setActiveNetworkInfo(
+                org.robolectric.shadows.ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED,
+                    android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
+            android.net.NetworkCapabilities link=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+            org.robolectric.Shadows.shadowOf(link).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+            org.robolectric.Shadows.shadowOf(link).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            org.robolectric.Shadows.shadowOf(cm).setNetworkCapabilities(cm.getActiveNetwork(),link);
+            assertFalse(PhoneOffline.disconnected(c));
+            java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
+            try{
+                PhoneDownloads.initialise(c);
+                drainDownloads("EDITS");
+                List<Video> pending=PhoneDownloads.pending();
+                assertEquals("Expected restored job before "+(switchProfile?"profile switch":"disconnect"),1,pending.size());
+                assertEquals(source.videoId,pending.get(0).videoId);
+                assertEquals(owner,pending.get(0).downloadOwner);
+                if(switchProfile){
+                    com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.onAccountChanged(null);
+                    assertTrue(PhoneDownloads.pending().isEmpty());
+                }else{
+                    org.robolectric.Shadows.shadowOf(cm).clearAllNetworks();
+                    assertTrue(PhoneOffline.disconnected(c));
+                }
+            }finally{
+                hold.countDown();
+                drainDownloads("WORK");
+            }
+            assertTrue(PhoneDownloads.pending().isEmpty());
+            assertArrayEquals(before,java.nio.file.Files.readAllBytes(job.toPath()));
+        }
+        assertTrue(new File(dir,source.videoId+".mp4").createNewFile());
+        assertTrue(new File(dir,source.videoId+".json").createNewFile());
+        PhoneDownloads.initialise(c);
+        drainDownloads("EDITS");
+        assertFalse("Profile interruption must allow another scan",job.exists());
+    }
 }

@@ -23,8 +23,10 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class PlayerData extends DataChangeBase implements PlayerConstants, ProfileChangeListener {
     private static final String VIDEO_PLAYER_DATA = "video_player_data";
@@ -90,7 +92,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     private boolean mIsSkipShortsEnabled;
     private boolean mIsLiveChatEnabled;
     private List<FormatItem> mLastSubtitleFormats;
-    private List<String> mEnabledSubtitlesPerChannel;
+    private Set<String> mEnabledSubtitlesPerChannel;
     private boolean mIsSubtitlesPerChannelEnabled;
     private boolean mIsSpeedPerChannelEnabled;
     private final Map<String, SpeedItem> mSpeeds = new HashMap<>();
@@ -453,13 +455,15 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     }
 
     public void enableSubtitlesPerChannel(String channelId) {
-        mEnabledSubtitlesPerChannel.add(channelId);
-        persistState();
+        if (channelId != null && !channelId.isEmpty() && mEnabledSubtitlesPerChannel.add(channelId)) {
+            persistState();
+        }
     }
 
     public void disableSubtitlesPerChannel(String channelId) {
-        mEnabledSubtitlesPerChannel.remove(channelId);
-        persistState();
+        if (mEnabledSubtitlesPerChannel.remove(channelId)) {
+            persistState();
+        }
     }
 
     public boolean isSubtitlesPerChannelEnabled(String channelId) {
@@ -864,7 +868,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         mPlaybackMode = Helpers.parseInt(split, 51, PlayerConstants.PLAYBACK_MODE_ALL);
         mAudioLanguage = Helpers.parseStr(split, 52, LocaleUtility.getCurrentLanguage(mPrefs.getContext()));
         mSubtitleLanguage = Helpers.parseStr(split, 53, LocaleUtility.getCurrentLanguage(mPrefs.getContext()));
-        mEnabledSubtitlesPerChannel = Helpers.parseStrList(split, 54);
+        mEnabledSubtitlesPerChannel = new LinkedHashSet<>(Helpers.parseStrList(split, 54));
         mIsSubtitlesPerChannelEnabled = Helpers.parseBoolean(split, 55, true);
         mIsSpeedPerChannelEnabled = Helpers.parseBoolean(split, 56, true);
         String[] speeds = Helpers.parseArray(split, 57);

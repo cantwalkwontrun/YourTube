@@ -206,11 +206,18 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
     static boolean retryPaused(){return link!=null && link.paused;}
 
+    private static void requestAccess(Activity host){
+        if(Build.VERSION.SDK_INT<31)return;
+        host.requestPermissions(new String[]{CONNECT},827);
+        toast(host,"After allowing Nearby devices, select Nearby link again.");
+    }
+
     static void retry(Activity host){
-        if(!enabled(host) || !permitted(host)){
-            toast(host,"Check the account and Nearby devices permission.");
+        if(!enabled(host)){
+            toast(host,"Check the account used for Nearby link.");
             return;
         }
+        if(!permitted(host)){requestAccess(host);return;}
         NearbyLink current=link;
         if(current==null){start(host);return;}
         if(!current.paused)return;
@@ -222,8 +229,24 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     static void choose(Activity a) {
         if(GeneralData.instance(a).isChildModeEnabled()) return;
         if(prefs(a).contains("peer")) {
-            boolean paused=retryPaused();
-            new YourTubeDialog.Builder(a).setTitle(paused?"Nearby link paused":online()?"Nearby link connected":"Waiting for paired device")
+            NearbyRetry.Recovery recovery=NearbyRetry.recovery(enabled(a),permitted(a),link!=null,retryPaused());
+            YourTubeDialog.Builder linkDialog=new YourTubeDialog.Builder(a)
+                .setPositiveButton("Turn off",(d,i)->{prefs(a).edit().clear().apply(); stop(); refreshLinkSetting(a);});
+            if(recovery==NearbyRetry.Recovery.INACTIVE){
+                linkDialog.setTitle("Nearby link inactive")
+                    .setMessage("Open the account used to pair this device to resume the link.")
+                    .setNegativeButton("Close",null).show();
+                return;
+            }
+            if(recovery==NearbyRetry.Recovery.PERMISSION){
+                linkDialog.setTitle("Nearby devices access required")
+                    .setMessage("Allow access to reconnect. If Android doesn't ask, allow Nearby devices in app settings.")
+                    .setNeutralButton("Allow access",(d,i)->retry(a))
+                    .setNegativeButton("Close",null).show();
+                return;
+            }
+            boolean paused=recovery==NearbyRetry.Recovery.RETRY;
+            linkDialog.setTitle(paused?"Nearby link paused":online()?"Nearby link connected":"Waiting for paired device")
                 .setMessage(prefs(a).getBoolean("sync",true)?"Filters sync when both devices allow it. Turning off keeps your current filters.":"Cast only. Home filters stay on each device.")
                 .setNeutralButton(prefs(a).getBoolean("sync",true)?"Cast only":"Allow sync",(d,i)->{
                     if(casting()){toast(a,"Disconnect casting before changing sync");return;}
@@ -238,15 +261,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                         .setMessage("When both devices allow sync, channel rules merge. Saved phone settings win conflicts on first link. Later edits sync both ways.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Allow sync",(dialog,which)->change.run()).show();
                 })
-                .setPositiveButton("Turn off",(d,i)->{prefs(a).edit().clear().apply(); stop(); refreshLinkSetting(a);})
                 .setNegativeButton(paused?"Retry":"Close",(d,i)->{if(paused)retry(a);}).show();
             return;
         }
-        if(!permitted(a)) {
-            a.requestPermissions(new String[]{CONNECT},827);
-            toast(a,"After allowing Nearby devices, select Nearby link again.");
-            return;
-        }
+        if(!permitted(a)){requestAccess(a);return;}
         try {
             BluetoothAdapter bt=BluetoothAdapter.getDefaultAdapter();
             if(bt==null || !bt.isEnabled()) {toast(a,"Enable Bluetooth and pair the devices in Android settings first.");return;}
@@ -683,7 +701,11 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                         reply.put("error","Player is loading. Please try again.");
                     } else if(transport)player.setPlayWhenReady("play".equals(action));
                     else if("seek".equals(action) && value>=0 && value<=player.getDurationMs())player.setPositionMs(value);
-                    else if("next".equals(action) && queue.getNext()!=null)p.openVideo(queue.getNext());
+                    else if("next".equals(action)){
+                        Video next=queue.selectNextQueueRow();
+                        if(next!=null)p.openVideo(next);
+                        else reply.put("error","That action is no longer available.");
+                    }
                     else reply.put("error","That action is no longer available.");
                 }
             }else reply.put("error","TV disconnected. The change was not applied.");

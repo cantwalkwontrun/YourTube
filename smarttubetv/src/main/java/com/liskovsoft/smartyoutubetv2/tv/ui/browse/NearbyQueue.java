@@ -19,8 +19,14 @@ final class NearbyQueue {
             // A lost receipt may require a retry, but the launch gesture is no longer fresh.
             cmd.remove("showTv");
             String action=cmd.optString("action");
-            if(transport(action) || "open".equals(action) || "openRow".equals(action) || "clearQueue".equals(action))pending.remove();
+            if(transport(action) || "open".equals(action) || "openRow".equals(action) ||
+                    "clearQueue".equals(action) || "clearUpcoming".equals(action))pending.remove();
         }
+    }
+
+    static boolean sameQueue(String receiver,long revision,JSONObject current){
+        return receiver!=null && !receiver.isEmpty() && receiver.equals(current.optString("receiver"))
+                && revision>=0 && revision==current.optLong("revision",-1);
     }
 
     static boolean sameOccurrence(JSONObject start,JSONObject end){

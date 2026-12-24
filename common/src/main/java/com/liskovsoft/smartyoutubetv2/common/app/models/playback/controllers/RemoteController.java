@@ -870,6 +870,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             case Command.TYPE_IDLE:
             case Command.TYPE_SUBTITLES:
             case Command.TYPE_UNDEFINED:
+            // Navigation, volume and voice commands do not claim a stopped queue.
+            case Command.TYPE_VOLUME:
+            case Command.TYPE_VOICE:
+            case Command.TYPE_DPAD:
             case Command.TYPE_UPDATE_PLAYLIST:
                 break;
             case Command.TYPE_STOP:

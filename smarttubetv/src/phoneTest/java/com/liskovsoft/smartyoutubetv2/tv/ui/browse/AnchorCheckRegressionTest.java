@@ -18,6 +18,7 @@ public class AnchorCheckRegressionTest {
     Activity host;PhoneScreen screen;ViewGroup feed;
     @Before public void init()throws Exception{
         host=Robolectric.buildActivity(Activity.class).get();host.getWindow().setContentView(new FrameLayout(host));
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);screen=ctor.newInstance(host);feed=(ViewGroup)field("feed");
     }
@@ -114,4 +115,24 @@ public class AnchorCheckRegressionTest {
         }
     }
 
+    @Test @SuppressWarnings("unchecked")
+    public void restoreHomeRendersPastSavedRow() throws Exception {
+        set("page",0);
+        ((PhonePages)field("pages")).visit(0,"");
+        List<Video> videos=(List<Video>)field("videos");
+        for(int i=0;i<81;i++){
+            Video v=sample(i);
+            v.videoId="fixture-"+i;
+            videos.add(v);
+        }
+        for(int index:new int[]{15,39}){
+            set("restore",new PhonePages.Position(5000,videos.get(index).videoId,27));
+            call("renderWindow");
+            layoutHome(400);
+            ScrollView scroll=(ScrollView)field("scroll");
+            View anchor=feed.findViewWithTag(videos.get(index).videoId);
+            assertNotNull(anchor);
+            assertEquals("index "+index,27,scroll.getScrollY()-anchor.getTop());
+        }
+    }
 }

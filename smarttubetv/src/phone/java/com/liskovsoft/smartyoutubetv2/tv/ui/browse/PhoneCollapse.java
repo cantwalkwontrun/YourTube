@@ -17,7 +17,7 @@ final class PhoneCollapse {
     private final Runnable commit,cleanup;
     private ValueAnimator animator;
     private float progress;
-    private boolean finished;
+    private boolean finished, minimising;
     private final float pivotX,pivotY;
     private final boolean animated;
 
@@ -62,7 +62,14 @@ final class PhoneCollapse {
     }
     void release(){finish(progress>=.22f);}
     void finish(boolean minimise){
-        if(animator!=null || finished)return;
+        if(finished || minimising)return;
+        if(animator!=null){
+            if(!minimise)return;
+            // Back can arrive while a short swipe is animating back to full size.
+            animator.removeAllListeners();
+            animator.cancel();
+        }
+        minimising=minimise;
         if(!animated){
             finished=true;
             cleanup.run();

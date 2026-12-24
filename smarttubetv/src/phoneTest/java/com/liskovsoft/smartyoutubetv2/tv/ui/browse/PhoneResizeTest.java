@@ -18,6 +18,7 @@ public class PhoneResizeTest {
     Activity host;PhoneScreen screen;ViewGroup feed;
     @Before public void init()throws Exception{
         host=Robolectric.buildActivity(Activity.class).get();host.getWindow().setContentView(new FrameLayout(host));
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);screen=ctor.newInstance(host);feed=(ViewGroup)field("feed");
     }
@@ -132,5 +133,180 @@ public class PhoneResizeTest {
             screen.measure(width,View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY));screen.layout(0,0,360,360);
             assertTrue("nav top "+nav.getTop()+" bottom "+nav.getBottom()+" in height 360",nav.getBottom()<=360 && nav.getHeight()>=48);
         }finally{queue.clear();}
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    public void retryFilteredHomeBypassesFreshCache() throws Exception {
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);
+        page.setInt(screen,0);
+        PhonePages.Page home=((PhonePages)field("pages")).visit(0,"");
+        ((FeedOptions)field("options")).f.shorts=true;
+        Video row=sample(0);
+        row.isShorts=true;
+        ((List<Video>)field("videos")).add(row);
+        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
+        render.setAccessible(true);
+        render.invoke(screen);
+        assertTrue(((List<?>)field("visibleFeed")).isEmpty());
+
+        android.net.ConnectivityManager cm=host.getSystemService(android.net.ConnectivityManager.class);
+        org.robolectric.shadows.ShadowConnectivityManager manager=Shadows.shadowOf(cm);
+        manager.setActiveNetworkInfo(org.robolectric.shadows.ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
+        android.net.NetworkCapabilities wifi=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        Shadows.shadowOf(wifi).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        Shadows.shadowOf(wifi).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        manager.setNetworkCapabilities(cm.getActiveNetwork(),wifi);
+        assertFalse(PhoneOffline.disconnected(host));
+
+        io.reactivex.schedulers.TestScheduler paused=new io.reactivex.schedulers.TestScheduler();
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+        try {
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->paused);
+            home.feed.fetchedAt=android.os.SystemClock.elapsedRealtime();
+            assertNull(field("loading"));
+            assertTrue(feed.getChildAt(0).performClick());
+            assertEquals(1,home.items.size());
+            assertNotNull("Explicit Retry must schedule a fresh load",field("loading"));
+        } finally {
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);
+            io.reactivex.disposables.Disposable d=(io.reactivex.disposables.Disposable)field("loading");
+            if(d!=null)d.dispose();
+        }
+    }
+
+    @Test public void retryKeepsTheSearchDraftUntilNavigation() throws Exception {
+        Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
+        PhonePages pages=(PhonePages)field("pages");
+        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class,boolean.class);
+        display.setAccessible(true);
+        PhonePages.Page page=pages.visit(0,"submitted");
+        display.invoke(screen,page,false);
+        assertEquals(Boolean.TRUE,field("waitingForNetwork"));
+        EditText draft=(EditText)field("searchInput");
+        draft.setText("draft query");
+        draft.setSelection(3);
+        display.invoke(screen,page,true);
+        assertSame(draft,field("searchInput"));
+        assertEquals("draft query",draft.getText().toString());
+        assertEquals(3,draft.getSelectionStart());
+        assertEquals("submitted",field("query"));
+        display.invoke(screen,pages.visit(0,""),false);
+        assertNull(field("searchInput"));
+    }
+
+    @Test public void sameTitlePlaylistsKeepTheirOwnHeaderOnBack() throws Exception {
+        Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
+        PhonePages pages=(PhonePages)field("pages");
+        PhonePages.Page results=pages.visit(2,"");
+        Method row=PhoneScreen.class.getDeclaredMethod("playlistRow",com.liskovsoft.mediaserviceinterfaces.data.MediaItem.class);
+        row.setAccessible(true);
+        for(int i=0;i<3;i++){
+            Video list=sample(i);
+            list.cardImageUrl=null;
+            list.title=i<2?"Mix":"Other";
+            list.playlistId="PL"+i;
+            row.invoke(screen,com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(list));
+        }
+        View first=feed.getChildAt(0),second=feed.getChildAt(1),third=feed.getChildAt(2);
+        first.performClick();
+        PhonePages.Page one=pages.current;
+        second.performClick();
+        PhonePages.Page two=pages.current;
+        assertNotSame(one,two);
+        third.performClick();
+        ViewGroup panel=(ViewGroup)field("channelPanel");
+        assertEquals("Other",((TextView)panel.getChildAt(1)).getText().toString());
+        assertTrue(panel.getChildAt(0).performClick());
+        assertSame(two,pages.current);
+        assertEquals("Mix",((TextView)panel.getChildAt(1)).getText().toString());
+        assertTrue(panel.getChildAt(0).performClick());
+        assertSame(one,pages.current);
+        assertSame(results,pages.back(2));
+    }
+
+    @Test public void restoringVideoResolvedChannelRefreshesSubscriptionWithoutReloadingCards() throws Exception {
+        android.net.ConnectivityManager cm=host.getSystemService(android.net.ConnectivityManager.class);
+        org.robolectric.shadows.ShadowConnectivityManager manager=Shadows.shadowOf(cm);
+        manager.setActiveNetworkInfo(org.robolectric.shadows.ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
+        android.net.NetworkCapabilities wifi=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        Shadows.shadowOf(wifi).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        Shadows.shadowOf(wifi).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        manager.setNetworkCapabilities(cm.getActiveNetwork(),wifi);
+        assertFalse(PhoneOffline.disconnected(host));
+        PhonePages pages=(PhonePages)field("pages");
+        PhonePages.Page channel=pages.visit(4,"video:abcdefghijk");
+        channel.channel=new PhoneChannelHeader.Data("UCcreator","Creator",null,false);
+        channel.channel.videoId="abcdefghijk";
+        channel.items.add(sample(0));
+        pages.visit(4,"UCother");
+        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class);
+        display.setAccessible(true);
+        io.reactivex.schedulers.TestScheduler paused=new io.reactivex.schedulers.TestScheduler();
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+        try {
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->paused);
+            display.invoke(screen,pages.back(0));
+            assertSame(channel,pages.current);
+            assertEquals("video:abcdefghijk",channel.query);
+            assertNull(field("loading"));
+            assertNotNull("The new header needs the current subscription state",field("channelStatus"));
+        } finally {
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);
+            for(String name:new String[]{"channelStatus","channelRequest","branding","loading"}){
+                io.reactivex.disposables.Disposable d=(io.reactivex.disposables.Disposable)field(name);
+                if(d!=null)d.dispose();
+            }
+        }
+    }
+
+    @Test public void expandedQueueKeepsRowsReachableWithCastTransportAfterRotation() throws Exception {
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queue=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        queue.clear();
+        try {
+            for(int i=0;i<6;i++)queue.schedule(sample(i),false);
+            // Hold the space used by the 54dp cast controls and the 28dp timeline.
+            ViewGroup transport=(ViewGroup)field("transport");
+            transport.addView(new View(host),-1,54);
+            transport.addView(new View(host),-1,28);
+            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
+            expand.setAccessible(true);
+            expand.invoke(screen,true);
+            View nav=(View)field("nav"),header=(View)field("header");
+            ScrollView rows=(ScrollView)field("queueScroll");
+            ViewGroup channels=(ViewGroup)field("channelPanel");
+            channels.addView(new View(host),-1,54);
+            ViewGroup search=(ViewGroup)field("searchPanel");
+            EditText draft=new EditText(host);
+            draft.setText("search draft");
+            search.addView(draft,-1,58);
+            for(int h:new int[]{800,360,336,800,336,800,336,800}){
+                // 336dp models a 360dp landscape display with a 24dp status bar.
+                if(h==800 && rows.getHeight()>0){
+                    if(channels.getVisibility()==View.VISIBLE)search.setVisibility(View.VISIBLE);
+                    channels.setVisibility(View.VISIBLE);
+                }
+                int w=h<=360?800:360;
+                screen.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+                screen.layout(0,0,w,h);
+                assertEquals(View.VISIBLE,rows.getVisibility());
+                assertEquals(h==336?View.GONE:View.VISIBLE,header.getVisibility());
+                if(channels.getVisibility()==View.VISIBLE)
+                    assertEquals(h==336?0:54,channels.getHeight());
+                if(search.getVisibility()==View.VISIBLE){
+                    assertEquals(h==336?0:58,search.getHeight());
+                    assertEquals("search draft",draft.getText().toString());
+                }
+                assertTrue(rows.getHeight()>=48);
+                assertTrue(rows.canScrollVertically(1));
+                assertTrue(nav.getBottom()<=h && nav.getHeight()>=48);
+            }
+        } finally {queue.clear();}
     }
 }

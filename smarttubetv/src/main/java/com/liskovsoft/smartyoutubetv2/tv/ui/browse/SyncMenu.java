@@ -127,7 +127,7 @@ public final class SyncMenu {
         if(!Boolean.TRUE.equals(confirm.poll(55,TimeUnit.SECONDS)))return null;
         return DeviceSync.main(()->{
             if(!alive()||resumed.get()!=host)return null;
-            JSONObject local=s.snapshot();
+            JSONObject local=s.snapshot(true);
             trust(id,local,request.getJSONObject("revision"));
             return DeviceSync.encode(DeviceSync.revisions(local));
         });
@@ -149,7 +149,7 @@ public final class SyncMenu {
     private void pair(String token,String id){
         run("Confirm "+id.substring(0,6)+" on the other device…",()->{
             start();
-            JSONObject here=DeviceSync.main(s::snapshot);
+            JSONObject here=DeviceSync.main(()->s.snapshot(true));
             JSONObject request=new JSONObject().put("device",Build.MODEL).put("revision",DeviceSync.revisions(here));
             JSONObject remote=DeviceSync.parse(NearbyPair.exchange(token,DeviceSync.encode(request)));
             DeviceSync.main(()->{trust(id,here,remote);return null;});
@@ -253,6 +253,14 @@ public final class SyncMenu {
                 s.backup(false);return ()->info("Backup saved and verified.");
             })).setNegativeButton("Cancel",null).show();
     }
+    static String restoreDetails(JSONObject selected){
+        StringBuilder details=new StringBuilder();
+        for(int i=0;i<SyncPlan.KEYS.length;i++)if(selected.has(SyncPlan.KEYS[i])){
+            details.append("\n• ").append(SyncPlan.LABELS[i]);
+            details.append("progress".equals(SyncPlan.KEYS[i])?" (merge)":" (replace)");
+        }
+        return details.toString();
+    }
     private void restore(){
         if(!destination().configured()){choose(this::restore);return;}
         run("Reading backup…",()->{
@@ -260,9 +268,13 @@ public final class SyncMenu {
             if(file==null)return ()->info("No backup found at this location.");
             String date=java.text.DateFormat.getDateTimeInstance().format(new Date(file.getLong("updated")));
             JSONObject settings=file.getJSONObject("settings");
-            return ()->dialog("Restore settings").setMessage("Replace the selected settings from "+file.optString("device")+" · "+date+"? Watch progress will be merged.")
+            JSONObject before=DeviceSync.main(()->s.incoming(settings));
+            if(before.length()==0)return ()->info("No selected categories are available to restore from this backup.");
+            String message="Restore from "+file.optString("device")+" · "+date+"?"+restoreDetails(before);
+            return ()->dialog("Restore settings").setMessage(message)
                 .setPositiveButton("Restore",(d,i)->{
-                    try{s.replace(s.snapshot(),settings);info("Settings restored. Reopen YourTube to refresh all screens.");}
+                    try{s.replace(before,settings);info("Settings restored. Reopen YourTube to refresh all screens.");}
+                    catch(SyncPlan.Conflict changed){info("Settings changed. Review the backup again before restoring.");}
                     catch(Exception invalid){info("Couldn’t restore this backup. Check the file and profile.");}
                 }).setNegativeButton("Cancel",null).show();
         });

@@ -10,6 +10,7 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -52,15 +53,29 @@ final class DeviceSync {
     }
     private boolean playback(String key){return "progress".equals(key)||"queue".equals(key);}
     JSONObject snapshot()throws Exception{
+        return snapshot(false);
+    }
+    JSONObject snapshot(boolean receive)throws Exception{
+        JSONObject out=snapshot(null,receive);
+        if(out.length()==0)throw new IllegalStateException("No categories");
+        return out;
+    }
+    // A fresh queue can receive items, but must never publish an implicit clear.
+    private JSONObject snapshot(JSONArray categories,boolean receive)throws Exception{
         guard();
+        Set<String> requested=new HashSet<>();
+        if(categories!=null)for(int i=0;i<categories.length();i++)requested.add(categories.getString(i));
         JSONObject out=new JSONObject();
         for(int i=0;i<SyncPlan.KEYS.length;i++)if(selected(i)){
             String k=SyncPlan.KEYS[i];
+            if(categories!=null&&!requested.contains(k))continue;
             JSONObject value=playback(k)?SyncPlayback.capture(context,k):SyncPreferences.capture(context,k);
-            if(value!=null && !(value instanceof SyncPlayback.EmptySession))out.put(k,value);
+            if(value!=null && (receive || !(value instanceof SyncPlayback.EmptySession)))out.put(k,value);
         }
-        if(out.length()==0)throw new IllegalStateException("No categories");
         return out;
+    }
+    JSONObject incoming(JSONObject settings)throws Exception{
+        return settings.length()==0?new JSONObject():snapshot(settings.names(),true);
     }
     private void apply(String key,JSONObject value)throws Exception{
         guard();
@@ -70,7 +85,8 @@ final class DeviceSync {
     // Changes from storage and from paired devices share the same whitelist and rollback.
     JSONObject replace(JSONObject original,JSONObject patch)throws Exception{
         synchronized(AppPrefs.instance(context)){
-            JSONObject before=snapshot();
+            if(original.length()==0)throw new IllegalStateException("No matching categories");
+            JSONObject before=incoming(original);
             if(!SyncPlan.fingerprint(before).equals(SyncPlan.fingerprint(original)))throw new SyncPlan.Conflict();
             List<String> applied=new ArrayList<>();
             try{
@@ -79,7 +95,7 @@ final class DeviceSync {
                     apply(key,patch.getJSONObject(key));
                 }
                 if(before.has("progress")&&patch.has("progress"))apply("progress",patch.getJSONObject("progress"));
-                return snapshot();
+                return incoming(original);
             }catch(Exception failure){
                 Collections.reverse(applied);
                 for(String key:applied)try{apply(key,before.getJSONObject(key));}catch(Exception ignored){}
@@ -123,7 +139,8 @@ final class DeviceSync {
     static String checkpoint(String peer){return "revision_"+peer;}
     void checkpoint(String peer,JSONObject here,JSONObject remoteHashes)throws Exception{
         guard();
-        JSONObject local=revisions(here),both=new JSONObject();
+        // Keep the last common baseline for temporarily unshared categories.
+        JSONObject local=revisions(here),both=new JSONObject(prefs.getString(checkpoint(peer),"{}"));
         for(String key:SyncPlan.KEYS)if(local.has(key)&&remoteHashes.has(key))
             both.put(key,local.getString(key)+"/"+remoteHashes.getString(key));
         prefs.edit().putString(checkpoint(peer),both.toString()).apply();
@@ -131,8 +148,10 @@ final class DeviceSync {
     JSONObject respond(String peer,JSONObject request)throws Exception{
         guard();
         if(!prefs.getBoolean("trusted_"+peer,false))throw new IllegalStateException();
-        JSONObject local=snapshot();
         if(request.getBoolean("auto")&&!automatic())return new JSONObject().put("paused",true);
+        // Earlier clients omit categories and compare the full selected snapshot.
+        JSONArray categories=request.has("categories")?request.getJSONArray("categories"):null;
+        JSONObject local=snapshot(categories,request.optBoolean("send",false));
         if(request.has("patch")){
             if(!SyncPlan.fingerprint(local).equals(request.getString("expected")))return new JSONObject().put("conflict",true);
             local=replace(local,request.getJSONObject("patch"));
@@ -149,13 +168,16 @@ final class DeviceSync {
     }
     void sync(String peer,SyncPlan.Mode mode,boolean background)throws Exception{
         if(!prefs.getBoolean("trusted_"+peer,false))throw new IllegalStateException();
-        JSONObject here=main(this::snapshot);
-        JSONObject request=new JSONObject().put("auto",background);
+        boolean send=mode==SyncPlan.Mode.BACKUP;
+        JSONObject offered=main(()->snapshot(!send));
+        JSONObject request=new JSONObject().put("auto",background).put("send",send).put("categories",offered.names());
         JSONObject there=exchange(peer,request);
         JSONObject before=new JSONObject(prefs.getString(checkpoint(peer),"{}"));
         Map<String,JSONObject> local=new LinkedHashMap<>();
         Map<String,String> base=new LinkedHashMap<>();
-        for(String key:SyncPlan.KEYS)if(here.has(key)&&there.has(key)){
+        JSONObject here=new JSONObject();
+        for(String key:SyncPlan.KEYS)if(offered.has(key)&&there.has(key)){
+            here.put(key,offered.getJSONObject(key));
             local.put(key,here.getJSONObject(key));
             if(before.has(key))base.put(key,before.getString(key));
         }
@@ -174,7 +196,7 @@ final class DeviceSync {
         JSONObject predicted=new JSONObject(here.toString());
         for(String key:local.keySet())if(pull.has(key))predicted.put(key,pull.get(key));
         main(()->{
-            if(!snapshot().toString().equals(here.toString()) || background&&!automatic() ||
+            if(!incoming(here).toString().equals(here.toString()) || background&&!automatic() ||
                 !prefs.getBoolean("trusted_"+peer,false))throw new SyncPlan.Conflict();
             return null;
         });

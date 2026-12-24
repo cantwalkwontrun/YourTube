@@ -368,6 +368,14 @@ public class MediaServiceManager implements OnAccountChange {
 
     private volatile Object historyRequest;
     private String historyProfile;
+    public long historyRevision() { return mSignInService.selectionRevision(); }
+
+    // A metadata refresh can replace the Account object without switching profiles.
+    private boolean sameHistoryProfile(Account owner, Account current, long revision) {
+        return revision == historyRevision() && (owner == current ||
+                (owner != null && current != null && !owner.isEmpty() && !current.isEmpty() &&
+                owner.getProfileKey().equals(current.getProfileKey())));
+    }
 
     public void applyHistoryState(int state) {
         applyHistoryState(getSelectedAccount(), state);
@@ -389,10 +397,21 @@ public class MediaServiceManager implements OnAccountChange {
         }
     }
 
-    public void clearHistory(Context context, Runnable onFinish) {
+    public void clearHistory(Context context, Account owner, long revision, Runnable onFinish) {
+        if (!sameHistoryProfile(owner, getSelectedAccount(), revision)) return;
         mHistoryWrites.clear();
-        RxHelper.runAsyncUser(mContentService::clearHistory, onFinish);
-        VideoStateService.instance(context).clear(); // even for the logged users this needed too
+        VideoStateService.instance(context).clear();
+        java.util.concurrent.atomic.AtomicBoolean completed = new java.util.concurrent.atomic.AtomicBoolean();
+        RxHelper.runAsyncUser(() -> {
+            Account current = getSelectedAccount();
+            if (!sameHistoryProfile(owner, current, revision)) return;
+            if (current != null) mContentService.clearHistoryFor(current);
+            completed.set(true);
+        }, error -> {
+            if (sameHistoryProfile(owner, getSelectedAccount(), revision)) MessageHelpers.showMessage(context, "Could not clear YouTube watch history");
+        }, () -> {
+            if (completed.get() && sameHistoryProfile(owner, getSelectedAccount(), revision) && onFinish != null) onFinish.run();
+        });
     }
 
     public void confirmClearSearchHistory(Context context, Runnable onSuccess) {

@@ -808,4 +808,207 @@ public class PhoneWatchTest {
             event.recycle();
         }
     }
+
+    @Test public void chatCancelsThePendingFeedReconnect() throws Exception {
+        Method problem=PhoneScreen.class.getDeclaredMethod("connectionProblem",boolean.class);
+        problem.setAccessible(true);
+        problem.invoke(screen,true);
+        PhoneOffline connection=org.robolectric.util.ReflectionHelpers.getField(screen,"connection");
+        assertEquals(View.VISIBLE,connection.banner.getVisibility());
+        PhoneScreen.chat(host,new com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiverImpl());
+        assertTrue((Boolean)org.robolectric.util.ReflectionHelpers.getField(screen,"chatOpen"));
+        assertEquals(View.GONE,connection.banner.getVisibility());
+        assertFalse((Boolean)org.robolectric.util.ReflectionHelpers.getField(screen,"waitingForNetwork"));
+    }
+
+    @Test public void shuffleAfterClosingPlayerIncludesBothVisibleRows() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try {
+            Activity browse=Robolectric.buildActivity(Activity.class).setup().get();
+            Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
+            ctor.setAccessible(true);
+            PhoneScreen idle=ctor.newInstance(browse);
+            Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2");
+            a.title="First"; b.title="Second";
+            list.setCurrent(a);
+            list.schedule(b,false);
+            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
+            expand.setAccessible(true);
+            expand.invoke(idle,true);
+            assertNull(find(idle,"Current video"));
+            View shuffle=find(idle,"Shuffle upcoming videos");
+            assertTrue(shuffle.isEnabled());
+            shuffle.performClick();
+            assertSame(b,list.getAll().get(0));
+            assertSame(a,list.getAll().get(1));
+            assertNull(list.getCurrent());
+        } finally { list.clear(); }
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    public void castButtonsAndScrubberOnlyControlTheRenderedOccurrence() throws Exception {
+        // A passive link lets the test inject a TV reply between render and click.
+        Constructor<NearbyLink> ctor=NearbyLink.class.getDeclaredConstructor(android.content.Context.class);
+        ctor.setAccessible(true);
+        NearbyLink stub=ctor.newInstance(host);
+        Field link=NearbyLink.class.getDeclaredField("link"),state=NearbyLink.class.getDeclaredField("state"),
+                pending=NearbyLink.class.getDeclaredField("commands");
+        link.setAccessible(true);
+        state.setAccessible(true);
+        pending.setAccessible(true);
+        for(String name:new String[]{"online","casting","compatible"}){
+            Field flag=NearbyLink.class.getDeclaredField(name);
+            flag.setAccessible(true);
+            flag.setBoolean(stub,true);
+        }
+        java.util.Queue<org.json.JSONObject> queue=(java.util.Queue<org.json.JSONObject>)pending.get(stub);
+        Object old=link.get(null);
+        try {
+            link.set(null,stub);
+            Video a=Video.from("abcdefghij1");
+            a.title="A";
+            org.json.JSONObject first=new org.json.JSONObject().put("current",new org.json.JSONObject().put("id",a.videoId))
+                    .put("queuePosition",1).put("receiver","tv").put("revision",7).put("playing",true).put("duration",60000);
+            state.set(stub,first);
+            Method render=PhoneScreen.class.getDeclaredMethod("updateControls",String.class,boolean.class,Video.class,org.json.JSONObject.class);
+            render.setAccessible(true);
+            render.invoke(screen,"A",true,a,first);
+            View next=find(screen,"Next"),pause=find(screen,"Pause");
+            android.widget.SeekBar seek=(android.widget.SeekBar)find(screen,"Playback position");
+            android.widget.SeekBar.OnSeekBarChangeListener listener=
+                    org.robolectric.util.ReflectionHelpers.getField(seek,"mOnSeekBarChangeListener");
+            seek.setProgress(5000);
+            listener.onStartTrackingTouch(seek);
+            org.json.JSONObject progress=new org.json.JSONObject(first.toString()).put("position",7000);
+            state.set(stub,progress);
+            render.invoke(screen,"A",true,a,progress);
+            assertSame(seek,find(screen,"Playback position"));
+            listener.onStopTrackingTouch(seek);
+            org.json.JSONObject jump=queue.remove();
+            assertEquals("seek",jump.getString("action"));
+            assertEquals(30000,jump.getLong("value"));
+            pause.performClick();
+            assertEquals("pause",queue.remove().getString("action"));
+            next.performClick();
+            assertEquals("next",queue.remove().getString("action"));
+
+            listener.onStartTrackingTouch(seek);
+            org.json.JSONObject duplicate=new org.json.JSONObject(first.toString()).put("queuePosition",2).put("revision",8);
+            state.set(stub,duplicate);
+            next.performClick();
+            pause.performClick();
+            listener.onStopTrackingTouch(seek);
+            listener.onProgressChanged(seek,5000,true);
+            assertTrue(queue.isEmpty());
+
+            // A drag begun on the stale UI must stay bound to the old occurrence even through repaint.
+            listener.onStartTrackingTouch(seek);
+            render.invoke(screen,"A",true,a,duplicate);
+            assertSame(next,find(screen,"Next"));
+            assertSame(seek,find(screen,"Playback position"));
+            listener.onStopTrackingTouch(seek);
+            assertTrue(queue.isEmpty());
+            next.performClick();
+            assertEquals(2,queue.remove().getInt("at"));
+            // A reply that pauses playback must never turn the still-visible Pause into Play.
+            state.set(stub,new org.json.JSONObject(duplicate.toString()).put("playing",false));
+            pause.performClick();
+            assertEquals("pause",queue.remove().getString("action"));
+            state.set(stub,new org.json.JSONObject(duplicate.toString()).put("current",new org.json.JSONObject().put("id","abcdefghij2")));
+            pause.performClick();
+            next.performClick();
+            assertTrue(queue.isEmpty());
+        } finally {link.set(null,old);}
+    }
+
+    @Test public void onlySettingsSpeedSelectionSwitchesToAGlobalDefault() throws Exception {
+        PlayerData data=PlayerData.instance(host);
+        data.setSpeedPerChannelEnabled(true);
+        find(player,"Playback speed "+data.getSpeed()).performClick();
+        android.app.Dialog choices=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        find(choices.getWindow().getDecorView(),"1.25×").performClick();
+        assertEquals(1.25f,data.getSpeed(),0f);
+        assertTrue(data.isSpeedPerChannelEnabled());
+        assertFalse(data.isAllSpeedEnabled());
+
+        data.setSpeed("first",1.75f);
+        Method settings=PhoneScreen.class.getDeclaredMethod("settings");
+        settings.setAccessible(true);
+        settings.invoke(screen);
+        android.app.Dialog pages=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        try {
+            pages.getWindow().getDecorView().findViewWithTag("Playback speed").performClick();
+            choices=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertTrue(data.isSpeedPerChannelEnabled());
+            find(choices.getWindow().getDecorView(),"1.5×").performClick();
+            assertTrue(data.isAllSpeedEnabled());
+            assertFalse(data.isSpeedPerChannelEnabled());
+            assertEquals(1.5f,data.getSpeed("first"),0f);
+            data.beforeProfileChange();
+            data.onProfileChanged();
+            assertTrue(data.isAllSpeedEnabled());
+            assertEquals(1.5f,data.getSpeed("second"),0f);
+            data.setSpeedPerChannelEnabled(true);
+            assertEquals(1.75f,data.getSpeed("first"),0f);
+        } finally {
+            choices.dismiss();
+            pages.dismiss();
+        }
+    }
+
+    @Test public void olderHistoryCancelsThePendingFirstPageRefresh() throws Exception {
+        PhonePages pages=org.robolectric.util.ReflectionHelpers.getField(screen,"pages");
+        PhonePages.Page destination=pages.visit(3,"");
+        destination.searched=true;
+        destination.historyCursor=(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup)
+                Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class[]{com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.class},(p,m,a)->null);
+        Method refresh=PhoneScreen.class.getDeclaredMethod("refreshRecentHistory",PhonePages.Page.class);
+        Method append=PhoneScreen.class.getDeclaredMethod("loadHistory",PhonePages.Page.class);
+        refresh.setAccessible(true);
+        append.setAccessible(true);
+        Field loading=PhoneScreen.class.getDeclaredField("loading");
+        loading.setAccessible(true);
+        io.reactivex.schedulers.TestScheduler worker=new io.reactivex.schedulers.TestScheduler();
+        io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->worker);
+        try {
+            refresh.invoke(screen,destination);
+            io.reactivex.disposables.Disposable first=(io.reactivex.disposables.Disposable)loading.get(screen);
+            assertFalse(first.isDisposed());
+            append.invoke(screen,destination);
+            assertTrue(first.isDisposed());
+            assertFalse(((io.reactivex.disposables.Disposable)loading.get(screen)).isDisposed());
+        } finally {
+            io.reactivex.disposables.Disposable current=(io.reactivex.disposables.Disposable)loading.get(screen);
+            if(current!=null)current.dispose();
+            io.reactivex.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    @Test public void backWhilePlayerSpringsBackStillMinimizesOnce() {
+        AppPrefs prefs = AppPrefs.instance(host);
+        String saved = prefs.getProfileData(YourTubeAppearance.KEY);
+        float scale = android.animation.ValueAnimator.getDurationScale();
+        try {
+            prefs.setProfileData(YourTubeAppearance.KEY, "{\"reduceMotion\":false}");
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(1f);
+            surface.layout(0, 0, 360, 200);
+            int[] calls = {0, 0};
+            PhoneCollapse collapse = new PhoneCollapse(screen, surface, player, new View(host),
+                    new android.graphics.Rect(100, 500, 280, 600), () -> calls[0]++, () -> calls[1]++);
+            collapse.drag(50);
+            collapse.release();
+            collapse.finish(true);
+            collapse.finish(true);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(
+                    400, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(1, calls[0]);
+            collapse.reset();
+            assertEquals(1, calls[1]);
+        } finally {
+            prefs.setProfileData(YourTubeAppearance.KEY, saved);
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(scale);
+        }
+    }
 }

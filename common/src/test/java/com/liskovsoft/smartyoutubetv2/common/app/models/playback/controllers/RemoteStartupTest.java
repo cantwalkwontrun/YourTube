@@ -371,4 +371,25 @@ public class RemoteStartupTest {
         assertSame(local, presenter.getVideo());
         assertTrue(calls.isEmpty());
     }
+
+    @Test public void stoppedSenderCanNavigateWithoutReclaimingTheQueue() throws Exception {
+        command(Command.TYPE_CONNECTED);
+        command(Command.TYPE_STOP);
+        assertFalse(remote.ownsCastQueue());
+        android.app.Activity host=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.app.Dialog dialog=new android.app.Dialog(host);
+        dialog.show();
+        com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.dialogFocus(dialog,true);
+        try {
+            command(Command.TYPE_DPAD);
+            assertFalse(dialog.isShowing());
+            assertFalse(remote.ownsCastQueue());
+            assertTrue(remote.isCastConnected());
+        } finally {
+            com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.dialogFocus(dialog,false);
+            dialog.dismiss();
+            host.finish();
+            command(Command.TYPE_DISCONNECTED);
+        }
+    }
 }

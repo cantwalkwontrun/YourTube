@@ -13,4 +13,11 @@ public class CastIconTest {
         assertFalse(CastIcon.canDisconnect(owner,session,owner,null));
         assertFalse(CastIcon.canDisconnect(owner,null,owner,null));
     }
+
+    @Test public void pausedNearbyLinkCannotInterceptAnActiveTvCodeSession() {
+        assertFalse(CastIcon.shouldRetryNearby(true, true));
+        assertFalse(CastIcon.shouldRetryNearby(false, true));
+        assertTrue(CastIcon.shouldRetryNearby(true, false));
+        assertFalse(CastIcon.shouldRetryNearby(false, false));
+    }
 }

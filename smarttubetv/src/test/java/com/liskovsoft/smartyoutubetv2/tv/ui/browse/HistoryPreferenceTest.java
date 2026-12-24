@@ -7,6 +7,8 @@ import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.SignInService;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.googlecommon.service.oauth.YouTubeAccount;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.BaseMenuPresenter;
@@ -29,7 +31,9 @@ import java.util.Collections;
 import java.util.List;
 
 import io.reactivex.plugins.RxJavaPlugins;
+import io.reactivex.android.plugins.RxAndroidPlugins;
 import io.reactivex.schedulers.Schedulers;
+import io.reactivex.schedulers.TestScheduler;
 
 import static org.junit.Assert.assertEquals;
 
@@ -120,6 +124,119 @@ public class HistoryPreferenceTest {
             signIn.set(manager, previousSignIn);
             service.set(manager, original);
             RxJavaPlugins.reset();
+        }
+    }
+
+    @Test public void clearOnlyTargetsTheAccountThatOpenedTheMenu() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(context);
+        MediaServiceManager manager = MediaServiceManager.instance();
+        Field service = MediaServiceManager.class.getDeclaredField("mContentService");
+        Field signIn = MediaServiceManager.class.getDeclaredField("mSignInService");
+        service.setAccessible(true);
+        signIn.setAccessible(true);
+        Object original = service.get(manager), previousSignIn = signIn.get(manager);
+        Account owner = YouTubeAccount.fromToken("one"), other = YouTubeAccount.fromToken("two");
+        Account[] selected = {owner};
+        long[] selection = {0L};
+        List<Account> clears = new ArrayList<>();
+        List<Account> finishes = new ArrayList<>();
+        Runnable finish = () -> finishes.add(selected[0]);
+        TestScheduler worker = new TestScheduler(), ui = new TestScheduler();
+        try {
+            signIn.set(manager, Proxy.newProxyInstance(SignInService.class.getClassLoader(),
+                    new Class[]{SignInService.class}, (proxy, method, args) -> {
+                        if ("getSelectedAccount".equals(method.getName())) return selected[0];
+                        if ("selectionRevision".equals(method.getName())) return selection[0];
+                        if ("isSigned".equals(method.getName())) return selected[0] != null;
+                        return null;
+                    }));
+            service.set(manager, Proxy.newProxyInstance(ContentService.class.getClassLoader(),
+                    new Class[]{ContentService.class}, (proxy, method, args) -> {
+                        clears.add("clearHistoryFor".equals(method.getName()) ? (Account) args[0] : null);
+                        return null;
+                    }));
+            RxJavaPlugins.setIoSchedulerHandler(s -> worker);
+            RxAndroidPlugins.setMainThreadSchedulerHandler(s -> ui);
+            VideoStateService states = VideoStateService.instance(context);
+            // The confirmation is still open when the account changes.
+            selected[0] = other;
+            states.save(new VideoStateService.State(Video.from("abcdefghij1"), 100));
+            manager.clearHistory(context, owner, manager.historyRevision(), finish);
+            org.junit.Assert.assertNotNull(states.getByVideoId("abcdefghij1"));
+            selected[0] = owner;
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(Collections.emptyList(), clears);
+            assertEquals(Collections.emptyList(), finishes);
+
+            // The account changes before the worker can dispatch the request.
+            manager.clearHistory(context, owner, manager.historyRevision(), finish);
+            selected[0] = other;
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(Collections.emptyList(), clears);
+            assertEquals(Collections.emptyList(), finishes);
+
+            // The request completed, but a different account now owns the UI.
+            selected[0] = owner;
+            manager.clearHistory(context, owner, manager.historyRevision(), finish);
+            worker.triggerActions();
+            assertEquals(1, clears.size());
+            org.junit.Assert.assertSame(owner, clears.get(0));
+            selected[0] = other;
+            ui.triggerActions();
+            assertEquals(Collections.emptyList(), finishes);
+
+            selected[0] = owner;
+            clears.clear();
+            manager.clearHistory(context, owner, manager.historyRevision(), finish);
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(Collections.singletonList(owner), clears);
+            assertEquals(Collections.singletonList(owner), finishes);
+
+            // A metadata refresh replaces the object while retaining the selected profile.
+            Field name = YouTubeAccount.class.getDeclaredField("mName");
+            name.setAccessible(true);
+            name.set(owner, "fixture");
+            Account refreshed = YouTubeAccount.fromToken("one");
+            name.set(refreshed, "fixture");
+            clears.clear();
+            finishes.clear();
+            long revision = manager.historyRevision();
+            manager.clearHistory(context, owner, revision, finish);
+            selected[0] = refreshed;
+            worker.triggerActions();
+            ui.triggerActions();
+            org.junit.Assert.assertSame(refreshed, clears.get(0));
+            org.junit.Assert.assertSame(refreshed, finishes.get(0));
+            // A confirmation from before an intervening profile change must expire.
+            selected[0] = other;
+            selection[0]++;
+            selected[0] = owner;
+            selection[0]++;
+            manager.clearHistory(context, owner, revision, finish);
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(1, clears.size());
+            assertEquals(1, finishes.size());
+
+            selected[0] = null;
+            clears.clear();
+            finishes.clear();
+            states.save(new VideoStateService.State(Video.from("abcdefghij2"), 100));
+            manager.clearHistory(context, null, manager.historyRevision(), finish);
+            worker.triggerActions();
+            ui.triggerActions();
+            org.junit.Assert.assertNull(states.getByVideoId("abcdefghij2"));
+            assertEquals(Collections.emptyList(), clears);
+            assertEquals(Collections.singletonList(null), finishes);
+        } finally {
+            RxAndroidPlugins.reset();
+            RxJavaPlugins.reset();
+            signIn.set(manager, previousSignIn);
+            service.set(manager, original);
         }
     }
 }
