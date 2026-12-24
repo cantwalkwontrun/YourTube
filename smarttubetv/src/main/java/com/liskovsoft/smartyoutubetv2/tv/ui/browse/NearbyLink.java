@@ -21,8 +21,8 @@ import org.json.*;
 
 @SuppressLint("MissingPermission")
 public final class NearbyLink implements Runnable, NearbyVolume.Target {
-    private static final UUID SERVICE=UUID.fromString("e9cd58ec-81d5-40d7-8c30-95854550815b");
-    private static final String CONNECT="android.permission.BLUETOOTH_CONNECT";
+    static final UUID SERVICE=UUID.fromString("e9cd58ec-81d5-40d7-8c30-95854550815b");
+    static final String CONNECT="android.permission.BLUETOOTH_CONNECT";
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static WeakReference<BrowseActivity> browse=new WeakReference<>(null);
     private static volatile NearbyLink link;
@@ -115,8 +115,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private final IdentityHashMap<Video,JSONObject> visibleRows=new IdentityHashMap<>();
     private JSONObject state=new JSONObject(), sent, base;
 
-    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("yt_nearby",0); }
-    private static boolean permitted(Context c) {
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("yt_nearby",0); }
+    static boolean permitted(Context c) {
         return Build.VERSION.SDK_INT<31 || c.checkSelfPermission(CONNECT)==android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
     static boolean enabled(Context c) {
@@ -184,7 +184,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             JSONObject cmd=new JSONObject().put("action",action).put("id",id).put("value",value).put("title",title)
                 .put("op",UUID.randomUUID().toString());
             // Automatic session renewal in accept() must never take over the TV screen.
-            if("connect".equals(action))cmd.put("showTv",true);
+            if("connect".equals(action)){
+                for(JSONObject queued:link.commands)if("connect".equals(queued.optString("action")))return;
+                cmd.put("showTv",true);
+            }
             if(NearbyQueue.transport(action)){
                 JSONObject snapshot=link.state;
                 JSONObject current=snapshot.optJSONObject("current");
@@ -206,149 +209,57 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
     static boolean retryPaused(){return link!=null && link.paused;}
 
-    private static void requestAccess(Activity host){
-        if(Build.VERSION.SDK_INT<31)return;
-        host.requestPermissions(new String[]{CONNECT},827);
-        toast(host,"After allowing Nearby devices, select Nearby link again.");
+    static boolean hasPeer(Context c){return prefs(c).contains("peer");}
+
+    static String status(Context c){
+        if(!hasPeer(c))return "Set up  ›";
+        if(!enabled(c))return "Inactive";
+        if(!permitted(c))return "Allow access";
+        if(retryPaused())return "Retry";
+        return !online()?"Waiting":casting()?"Connected":"Ready";
     }
 
+    static void choose(Activity host){ RemoteSetup.manage(host); }
+
+    static NearbyLink current(){return link;}
+
     static void retry(Activity host){
-        if(!enabled(host)){
-            toast(host,"Check the account used for Nearby link.");
-            return;
-        }
-        if(!permitted(host)){requestAccess(host);return;}
+        if(!enabled(host) || !permitted(host))return;
         NearbyLink current=link;
         if(current==null){start(host);return;}
         if(!current.paused)return;
+        // After the retry limit the phone has returned to local playback. Reclaim
+        // it only if a fresh TV reply confirms a cast or the user asks to cast.
+        if(current.phone)current.casting=false;
         current.paused=false;
         new Thread(current,"YourTube nearby").start();
-        toast(host,"Retrying nearby link…");
     }
 
-    static void choose(Activity a) {
-        if(GeneralData.instance(a).isChildModeEnabled()) return;
-        if(prefs(a).contains("peer")) {
-            NearbyRetry.Recovery recovery=NearbyRetry.recovery(enabled(a),permitted(a),link!=null,retryPaused());
-            YourTubeDialog.Builder linkDialog=new YourTubeDialog.Builder(a)
-                .setPositiveButton("Turn off",(d,i)->{prefs(a).edit().clear().apply(); stop(); refreshLinkSetting(a);});
-            if(recovery==NearbyRetry.Recovery.INACTIVE){
-                linkDialog.setTitle("Nearby link inactive")
-                    .setMessage("Open the account used to pair this device to resume the link.")
-                    .setNegativeButton("Close",null).show();
-                return;
-            }
-            if(recovery==NearbyRetry.Recovery.PERMISSION){
-                linkDialog.setTitle("Nearby devices access required")
-                    .setMessage("Allow access to reconnect. If Android doesn't ask, allow Nearby devices in app settings.")
-                    .setNeutralButton("Allow access",(d,i)->retry(a))
-                    .setNegativeButton("Close",null).show();
-                return;
-            }
-            boolean paused=recovery==NearbyRetry.Recovery.RETRY;
-            linkDialog.setTitle(paused?"Nearby link paused":online()?"Nearby link connected":"Waiting for paired device")
-                .setMessage(prefs(a).getBoolean("sync",true)?"Filters sync when both devices allow it. Turning off keeps your current filters.":"Cast only. Home filters stay on each device.")
-                .setNeutralButton(prefs(a).getBoolean("sync",true)?"Cast only":"Allow sync",(d,i)->{
-                    if(casting()){toast(a,"Disconnect casting before changing sync");return;}
-                    boolean allow=!prefs(a).getBoolean("sync",true);
-                    Runnable change=()->{
-                        stop();
-                        prefs(a).edit().putBoolean("sync",allow).apply();
-                        start(a);
-                    };
-                    if(!allow)change.run();
-                    else new YourTubeDialog.Builder(a).setTitle("Allow filter sync?")
-                        .setMessage("When both devices allow sync, channel rules merge. Saved phone settings win conflicts on first link. Later edits sync both ways.")
-                        .setNegativeButton("Cancel",null).setPositiveButton("Allow sync",(dialog,which)->change.run()).show();
-                })
-                .setNegativeButton(paused?"Retry":"Close",(d,i)->{if(paused)retry(a);}).show();
-            return;
-        }
-        if(!permitted(a)){requestAccess(a);return;}
-        try {
-            BluetoothAdapter bt=BluetoothAdapter.getDefaultAdapter();
-            if(bt==null || !bt.isEnabled()) {toast(a,"Enable Bluetooth and pair the devices in Android settings first.");return;}
-            showDevices(a,bt);
-        } catch(SecurityException denied){
-            toast(a,"Allow Nearby devices to connect.");
-        }
+    static void pair(Activity host,String address){
+        // Remote control and two-way Home filter sync are independent choices.
+        prefs(host).edit().clear().putString("scope",AppPrefs.instance(host).activeScope())
+            .putBoolean("sync",false).putString("peer",address).apply();
+        start(host);
+        refreshLinkSetting(host);
     }
 
-    private static boolean advertisesYourTube(BluetoothDevice device){
-        ParcelUuid[] services=device.getUuids();
-        if(services!=null)for(ParcelUuid service:services)
-            if(service!=null && SERVICE.equals(service.getUuid()))return true;
-        return false;
+    static void forget(Activity host){
+        stop();
+        prefs(host).edit().clear().apply();
+        refreshLinkSetting(host);
     }
 
-    private static void showDevices(Activity a,BluetoothAdapter bt){
-        boolean mobile="app.yourtube.mobile".equals(a.getPackageName());
-        List<BluetoothDevice> devices=new ArrayList<>(),unknown=new ArrayList<>();
-        Map<BluetoothDevice,String> labels=new HashMap<>();
-        for(BluetoothDevice device:bt.getBondedDevices()){
-            String name=device.getName();
-            String alias=Build.VERSION.SDK_INT>=30?device.getAlias():null;
-            String label=NearbyTargets.label(alias,NearbyTargets.label(name,mobile?"TV":"Phone"));
-            if(mobile){
-                BluetoothClass info=device.getBluetoothClass();
-                int kind=info==null?0:info.getDeviceClass();
-                boolean ble=device.getType()==BluetoothDevice.DEVICE_TYPE_LE;
-                if(!NearbyTargets.television(kind,label,ble,advertisesYourTube(device)) &&
-                   !NearbyTargets.television(kind,name,ble,false)){
-                    if(!ble && NearbyTargets.generic(kind))unknown.add(device);
-                    continue;
-                }
-            }
-            devices.add(device);
-            labels.put(device,label);
-        }
-        Collections.sort(devices,(x,y)->{
-            int result=labels.get(x).compareToIgnoreCase(labels.get(y));
-            return result!=0?result:x.getAddress().compareTo(y.getAddress());
-        });
-        List<String> ordered=new ArrayList<>();
-        for(BluetoothDevice device:devices)ordered.add(labels.get(device));
-        String[] names=NearbyTargets.distinctLabels(ordered);
-        YourTubeDialog.Builder picker=new YourTubeDialog.Builder(a).setItemIcon(SettingsIcons::attach).setTitle(mobile?"Connect to a TV":"Connect to a phone");
-        if(mobile && !unknown.isEmpty() && !devices.isEmpty())picker.setNeutralButton("Check again",(d,i)->checkServices(a,unknown));
-        if(devices.isEmpty()){
-            picker.setMessage(mobile?"No paired TV found. Pair your TV or Android box in Bluetooth settings, then open Nearby link in YourTube on the TV and select this phone.":"Pair your phone in Android Bluetooth settings first.")
-                .setPositiveButton("Retry",(d,i)->{if(unknown.isEmpty())choose(a);else checkServices(a,unknown);}).setNegativeButton("Cancel",null).show();
-            return;
-        }
-        picker
-            .setItems(names,(d,i)->new YourTubeDialog.Builder(a).setTitle("Link "+names[i]+"?")
-                .setMessage("Select this device on the other screen too. Enable link merges channel rules and syncs future edits both ways. Saved phone filters win conflicts on first link. Cast only leaves filters unchanged.")
-                .setNeutralButton("Cast only",(dialog,which)->pair(a,devices.get(i),false))
-                .setPositiveButton("Enable link",(dialog,which)->pair(a,devices.get(i),true))
-                .setNegativeButton("Cancel",null).show()).setNegativeButton("Cancel",null).show();
+    static void changeSync(Activity host,boolean allow){
+        if(casting()){toast(host,"Disconnect casting before changing sync");return;}
+        stop();
+        prefs(host).edit().putBoolean("sync",allow).apply();
+        start(host);
     }
-    // Some boxes report a generic class. Only query already bonded candidates on explicit request.
-    private static void checkServices(Activity a,List<BluetoothDevice> unknown){
-        YourTubeDialog progress=new YourTubeDialog.Builder(a).setTitle("Connect to a TV")
-            .setMessage("Checking paired devices for YourTube. Open Nearby link on the TV and select this phone.")
-            .setNegativeButton("Cancel",null).show();
-        Runnable finish=()->{
-            if(!progress.isShowing() || a.isFinishing() || a.isDestroyed())return;
-            progress.dismiss();
-            choose(a);
-        };
-        progress.setOnDismissListener(d->MAIN.removeCallbacks(finish));
-        try{
-            for(BluetoothDevice device:unknown)device.fetchUuidsWithSdp();
-            MAIN.postDelayed(finish,6000);
-        }catch(SecurityException denied){
-            progress.dismiss();
-            toast(a,"Allow Nearby devices to connect.");
-        }
-    }
-    private static void pair(Activity a,BluetoothDevice device,boolean sync){
-        prefs(a).edit().clear().putString("scope",AppPrefs.instance(a).activeScope())
-            .putBoolean("sync",sync).putString("peer",device.getAddress()).apply();
-        start(a);
-        refreshLinkSetting(a);
-    }
-    private static void refreshLinkSetting(Activity a){
+
+    boolean compatible(){return compatible;}
+    boolean available(){return state.optBoolean("available");}
+
+    static void refreshLinkSetting(Activity a){
         if(a instanceof BrowseActivity){
             YourTubeSurface surface=((BrowseActivity)a).surface;
             if(surface!=null)surface.syncFilters();
@@ -469,8 +380,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                 paused=true;
                 MAIN.post(()->{
                     if(link==this && paused)toast(ctx,phone?
-                            "Connection paused. Open YourTube on TV, then tap Cast and Retry.":
-                            "Nearby link paused. Choose Retry in Nearby link.");
+                            "Connection paused. Tap Cast to try again.":
+                            "Remote connection paused. Select Cast to retry.");
                 });
                 return;
             }
@@ -588,6 +499,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     static Object castSession() { return casting() ? link.castSession : null; }
     static void endCast() { if(casting()) link.disconnect(); }
     private JSONObject respond(JSONObject request) throws JSONException {
+        compatible=request.optInt("protocol")==2;
         boolean exchange=sync && request.optBoolean("sync");
         boolean tooLarge=request.optBoolean("filtersTooLarge");
         if(exchange){

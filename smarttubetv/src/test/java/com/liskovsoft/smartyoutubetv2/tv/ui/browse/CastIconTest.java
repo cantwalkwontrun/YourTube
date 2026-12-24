@@ -20,4 +20,11 @@ public class CastIconTest {
         assertTrue(CastIcon.shouldRetryNearby(true, false));
         assertFalse(CastIcon.shouldRetryNearby(false, false));
     }
+
+    @Test public void pausedTvMayResumeItsOwnRemoteButNeverStartTheOtherReceiver(){
+        assertTrue(CastIcon.canLink(false,true,true));
+        assertFalse(CastIcon.canLink(true,true,true));
+        assertFalse(CastIcon.canLink(false,true,false));
+        assertTrue(CastIcon.canLink(true,false,false));
+    }
 }

@@ -3043,22 +3043,17 @@ public final class PhoneScreen extends LinearLayout {
         actions.addView(item,new LayoutParams(0,dp(48),1));
     }
     private void castMenu() {
-        if(NearbyLink.retryPaused()){
-            menu("Connection paused · Open YourTube on TV",new String[]{"Retry","Nearby link"},i->{
-                if(i==0)NearbyLink.retry(host);
-                else NearbyLink.choose(host);
-            });
+        if(!NearbyLink.online() && !NearbyLink.casting()){
+            RemoteSetup.connect(host);
             return;
         }
-        if(!NearbyLink.online() && !NearbyLink.casting()) {NearbyLink.choose(host);return;}
         boolean active=NearbyLink.casting();
         String tv=NearbyLink.linkedTvName();
-        menu(!NearbyLink.online()?"Offline · Disconnect pauses the TV on reconnection":tv==null?"YourTube":tv,new String[]{active?"Disconnect device":tv==null?"Cast to linked TV":"Cast to "+tv,"Nearby link"},i->{
+        menu(!NearbyLink.online()?"Offline · Disconnect pauses the TV on reconnection":tv==null?"Watch on TV":tv,
+                new String[]{active?"Disconnect device":tv==null?"Cast to linked TV":"Cast to "+tv,"Manage TV"},i->{
             if(i==1) NearbyLink.choose(host);
-            else {
-                if(!active && presenter.getPlayer()!=null) presenter.getPlayer().setPlayWhenReady(false);
-                NearbyLink.command(active?"disconnect":"connect",null,0);
-            }
+            else if(active && NearbyLink.casting()) NearbyLink.command("disconnect",null,0);
+            else if(!active && !NearbyLink.casting()) RemoteSetup.connect(host);
         });
     }
     private String flag(boolean b) {return b?"  ·  On":"  ·  Off";}
@@ -3158,7 +3153,7 @@ public final class PhoneScreen extends LinearLayout {
             "Subtitle size, position, colour and style","Repeat mode, duplicate prevention and playlist behaviour",
             "Show the discussion button and simplify comments","Skip categories, markers, minimum duration, channel profiles and contributor ID",
             "Community titles, thumbnails and fallback images","Download quality, mobile data, metered Wi-Fi and saved videos",
-            "Bluetooth casting, TV volume buttons and two-way Home filter sync","Watch history, network preferences and background audio",
+            "Use your phone or tablet as a remote and control TV volume","Watch history, network preferences and background audio",
             "Pair devices, sync settings and schedule backups","YouTube Master Suite channel rules and Home preferences",
             "Check for updates from GitHub and manage automatic checks","Open source software and attribution","Restore one settings page or all preferences"};
         LinearLayout body=row();body.setOrientation(VERTICAL);body.setGravity(Gravity.TOP);body.setFitsSystemWindows(true);
@@ -3245,7 +3240,7 @@ public final class PhoneScreen extends LinearLayout {
         dialog.root(body);
     }
     private void watchOnTV(){
-        menu("Nearby link",new String[]{"Manage linked devices","Control TV volume with phone buttons"+flag(!flag("localVolumeKeys")),
+        menu("Nearby link",new String[]{NearbyLink.hasPeer(host)?"Manage TV":"Link a TV","Control TV volume with phone buttons"+flag(!flag("localVolumeKeys")),
             "Repeat while held"+flag(!flag("singleVolumeStep"))},i->{
             if(i==0){NearbyLink.choose(host);return;}
             flip(i==1?"localVolumeKeys":"singleVolumeStep");

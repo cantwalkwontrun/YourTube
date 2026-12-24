@@ -20,6 +20,12 @@ final class NearbyTargets {
             kind==Device.COMPUTER_UNCATEGORIZED;
     }
 
+    // A TV may report gamepads, its own remote or headsets as paired too.
+    static boolean handheld(int kind){
+        int major=kind & 0x1f00;
+        return major==Device.Major.PHONE || major==Device.Major.COMPUTER || generic(kind);
+    }
+
     static boolean television(int kind,String name,boolean lowEnergyOnly,boolean hasService){
         if(lowEnergyOnly)return false; // RFCOMM requires classic Bluetooth.
         if(hasService)return true;

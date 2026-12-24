@@ -32,4 +32,13 @@ public class NearbyTargetsTest {
         assertArrayEquals(new String[]{"Den (1)","Den (2)","Kitchen"},
             NearbyTargets.distinctLabels(Arrays.asList("Den","Den","Kitchen")));
     }
+
+    @Test public void tvShowsPhonesAndTabletsWithoutItsOwnAccessories(){
+        assertTrue(NearbyTargets.handheld(Device.PHONE_SMART));
+        assertTrue(NearbyTargets.handheld(Device.COMPUTER_HANDHELD_PC_PDA));
+        assertTrue(NearbyTargets.handheld(0));
+        assertFalse(NearbyTargets.handheld(Device.Major.PERIPHERAL));
+        assertFalse(NearbyTargets.handheld(Device.AUDIO_VIDEO_HEADPHONES));
+        assertFalse(NearbyTargets.handheld(Device.AUDIO_VIDEO_SET_TOP_BOX));
+    }
 }

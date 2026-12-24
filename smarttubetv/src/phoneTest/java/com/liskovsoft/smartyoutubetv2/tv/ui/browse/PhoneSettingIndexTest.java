@@ -16,4 +16,11 @@ public class PhoneSettingIndexTest {
         assertTrue(index.complete("").isEmpty());
         assertTrue(index.matches(section,index.complete("pic").get(0)));
     }
+
+    @Test public void remoteSetupIsDiscoverableByTask(){
+        PhoneSettingIndex index=new PhoneSettingIndex();
+        index.add("Nearby link","Control volume");
+        for(String query:new String[]{"tv remote","pair tv","link device","watch on tv","Bluetooth","casting"})
+            assertTrue(query,index.matches("Nearby link",query));
+    }
 }

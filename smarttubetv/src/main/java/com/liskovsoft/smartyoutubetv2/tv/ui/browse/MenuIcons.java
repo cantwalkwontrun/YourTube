@@ -116,10 +116,10 @@ public final class MenuIcons {
             case "show":case "show original":return R.drawable.yt_pref_eye;
             case "not interested":case "don't recommend channel":case "block channel":
             case "disable rule":case "ignore":return R.drawable.yt_action_block;
-            case "disconnect device":case "turn off":return R.drawable.yt_action_disconnect;
-            case "link with tv code":return R.drawable.yt_action_castcode;
-            case "nearby link":case "enable link":return R.drawable.yt_pref_bluetooth;
-            case "allow sync":case "merge channel rules":case "replace channel rules":return R.drawable.yt_pref_exchange;
+            case "disconnect device":case "forget link":case "turn off":return R.drawable.yt_action_disconnect;
+            case "youtube tv code":case "link with tv code":return R.drawable.yt_action_castcode;
+            case "bluetooth settings":case "nearby link":case "enable link":return R.drawable.yt_pref_bluetooth;
+            case "sync home filters":case "stop syncing filters":case "allow sync":case "merge channel rules":case "replace channel rules":return R.drawable.yt_pref_exchange;
             case "report":return R.drawable.yt_action_report;
             case "new playlist":case "create":return R.drawable.yt_action_add;
             case "new private playlist":return R.drawable.yt_pref_lock;
@@ -135,6 +135,7 @@ public final class MenuIcons {
             case "vote":case "vote or correct category":return R.drawable.yt_action_check;
             case "undo":case "undo last skip":return R.drawable.yt_action_undo;
             case "download":case "downloaded":return R.drawable.yt_pref_download;
+            case "yourtube remote":case "link a tv":case "manage tv":case "watch on tv":
             case "cast only":case "cast options":return R.drawable.yt_pref_cast;
         }
         if(context!=null){
