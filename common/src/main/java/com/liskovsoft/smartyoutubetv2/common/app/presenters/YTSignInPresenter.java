@@ -43,12 +43,6 @@ public class YTSignInPresenter extends SignInPresenter {
     }
 
     @Override
-    public void onViewDestroyed() {
-        super.onViewDestroyed();
-        unhold();
-    }
-
-    @Override
     public void onViewInitialized() {
         super.onViewInitialized();
         RxHelper.disposeActions(mSignInAction);
@@ -65,8 +59,11 @@ public class YTSignInPresenter extends SignInPresenter {
     private void updateUserCode() {
         mSignInAction = mService.getSignInService().signInObserve()
                 .subscribe(
-                        userCode ->
-                                getView().showCode(userCode, SIGN_IN_URL, QR_SIGN_IN_URL + userCode.replace(" ", "-")),
+                        userCode -> {
+                            if (getView() != null) {
+                                getView().showCode(userCode, SIGN_IN_URL, QR_SIGN_IN_URL + userCode.replace(" ", "-"));
+                            }
+                        },
                         error -> {
                             Log.e(TAG, "OAuth sign-in failed");
                             if (getView() != null) {
@@ -74,18 +71,10 @@ public class YTSignInPresenter extends SignInPresenter {
                             }
                         },
                         () -> {
-                            // Success
-                            if (getView() != null) {
-                                getView().close();
-                            }
-
+                            if (getView() == null) return;
+                            getView().close();
                             AccountSelectionPresenter.instance(getContext()).show(true);
                         }
                  );
-    }
-
-    public void start() {
-        super.start();
-        RxHelper.disposeActions(mSignInAction);
     }
 }

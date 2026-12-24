@@ -545,4 +545,45 @@ public class SettingsSurfaceTest {
         assertEquals(1,probe.errors);
         assertEquals(1,probe.replacements);
     }
+
+    @Test public void unsubscribeRemovesTheChannelCardThroughPaginationUntilRefresh() {
+        LibraryFeed feed=new LibraryFeed();
+        Video channel=new Video(), other=new Video(), upload=Video.from("video");
+        channel.channelId=upload.channelId="one";
+        other.channelId="two";
+        VideoGroup page=VideoGroup.from(java.util.Arrays.asList(channel,other,upload));
+        feed.update(page,true);
+        VideoGroup removed=VideoGroup.from(Collections.singletonList(channel));
+        removed.setAction(VideoGroup.ACTION_REMOVE);
+        feed.update(removed,true);
+        java.util.List<Video> shown=new java.util.ArrayList<>();
+        feed.copyInto(shown);
+        assertEquals(java.util.Arrays.asList(other,upload),shown);
+        feed.update(page,true);
+        shown.clear();
+        feed.copyInto(shown);
+        assertEquals(java.util.Arrays.asList(other,upload),shown);
+        page.setAction(VideoGroup.ACTION_REPLACE);
+        feed.update(page,true);
+        shown.clear();
+        feed.copyInto(shown);
+        assertEquals(java.util.Arrays.asList(channel,other,upload),shown);
+    }
+
+    @Test public void removingAPlaylistLeavesOtherPlaylistsWithTheSameFirstVideo() {
+        LibraryFeed feed=new LibraryFeed();
+        Video first=Video.from("seed"),second=Video.from("seed"),upload=Video.from("seed");
+        first.itemType=second.itemType=com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST;
+        first.playlistId="first";
+        second.playlistId="second";
+        feed.update(VideoGroup.from(java.util.Arrays.asList(first,second,upload)),false);
+        VideoGroup removed=VideoGroup.from(Collections.singletonList(first));
+        removed.setAction(VideoGroup.ACTION_REMOVE);
+        feed.update(removed,false);
+        java.util.List<Video> shown=new java.util.ArrayList<>();
+        feed.copyInto(shown);
+        assertEquals(2,shown.size());
+        assertSame(second,shown.get(0));
+        assertSame(upload,shown.get(1));
+    }
 }

@@ -239,4 +239,82 @@ public class HistoryPreferenceTest {
             service.set(manager, original);
         }
     }
+
+    @Test public void searchClearHonorsSelectionAcrossConfirmationDispatchAndRefresh() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(context);
+        MediaServiceManager manager = MediaServiceManager.instance();
+        Field content = MediaServiceManager.class.getDeclaredField("mContentService");
+        Field signIn = MediaServiceManager.class.getDeclaredField("mSignInService");
+        content.setAccessible(true);
+        signIn.setAccessible(true);
+        Object original = content.get(manager), previous = signIn.get(manager);
+        Method confirm = MediaServiceManager.class.getDeclaredMethod("clearSearchHistory",
+                Context.class, Account.class, long.class, Runnable.class);
+        confirm.setAccessible(true);
+        Account first = YouTubeAccount.fromToken("one");
+        Account refreshed = YouTubeAccount.fromToken("one");
+        Field name = YouTubeAccount.class.getDeclaredField("mName");
+        name.setAccessible(true);
+        name.set(first, "fixture");
+        name.set(refreshed, "fixture");
+        Account[] selected = {first};
+        long[] revision = {9L};
+        List<Account> clears = new ArrayList<>(), finishes = new ArrayList<>();
+        Runnable finish = () -> finishes.add(selected[0]);
+        TestScheduler worker = new TestScheduler(), ui = new TestScheduler();
+        try {
+            signIn.set(manager, Proxy.newProxyInstance(SignInService.class.getClassLoader(),
+                    new Class[]{SignInService.class}, (proxy, method, args) -> {
+                        if ("getSelectedAccount".equals(method.getName())) return selected[0];
+                        if ("selectionRevision".equals(method.getName())) return revision[0];
+                        return null;
+                    }));
+            content.set(manager, Proxy.newProxyInstance(ContentService.class.getClassLoader(),
+                    new Class[]{ContentService.class}, (proxy, method, args) -> {
+                        assertEquals("clearSearchHistoryFor", method.getName());
+                        assertEquals(revision[0], ((Long) args[1]).longValue());
+                        clears.add((Account) args[0]);
+                        return null;
+                    }));
+            RxJavaPlugins.setIoSchedulerHandler(s -> worker);
+            RxAndroidPlugins.setMainThreadSchedulerHandler(s -> ui);
+            // A stale confirmation and an intervening switch away and back both expire.
+            confirm.invoke(manager, context, first, 7L, finish);
+            confirm.invoke(manager, context, first, 9L, finish);
+            revision[0] += 2;
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(Collections.emptyList(), clears);
+            assertEquals(Collections.emptyList(), finishes);
+            // Metadata refreshes may replace the selected object without switching profiles.
+            confirm.invoke(manager, context, first, revision[0], finish);
+            selected[0] = refreshed;
+            worker.triggerActions();
+            org.junit.Assert.assertSame(refreshed, clears.get(0));
+            selected[0] = first;
+            ui.triggerActions();
+            org.junit.Assert.assertSame(first, finishes.get(0));
+            // A completion after sign-out must leave the new UI alone.
+            confirm.invoke(manager, context, first, revision[0], finish);
+            worker.triggerActions();
+            selected[0] = null;
+            revision[0]++;
+            ui.triggerActions();
+            assertEquals(1, finishes.size());
+            // Guest search history is local and still needs to be cleared.
+            confirm.invoke(manager, context, null, revision[0], finish);
+            worker.triggerActions();
+            ui.triggerActions();
+            assertEquals(3, clears.size());
+            org.junit.Assert.assertNull(clears.get(2));
+            assertEquals(2, finishes.size());
+            org.junit.Assert.assertNull(finishes.get(1));
+        } finally {
+            RxAndroidPlugins.reset();
+            RxJavaPlugins.reset();
+            content.set(manager, original);
+            signIn.set(manager, previous);
+        }
+    }
 }

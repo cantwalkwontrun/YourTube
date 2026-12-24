@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
@@ -39,6 +40,8 @@ public class VideoStateController extends BasePlayerController {
     private boolean mRestoringSpeed;
     private float mItemSpeed;
     private final Runnable mUpdateHistory = this::saveState;
+    private String mHistoryScope;
+    private String mHistoryAccount;
     private long mNewVideoTimeMs;
     @Nullable
     private Boolean mRestoreLiveEdge;
@@ -112,6 +115,12 @@ public class VideoStateController extends BasePlayerController {
         }
 
         boolean retry = item == getVideo();
+        // The player still exposes the previous video during dispatch. Save it
+        // under its original owner before binding a different occurrence.
+        if (!retry || mHistoryScope == null) {
+            mHistoryScope = AppPrefs.instance(getContext()).historyScope();
+            mHistoryAccount = AppPrefs.accountKey(getServiceManager().getSelectedAccount());
+        }
         if (!retry) {
             mItemSpeed = 0;
             setPlayEnabled(true);
@@ -168,6 +177,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onEngineInitialized() {
+        if (attaching == null) attaching = getVideo();
         // Reset auto-save history timer
         mTickleCount = 0;
 
@@ -545,6 +555,8 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void saveState(boolean localOnly) {
+        // A profile switch can load a different history before the old engine stops.
+        if (mHistoryScope != null && !mHistoryScope.equals(AppPrefs.instance(getContext()).historyScope())) return;
         if (getMainController() instanceof com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter &&
                 ((com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter)getMainController()).editingSegment()) return;
         // Skip mini player, but don't save for the previews (mute enabled)
@@ -654,6 +666,7 @@ public class VideoStateController extends BasePlayerController {
             RemoteController remote = getController(RemoteController.class);
             boolean playEnabled = attaching == item && pendingPlay != null ? pendingPlay : isPlayEnabled();
             if (remote != null && remote.pausePending(item)) playEnabled = false;
+            if (attaching == item && pendingPlay != null) setPlayEnabled(playEnabled);
             getPlayer().setPlayWhenReady(playEnabled);
             if (!getPlayer().isOverlayShown()) {
                 getPlayer().showOverlay(!playEnabled);
@@ -668,7 +681,7 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
-        MediaServiceManager.instance().updateHistory(video, Math.max(positionMs, 3_000)); // 0 == fully watched
+        MediaServiceManager.instance().updateHistory(video, Math.max(positionMs, 3_000), mHistoryAccount); // 0 == fully watched
     }
 
     /**

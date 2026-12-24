@@ -90,6 +90,10 @@ public class DashManifestParser2 {
     }
 
     private static long getDurationMs(MediaItemFormatInfo formatInfo) {
+        if (!formatInfo.isLive()) {
+            long durationMs = formatInfo.getMediaDurationMs();
+            if (durationMs > 0) return durationMs;
+        }
         long lenSeconds = Helpers.parseLong(formatInfo.getLengthSeconds());
         return lenSeconds > 0 ? lenSeconds * 1_000 : C.TIME_UNSET;
     }
@@ -216,10 +220,10 @@ public class DashManifestParser2 {
         //long segmentCount = (long) lengthSeconds / targetDurationSec * 10000 / 9999;
         //int segmentCount = (int)(lengthSeconds * (long) unitsPerSecond / segmentDurationUnits);
         int segmentCount = (int) Math.ceil(lengthSeconds * (double) unitsPerSecond / segmentDurationUnits);
-        // Increase offset a bit to compensate previous tweaks
-        // Streams to check:
-        // https://www.youtube.com/watch?v=drdemkJpgao
-        long offsetUnits = (long) segmentDurationUnits * mFormatInfo.getStartSegmentNum();
+        // Rounding the average duration across a long stream can shift the origin by seconds.
+        long startSegmentTimeUs = mFormatInfo.getStartSegmentTimeUs();
+        long offsetUnits = startSegmentTimeUs >= 0 ? startSegmentTimeUs
+                : (long) segmentDurationUnits * mFormatInfo.getStartSegmentNum();
 
         long timescale = unitsPerSecond;
         long presentationTimeOffset = offsetUnits;

@@ -47,8 +47,8 @@ public class PlaybackActivity extends LeanbackActivity {
         @Override public void onReceive(Context context,Intent intent) {
             if (Intent.ACTION_DREAMING_STARTED.equals(intent.getAction()) &&
                     YourTubeAppearance.get(context).homePlayback==YourTubeAppearance.PAUSE_ON_SAVER &&
-                    mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized() &&
-                    mPlaybackFragment.getPlayWhenReady()) mPlaybackFragment.setPlayWhenReady(false);
+                    mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized())
+                mPlaybackFragment.setPlaybackFromUser(false);
         }
     };
 
@@ -87,7 +87,7 @@ public class PlaybackActivity extends LeanbackActivity {
         if (mPlaybackFragment==null) return;
         switch(action) {
             case 0: mPlaybackFragment.skipToPrevious(); break;
-            case 1: mPlaybackFragment.setPlayWhenReady(!mPlaybackFragment.getPlayWhenReady()); break;
+            case 1: mPlaybackFragment.togglePlaybackFromUser(); break;
             case 2: mPlaybackFragment.skipToNext(); break;
             case 3: mPlaybackFragment.captions(false); break;
             case 4: if (!GeneralData.instance(this).isChildModeEnabled()) SponsorPanel.open(this,mPlaybackFragment); break;
@@ -249,7 +249,7 @@ public class PlaybackActivity extends LeanbackActivity {
                 !mPlaybackFragment.getVideo().isUpcoming && !mPlaybackFragment.isEmbedMuted()) {
             if (cinema!=null) cinema.close();
             if (YourTubeAppearance.get(this).homePlayback==YourTubeAppearance.PAUSE_ON_HOME)
-                mPlaybackFragment.setPlayWhenReady(false);
+                mPlaybackFragment.setPlaybackFromUser(false);
             mPlaybackFragment.blockEngine(true);
             getViewManager().startParentView(this);
             return;

@@ -41,7 +41,7 @@ public interface ContentService {
     void enableHistory(boolean enable);
     void resumeHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner);
     void clearHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner);
-    void clearSearchHistory();
+    void clearSearchHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner, long revision);
     void removeSearchTag(String tag);
 
     // RxJava interfaces

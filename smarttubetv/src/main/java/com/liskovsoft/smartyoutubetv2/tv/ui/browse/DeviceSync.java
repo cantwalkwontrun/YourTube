@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
@@ -89,6 +90,7 @@ final class DeviceSync {
             JSONObject before=incoming(original);
             if(!SyncPlan.fingerprint(before).equals(SyncPlan.fingerprint(original)))throw new SyncPlan.Conflict();
             List<String> applied=new ArrayList<>();
+            Runnable undoQueue=before.has("queue") && patch.has("queue") ? Playlist.instance().captureTailRollback() : null;
             try{
                 for(String key:SyncPlan.KEYS)if(before.has(key)&&patch.has(key)&&!"progress".equals(key)){
                     applied.add(key);
@@ -98,7 +100,10 @@ final class DeviceSync {
                 return incoming(original);
             }catch(Exception failure){
                 Collections.reverse(applied);
-                for(String key:applied)try{apply(key,before.getJSONObject(key));}catch(Exception ignored){}
+                for(String key:applied)try{
+                    if("queue".equals(key) && undoQueue!=null)undoQueue.run();
+                    else apply(key,before.getJSONObject(key));
+                }catch(Exception ignored){}
                 throw failure;
             }
         }

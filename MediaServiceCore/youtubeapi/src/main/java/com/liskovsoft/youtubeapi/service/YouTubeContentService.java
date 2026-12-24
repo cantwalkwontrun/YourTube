@@ -715,13 +715,21 @@ class YouTubeContentService implements ContentService {
     }
 
     @Override
-    public void clearSearchHistory() {
-        Object account = getSignInService().getSelectedAccount();
-        if (account != null) {
-            checkSigned();
-            getActionsService().clearSearchHistory();
+    public void clearSearchHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner, long revision) {
+        YouTubeSignInService signIn = getSignInService();
+        if (revision != signIn.selectionRevision()) return;
+        if (owner != null) {
+            java.util.Map<String, String> headers = signIn.headersFor(owner);
+            if (headers == null) throw new IllegalStateException("Search history account unavailable");
+            if (revision != signIn.selectionRevision()) return;
+            getActionsService().clearSearchHistory(headers);
         }
-        if (account == getSignInService().getSelectedAccount()) getSearchService2().clearSearchHistory();
+        // Selection publishes the new search store under this same lock. A metadata
+        // refresh may replace the owner object without advancing the selection.
+        synchronized (signIn) {
+            if (revision == signIn.selectionRevision() && (owner != null || signIn.getSelectedAccount() == null))
+                getSearchService2().clearSearchHistory();
+        }
     }
 
     @Override

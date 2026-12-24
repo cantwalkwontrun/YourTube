@@ -132,13 +132,12 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
             return;
         }
 
+        DefaultAudioSink sink = new DefaultAudioSink(AudioCapabilities.getCapabilities(context), audioProcessors);
+        sink.setAudioSyncFixEnabled(mPlayerTweaksData.isAudioSyncFixEnabled());
         DelayMediaCodecAudioRenderer audioRenderer =
                 new DelayMediaCodecAudioRenderer(context, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys, enableDecoderFallback,
-                        eventHandler, eventListener, new DefaultAudioSink(AudioCapabilities.getCapabilities(context), audioProcessors));
-
+                        eventHandler, eventListener, sink);
         audioRenderer.setAudioDelayMs(mPlayerData.isAudioDelayEnabled() ? mPlayerData.getAudioDelayMs() : 0);
-        audioRenderer.enableAudioSyncFix(mPlayerTweaksData.isAudioSyncFixEnabled());
-
         replaceAudioRenderer(out, audioRenderer);
     }
 

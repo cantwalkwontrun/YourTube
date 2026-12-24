@@ -149,10 +149,14 @@ public final class SonicAudioProcessor implements AudioProcessor {
    */
   public long scaleDurationForSpeedup(long duration) {
     if (outputBytes >= MIN_BYTES_FOR_SPEEDUP_CALCULATION) {
+      Sonic processor = Assertions.checkNotNull(sonic);
+      long processedBytes = inputBytes - processor.getPendingInputBytes();
+      // End-of-stream can produce a final block before queueInput drains it to outputBytes.
+      long producedBytes = outputBytes + processor.getOutputSize();
       return outputSampleRateHz == sampleRateHz
-          ? Util.scaleLargeTimestamp(duration, inputBytes, outputBytes)
-          : Util.scaleLargeTimestamp(duration, inputBytes * outputSampleRateHz,
-              outputBytes * sampleRateHz);
+          ? Util.scaleLargeTimestamp(duration, processedBytes, producedBytes)
+          : Util.scaleLargeTimestamp(duration, processedBytes * outputSampleRateHz,
+              producedBytes * sampleRateHz);
     } else {
       return (long) ((double) speed * duration);
     }

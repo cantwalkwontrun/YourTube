@@ -234,11 +234,15 @@ public class SabrProcessor {
         // Known before its media: a live seek's prefetch goes on from it at once (initializedFormats has it only at its MEDIA_END)
         boolean hasStart = mediaHeader.hasStartMs() || timeRange != null && timeRange.hasStartTicks() && timeRange.hasTimescale();
 
+        // Keep computed times in both the prefetch header and the completed segment.
+        if (!isInitSegment && ((!mediaHeader.hasStartMs() && hasStart) || !mediaHeader.hasDurationMs())) {
+            MediaHeader.Builder timed = mediaHeader.toBuilder();
+            if (hasStart) timed.setStartMs(startMs);
+            timed.setDurationMs(durationMs);
+            mediaHeader = timed.build();
+        }
         if (isLive() && !isInitSegment && hasStart) {
-            newestLiveHeaders.put(mediaHeader.getItag(), mediaHeader.toBuilder()
-                    .setStartMs(startMs)
-                    .setDurationMs(durationMs)
-                    .build());
+            newestLiveHeaders.put(mediaHeader.getItag(), mediaHeader);
         }
 
         long estimatedContentLength = NO_VALUE;
@@ -331,15 +335,7 @@ public class SabrProcessor {
         }
 
         if (!segment.mediaHeader.getIsInitSeg()) {
-            MediaHeader mediaHeader = segment.mediaHeader;
-
-            // A live segment's header has no duration: the estimate is kept (see processMediaHeader), or the next request asks for the
-            // time this segment starts at (see getSegmentStartTimeMs)
-            if (isLive() && !mediaHeader.hasDurationMs() && segment.durationMs > 0) {
-                mediaHeader = mediaHeader.toBuilder().setDurationMs(segment.durationMs).build();
-            }
-
-            initializedFormats.put(mediaHeader.getItag(), mediaHeader);
+            initializedFormats.put(segment.mediaHeader.getItag(), segment.mediaHeader);
         }
 
         Log.d(TAG, "MediaEnd for %s (sequence %s, data length = %s)",

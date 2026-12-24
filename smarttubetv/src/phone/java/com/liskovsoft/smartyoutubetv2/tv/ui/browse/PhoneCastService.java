@@ -163,8 +163,10 @@ public final class PhoneCastService extends Service {
                 position=Math.max(0,Math.min(duration,reply.optLong("position")));
             }
             // Android extrapolates between TV updates. Correct seeks even when play/pause hasn't changed.
+            float speed=(float)reply.optDouble("speed",1d);
+            if(!(speed>0) || Float.isInfinite(speed))speed=1f;
             playback=new PlaybackState.Builder().setActions(actions)
-                    .setState(next,position,next==PlaybackState.STATE_PLAYING?1f:0f).build();
+                    .setState(next,position,next==PlaybackState.STATE_PLAYING?speed:0f).build();
             session.setPlaybackState(playback);
             if(!session.isActive())session.setActive(true);
             int action=legacyButton(Build.VERSION.SDK_INT,next);

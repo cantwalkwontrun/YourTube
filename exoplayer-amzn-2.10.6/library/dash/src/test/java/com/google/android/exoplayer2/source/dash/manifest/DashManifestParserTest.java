@@ -17,6 +17,10 @@ package com.google.android.exoplayer2.source.dash.manifest;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import android.net.Uri;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -313,5 +317,47 @@ public class DashManifestParserTest {
     xpp.next();
     assertThat(xpp.getEventType()).isEqualTo(XmlPullParser.START_TAG);
     assertThat(xpp.getName()).isEqualTo(NEXT_TAG_NAME);
+  }
+
+  @Test
+  public void generatedDashUsesOneMeasuredLiveOriginForAudioAndVideo() {
+    MediaItemFormatInfo info = mock(MediaItemFormatInfo.class);
+    when(info.isLive()).thenReturn(true);
+    when(info.getLengthSeconds()).thenReturn("0");
+    when(info.getStartSegmentNum()).thenReturn(391_522);
+    when(info.getSegmentDurationUs()).thenReturn(4_999_839);
+    when(info.getStartSegmentTimeUs()).thenReturn(1_957_547_035_080L);
+    MediaFormat video = mock(MediaFormat.class);
+    MediaFormat audio = mock(MediaFormat.class);
+    when(video.getITag()).thenReturn("137");
+    when(video.getMimeType()).thenReturn("video/mp4; codecs=\"avc1.640028\"");
+    when(audio.getITag()).thenReturn("140");
+    when(audio.getMimeType()).thenReturn("audio/mp4; codecs=\"mp4a.40.2\"");
+    for (MediaFormat track : java.util.Arrays.asList(video, audio)) {
+      when(track.getGlobalSegmentList()).thenReturn(null);
+      when(track.getSegmentUrlList()).thenReturn(null);
+      when(track.getUrl()).thenReturn("https://media.example/test?live=1");
+    }
+    when(info.getAdaptiveFormats()).thenReturn(java.util.Arrays.asList(video, audio));
+    Period period = new DashManifestParser2().parse(info).getPeriod(0);
+    assertThat(period.adaptationSets).hasSize(2);
+    for (AdaptationSet group : period.adaptationSets) {
+      Representation rep = group.representations.get(0);
+      assertThat(rep.presentationTimeOffsetUs).isEqualTo(1_957_547_035_080L);
+      assertThat(rep.getIndex().getTimeUs(391_522)).isEqualTo(0L);
+    }
+    when(info.getStartSegmentTimeUs()).thenReturn(-1L);
+    Representation fallback = new DashManifestParser2().parse(info)
+        .getPeriod(0).adaptationSets.get(0).representations.get(0);
+    assertThat(fallback.presentationTimeOffsetUs).isEqualTo(391_522L * 4_999_839);
+  }
+
+  @Test
+  public void generatedDashUsesTheMeasuredDurationForOnDemandMedia() {
+    MediaItemFormatInfo info = mock(MediaItemFormatInfo.class);
+    when(info.getLengthSeconds()).thenReturn("1972");
+    when(info.getMediaDurationMs()).thenReturn(1_971_792L);
+    when(info.getAdaptiveFormats()).thenReturn(Collections.emptyList());
+    assertThat(new DashManifestParser2().parse(info).durationMs).isEqualTo(1_971_792L);
   }
 }

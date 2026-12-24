@@ -1,11 +1,16 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.signin;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -22,11 +27,18 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ConnectionFailure;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SignInPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SignInView;
-import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 public class SignInActivity extends LeanbackActivity implements SignInView {
+    private static final String WAITING = "Waiting for approval…\nThis screen closes automatically.";
+    private static final String NO_BROWSER = "Couldn’t open a browser.\nUse another device to sign in.";
+    private String approvalStatus = WAITING;
+    private YourTubeDialog browserPicker;
     private SignInPresenter presenter;
     private TextView heading, code, help, address, status, open, next;
     private ImageView qr;
@@ -100,11 +112,10 @@ public class SignInActivity extends LeanbackActivity implements SignInView {
         code = text(steps, "", 28, true);
         code.setSaveEnabled(false);
         open = button(steps, "Open activation page", true);
-        open.setOnClickListener(v -> {
-            if (activation != null) Utils.openLinkExt(this, activation);
-        });
+        open.setOnClickListener(v -> openActivation());
         next = button(steps, getString(R.string.yt_offline_retry), true);
         next.setOnClickListener(v -> {
+            if (presenter == null || isFinishing()) return;
             value = url = activation = null;
             render();
             presenter.onViewInitialized();
@@ -113,6 +124,72 @@ public class SignInActivity extends LeanbackActivity implements SignInView {
         scroll.addView(body);
         setContentView(scroll);
         render();
+    }
+
+    private void openActivation() {
+        if (activation == null || isFinishing() || (browserPicker != null && browserPicker.isShowing())) return;
+
+        // Query a generic HTTPS address, never the paired URL that YouTube can claim as an App Link.
+        Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://browser.invalid/"))
+                .addCategory(Intent.CATEGORY_BROWSABLE);
+        PackageManager pm = getPackageManager();
+        Map<String, ResolveInfo> browsers = new LinkedHashMap<>();
+        try {
+            for (ResolveInfo match : pm.queryIntentActivities(web, PackageManager.MATCH_DEFAULT_ONLY)) {
+                if (match.activityInfo != null && match.activityInfo.exported) {
+                    browsers.put(match.activityInfo.packageName, match);
+                }
+            }
+            if (browsers.isEmpty()) {
+                setApprovalStatus(NO_BROWSER);
+            } else if (browsers.size() == 1) {
+                launchBrowser(browsers.keySet().iterator().next());
+            } else {
+                // Without a default, Android can return the system resolver instead of a browser.
+                ResolveInfo preferred = pm.resolveActivity(web, PackageManager.MATCH_DEFAULT_ONLY);
+                if (preferred != null && preferred.activityInfo != null &&
+                        browsers.containsKey(preferred.activityInfo.packageName)) {
+                    launchBrowser(preferred.activityInfo.packageName);
+                } else {
+                    chooseBrowser(browsers);
+                }
+            }
+        } catch (SecurityException denied) {
+            setApprovalStatus(NO_BROWSER);
+        }
+    }
+
+    private void chooseBrowser(Map<String, ResolveInfo> browsers) {
+        String[] packages = browsers.keySet().toArray(new String[0]);
+        CharSequence[] names = new CharSequence[packages.length];
+        for (int i = 0; i < packages.length; i++) {
+            names[i] = browsers.get(packages[i]).loadLabel(getPackageManager());
+        }
+        browserPicker = new YourTubeDialog.Builder(this).setTitle("Choose a browser")
+                .setItems(names, (dialog, which) -> launchBrowser(packages[which]))
+                .setNegativeButton(android.R.string.cancel, null).show();
+        browserPicker.setOnDismissListener(dialog -> {
+            if (dialog == browserPicker) browserPicker = null;
+        });
+    }
+
+    private void launchBrowser(String packageName) {
+        if (activation == null || isFinishing()) return;
+        try {
+            Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse(activation))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(packageName);
+            // Supply options so our FragmentActivity's two-argument startActivityForResult
+            // doesn't swallow ActivityNotFoundException if the selected browser disappears.
+            startActivity(page, new Bundle());
+            setApprovalStatus(WAITING);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            setApprovalStatus(NO_BROWSER);
+        }
+    }
+
+    private void setApprovalStatus(String message) {
+        approvalStatus = message;
+        status.setText(message);
     }
 
     private TextView text(LinearLayout parent, String label, int size, boolean strong) {
@@ -161,6 +238,8 @@ public class SignInActivity extends LeanbackActivity implements SignInView {
     @Override public void showCode(String value, String url) { showCode(value, url, url); }
 
     @Override public void showCode(String value, String url, String full) {
+        if (browserPicker != null) browserPicker.dismiss();
+        approvalStatus = WAITING;
         this.value = value;
         this.url = url;
         activation = TextUtils.isEmpty(url) ? null : TextUtils.isEmpty(full) ? url : full;
@@ -174,7 +253,7 @@ public class SignInActivity extends LeanbackActivity implements SignInView {
         boolean linked = ready && !activation.equals(url);
         heading.setText(R.string.yt_signin_heading);
         status.setText(loading ? "Getting your sign-in code…" : ready
-                ? "Waiting for approval…\nThis screen closes automatically." : "Couldn’t sign in");
+                ? approvalStatus : "Couldn’t sign in");
         Bitmap image = ready ? activationImage(activation) : null;
         if (image == null) qr.setImageDrawable(null);
         else qr.setImageBitmap(image);
@@ -214,11 +293,18 @@ public class SignInActivity extends LeanbackActivity implements SignInView {
         finish();
     }
     @Override protected void onDestroy() {
-        if (presenter != null && presenter.getView() == this) presenter.onViewDestroyed();
+        if (browserPicker != null) browserPicker.dismiss();
+        releasePresenter();
         super.onDestroy();
     }
+    private void releasePresenter() {
+        if (presenter != null) presenter.release(this);
+        presenter = null;
+    }
+
     @Override public void finish() {
-        super.finish();
+        if (isFinishing()) return;
+        releasePresenter();
         finishReally();
     }
 }

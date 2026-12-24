@@ -219,4 +219,29 @@ public class FeedOptionsTest {
             assertEquals(0,data.getInt("max"));
         }
     }
+
+    @Test public void homeFilteringUsesLatestProgressForMixedLinkAndCard() throws Exception {
+        Video card = clip("abcdefghij7", 600_000);
+        card.itemType = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_VIDEO;
+        Video link = Video.from(card.videoId);
+        assertNotEquals(card, link);
+        options.f.hideWatched = true;
+        options.f.freshOnly = false;
+        options.f.threshold = 90;
+        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(card,570_000,600_000));
+        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(link,60_000,600_000));
+        long now = System.currentTimeMillis();
+        assertSame(options.history.getByVideoId(card.videoId), options.progressSnapshot().get(card.videoId));
+        assertTrue(options.accept(card,now));
+        assertTrue(options.accept(card,now,options.progressSnapshot()));
+        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(card,580_000,600_000));
+        assertFalse(options.accept(card,now,options.progressSnapshot()));
+    }
+
+    @Test public void partialFreshOnlySyncUpdatesItsParentFilter() throws Exception {
+        assertTrue(FilterExchange.merge(app,new JSONObject().put("fresh",true)));
+        assertTrue(new FeedOptions(app).f.freshOnly);
+        assertTrue(FilterExchange.merge(app,new JSONObject().put("watched",false)));
+        assertFalse(new FeedOptions(app).f.freshOnly);
+    }
 }

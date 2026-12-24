@@ -58,6 +58,11 @@ public abstract class BasePresenter<T> implements Presenter<T> {
         }
     }
 
+    // Teardown needs identity even after the host starts finishing and getView() returns null.
+    protected final boolean isBoundTo(T view) {
+        return view != null && mView.get() == view;
+    }
+
     @Override
     public T getView() {
         T view = mView.get();

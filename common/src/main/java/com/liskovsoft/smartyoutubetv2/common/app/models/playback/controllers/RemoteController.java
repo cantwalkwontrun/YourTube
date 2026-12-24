@@ -218,6 +218,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     private final Context mAppContext;
     private final AppPrefs mProfiles;
     private String mScope;
+    private String mCastScope;
     private SharedPreferences mResume;
     private final Runnable mSaveResume = this::saveResume;
     private final Runnable mConfirmPause = this::confirmPause;
@@ -300,12 +301,14 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     private void selectResumeStore() {
         mScope = mProfiles.activeScope();
-        mResume = mAppContext.getSharedPreferences("cast_resume_" + mScope, Context.MODE_PRIVATE);
+        mCastScope = mProfiles.castScope();
+        mResume = mAppContext.getSharedPreferences("cast_resume_" + mCastScope, Context.MODE_PRIVATE);
     }
 
     @Override
     public void onProfileChanged() {
-        if (mScope.equals(mProfiles.activeScope())) return;
+        // Queue backups follow the account even when playback settings are shared.
+        if (mScope.equals(mProfiles.activeScope()) && mCastScope.equals(mProfiles.castScope())) return;
         // Invalidate transport callbacks before releasing the previous profile's player.
         stopListening(false);
         mLoading.clear();
@@ -314,16 +317,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         senderRejoinedAt = -1;
         selectResumeStore();
         if (getVideo() != null && getVideo().isRemote) getPlaybackPresenter().stopRemoteVideo();
-        // The TV grid also retains a projection of the sender queue. Its tail
-        // can contain local Video objects with no remote flag of their own.
+        // Local rows and explicit clears also belong to the outgoing profile.
         Playlist queue = Playlist.instance();
         queue.onNewSession();
-        for (Video item : queue.getAll()) {
-            if (item != null && item.isRemote) {
-                queue.clear();
-                break;
-            }
-        }
+        queue.clear();
         tryListening();
     }
 
@@ -816,6 +813,13 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             traceCast("heartbeat","");
         }
         if (mDisconnecting) return;
+        // A late command for the released player cannot claim the queue again.
+        if ((type == Command.TYPE_PAUSE || type == Command.TYPE_SEEK ||
+                type == Command.TYPE_NEXT || type == Command.TYPE_PREVIOUS) &&
+                !hasPlaybackTarget() && !mLoading.matches(getVideo())) {
+            if (type == Command.TYPE_PAUSE || type == Command.TYPE_SEEK) reportPaused();
+            return;
+        }
         // A stray Play after a profile switch must not claim an empty queue.
         if (type == Command.TYPE_PLAY && !hasPlaybackTarget() && !mLoading.matches(getVideo()) &&
                 savedCast() == null) {

@@ -52,6 +52,7 @@ public final class VideoFrameReleaseTimeHelper {
   private long pendingAdjustedFrameTimeNs;
 
   private boolean haveSync;
+  private float lastPlaybackSpeed = 1f;
   private long syncUnadjustedReleaseTimeNs;
   private long syncFramePresentationTimeNs;
   private long frameCount;
@@ -124,7 +125,18 @@ public final class VideoFrameReleaseTimeHelper {
    *     {@link System#nanoTime()}.
    */
   public long adjustReleaseTime(long framePresentationTimeUs, long unadjustedReleaseTimeNs) {
-    long framePresentationTimeNs = framePresentationTimeUs * 1000;
+    return adjustReleaseTime(framePresentationTimeUs, unadjustedReleaseTimeNs, 1f);
+  }
+
+  /** Smooth in playout time. A rate change starts a new cadence without re-registering vsync. */
+  public long adjustReleaseTime(
+      long framePresentationTimeUs, long unadjustedReleaseTimeNs, float playbackSpeed) {
+    if (playbackSpeed != lastPlaybackSpeed) {
+      haveSync = false;
+      lastPlaybackSpeed = playbackSpeed;
+    }
+    long framePresentationTimeNs =
+        Util.getPlayoutDurationForMediaDuration(framePresentationTimeUs, playbackSpeed) * 1000;
 
     // Until we know better, the adjustment will be a no-op.
     long adjustedFrameTimeNs = framePresentationTimeNs;

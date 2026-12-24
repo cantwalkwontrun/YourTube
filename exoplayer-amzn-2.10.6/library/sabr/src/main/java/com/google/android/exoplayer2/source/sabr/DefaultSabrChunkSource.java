@@ -441,7 +441,9 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         // FIX: fire ending event on a video end
         // Tolerance needed: on some (usually short/sponsor at end) videos, real segment duration falls a fraction
         // of a second short of periodDurationUs, so a strict ">=" never fires and getNextChunk() loops forever
-        if (periodEnded && (loadPositionUs + NEAR_END_TOLERANCE_US) >= periodDurationUs) {
+        // A fresh seek near the end still needs its first media chunk.
+        if (periodEnded && (loadPositionUs >= periodDurationUs
+                || (previous != null && loadPositionUs + NEAR_END_TOLERANCE_US >= periodDurationUs))) {
             // No segment index in SABR, so we can't compare per-segment boundaries like stock
             // DASH does — comparing loadPositionUs directly against periodDurationUs is the
             // SABR equivalent. Without this, getNextChunk() keeps firing "next chunk" requests

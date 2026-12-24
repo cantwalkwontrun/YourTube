@@ -309,4 +309,28 @@ public class PhoneResizeTest {
             }
         } finally {queue.clear();}
     }
+
+    @Test @SuppressWarnings("unchecked")
+    public void delayedHomeFeedbackUpdatesCachedHomeWithoutChangingTheOpenChannel() throws Exception {
+        PhonePages pages=(PhonePages)field("pages");
+        PhonePages.Page home=pages.visit(0,"");
+        Video rejected=sample(1),sibling=sample(2),other=sample(3);
+        rejected.channelId=sibling.channelId="UCcreator";
+        other.channelId="UCother";
+        Collections.addAll(home.items,rejected,sibling,other);
+        PhonePages.Page channel=pages.visit(4,"UCcreator");
+        List<Video> live=(List<Video>)field("videos");
+        Collections.addAll(live,rejected,sibling);
+        Method done=PhoneScreen.class.getDeclaredMethod("completeFeedback",
+                String.class,PhonePages.Page.class,Video.class,boolean.class);
+        done.setAccessible(true);
+        done.invoke(screen,"different-account",home,rejected,true);
+        assertEquals(3,home.items.size());
+        done.invoke(screen,field("owner"),home,rejected,false);
+        assertEquals(Arrays.asList(sibling,other),home.items);
+        done.invoke(screen,field("owner"),home,rejected,true);
+        assertEquals(Arrays.asList(rejected,sibling),live);
+        assertSame(channel,pages.current);
+        assertEquals(Collections.singletonList(other),pages.back(0).items);
+    }
 }

@@ -727,7 +727,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
       return true;
     }
 
-    long earlyUs = bufferPresentationTimeUs - positionUs;
+    // Media timestamps advance at playback speed. Release and drop deadlines use wall time.
+    float playbackSpeed = getRendererOperatingRate();
+    long earlyUs = Util.getPlayoutDurationForMediaDuration(
+        bufferPresentationTimeUs - positionUs, playbackSpeed);
     if (surface == dummySurface) {
       // Skip frames in sync with playback, so we'll be at the right frame if the mode changes.
       if (isBufferLate(earlyUs)) {
@@ -767,7 +770,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
     // Apply a timestamp adjustment, if there is one.
     long adjustedReleaseTimeNs = frameReleaseTimeHelper.adjustReleaseTime(
-        bufferPresentationTimeUs, unadjustedFrameReleaseTimeNs);
+        bufferPresentationTimeUs, unadjustedFrameReleaseTimeNs, playbackSpeed);
     earlyUs = (adjustedReleaseTimeNs - systemTimeNs) / 1000;
 
     if (shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)

@@ -311,4 +311,47 @@ public class PlaybackIntentTest {
             loader.onEngineReleased();
         }
     }
+
+    @Test public void displaySwitchRestoresPlayRequestedDuringAttachment() throws Exception {
+        prefs.setAfrEnabled(true);
+        prefs.setAfrPauseMs(2000);
+        AutoFrameRateHelper helper = AutoFrameRateHelper.instance(context);
+        Object sync = field(helper.getClass(), "mSyncHelper").get(helper);
+        field(sync.getClass(), "mModeLength").setInt(sync, 2);
+        assertTrue(helper.isSupported());
+        AutoFrameRateController afr = new AutoFrameRateController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        };
+        field(AutoFrameRateController.class, "mStateController").set(afr, state);
+        video.incognito = true;
+        state.onNewVideo(video);
+        try {
+            state.setPlayEnabled(false);
+            state.onPlayClicked();
+            view.setPlayWhenReady(true);
+            state.onVideoLoaded(video);
+            assertTrue(ready);
+            afr.onVideoLoaded(video);
+            // A matching display cancels the mode switch without issuing a user command.
+            afr.onModeCancel();
+            assertTrue(ready);
+        } finally {
+            afr.onNewVideo(null);
+            state.onFinish();
+        }
+    }
+
+    @Test public void pauseSurvivesEngineRestartWithoutNewVideo() {
+        video.incognito = true;
+        state.onNewVideo(video);
+        state.onVideoLoaded(video);
+        state.onEngineInitialized();
+        state.setPlayEnabled(true);
+        state.onPauseClicked();
+        view.setPlayWhenReady(false);
+        state.onVideoLoaded(video);
+        assertFalse(ready);
+    }
 }

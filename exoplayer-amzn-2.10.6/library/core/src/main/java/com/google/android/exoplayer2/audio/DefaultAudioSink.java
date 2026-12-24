@@ -247,6 +247,11 @@ public final class DefaultAudioSink implements AudioSink {
   private final AudioProcessor[] toFloatPcmAvailableAudioProcessors;
   private final ConditionVariable releasingConditionVariable;
   private final AudioTrackPositionTracker audioTrackPositionTracker;
+
+  /** Configure before playback. The tracker retains this policy across flushes and new tracks. */
+  public void setAudioSyncFixEnabled(boolean enabled) {
+    audioTrackPositionTracker.setAudioSyncFixEnabled(enabled);
+  }
   private final ArrayDeque<PlaybackParametersCheckpoint> playbackParametersCheckpoints;
 
   @Nullable private Listener listener;

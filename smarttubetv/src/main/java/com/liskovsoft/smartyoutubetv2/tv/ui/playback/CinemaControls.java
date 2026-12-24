@@ -700,7 +700,7 @@ final class CinemaControls extends FrameLayout {
         }
         switch(action) {
             case 0: close();player.skipToPrevious();break;
-            case 1: player.setPlayWhenReady(!player.getPlayWhenReady());break;
+            case 1: player.togglePlaybackFromUser();break;
             case 2: close();player.skipToNext();break;
             case 3: mode=Mode.SPEED;rate=Math.max(1,Math.min(12,Math.round(displaySpeed()*4)));break;
             case 4: close();player.captions(held && tweaks.isButtonLongClickEnabled());break;
@@ -865,7 +865,7 @@ final class CinemaControls extends FrameLayout {
             }
             open();
             if (ok && playerData.getOKButtonBehavior()==PlayerData.OK_UI_AND_PAUSE)
-                player.setPlayWhenReady(!player.getPlayWhenReady());
+                player.togglePlaybackFromUser();
             if (side && player.getDurationMs()>0) {
                 directSeek=!playerData.isSeekConfirmPauseEnabled() && !playerData.isSeekConfirmPlayEnabled();
                 seek(CinemaPolicy.step(playerData.getSeekIncrementMs(),0,key==KEYCODE_DPAD_LEFT?-1:1));

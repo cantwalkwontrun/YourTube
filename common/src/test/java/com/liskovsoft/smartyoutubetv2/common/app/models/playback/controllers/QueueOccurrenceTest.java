@@ -288,4 +288,15 @@ public class QueueOccurrenceTest {
         assertEquals(1,queue.queueSize());
         assertSame(b,queue.getAll().get(0));
     }
+
+    @Test public void invalidIdleRestorePreservesPreviousCursorAndOrder() {
+        Video current=Video.from("a"), next=Video.from("b");
+        queue.setCurrent(current);
+        queue.schedule(next,false);
+        long revision=queue.orderRevision();
+        assertFalse(queue.restoreTail(Arrays.asList(next,null),false));
+        assertEquals(revision,queue.orderRevision());
+        assertSame(current,queue.getCurrent());
+        assertSame(next,queue.getNext());
+    }
 }

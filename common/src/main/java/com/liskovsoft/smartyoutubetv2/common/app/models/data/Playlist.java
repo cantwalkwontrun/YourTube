@@ -18,6 +18,10 @@ public class Playlist {
     private final List<Video> mSyncedItems;
     private int mCurrentIndex;
     private boolean loopQueue;
+    // A stopped queue can be intentionally emptied. A new profile has no such edit.
+    private boolean mExplicitQueueClear;
+
+    public boolean wasQueueCleared() { return mExplicitQueueClear; }
 
     public boolean isLoopingQueue() { return loopQueue && mPlaylist.size() > 1; }
 
@@ -93,6 +97,7 @@ public class Playlist {
             if (index < mCurrentIndex) mCurrentIndex--;
             if (delta != 0 && target <= mCurrentIndex) mCurrentIndex++;
         }
+        if (!inDownloads() && mPlaylist.isEmpty()) mExplicitQueueClear = true;
         changed();
         return true;
     }
@@ -104,11 +109,28 @@ public class Playlist {
         return editAt(mCurrentIndex + index + 1, delta);
     }
 
+    /** For a synchronous restore. Portable rows omit local metadata and repeat mode. */
+    public Runnable captureTailRollback() {
+        List<Video> tail = new ArrayList<>(mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()));
+        boolean looping = loopQueue, cleared = mExplicitQueueClear;
+        long revision = mOrderRevision;
+        return () -> {
+            if (revision == mOrderRevision || !restoreTail(tail)) return;
+            loopQueue = looping;
+            mExplicitQueueClear = cleared;
+        };
+    }
+
     /** Restore a recorded tail exactly, even with repeats or no current item. */
     public boolean restoreTail(List<Video> items) {
+        return restoreTail(items, true);
+    }
+
+    public boolean restoreTail(List<Video> items, boolean retainPosition) {
         if (items == null) return false;
         List<Video> copy = new ArrayList<>(items);
         for (Video item : copy) if (Video.isEmpty(item) || item.videoId.isEmpty()) return false;
+        if (!retainPosition) mCurrentIndex = -1;
         mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size()).clear();
         mPlaylist.addAll(copy);
         changed();
@@ -127,6 +149,7 @@ public class Playlist {
             pruneDownloads(row -> row == deletedPlaying, false);
             deletedPlaying = null;
         }
+        if (!inDownloads() && !mPlaylist.isEmpty()) mExplicitQueueClear = false;
         if (mPlaylist.size() < 2) loopQueue = false;
         mOrderRevision++;
         mRevision++;
@@ -236,6 +259,7 @@ public class Playlist {
     }
 
     public void clear() {
+        mExplicitQueueClear = false;
         streaming = null;
         mPlaylist.clear();
         mCurrentIndex = -1;
@@ -368,6 +392,7 @@ public class Playlist {
         if (delta <= mCurrentIndex - i || delta >= mPlaylist.size() - i) return false;
         Video moved = mPlaylist.remove(i);
         if (delta != 0) mPlaylist.add(i + delta, moved);
+        if (!inDownloads() && mPlaylist.isEmpty()) mExplicitQueueClear = true;
         changed();
         return true;
     }
@@ -378,6 +403,7 @@ public class Playlist {
         for (int i = mCurrentIndex + 1; i < mPlaylist.size(); i++) {
             if (sameId(video, mPlaylist.get(i))) {
                 mPlaylist.remove(i);
+                if (!inDownloads() && mPlaylist.isEmpty()) mExplicitQueueClear = true;
                 changed();
                 return true;
             }
@@ -522,6 +548,7 @@ public class Playlist {
     public boolean clearQueue(long expected, boolean keepPlaying) {
         if (expected != mOrderRevision) return false;
         Video playing = keepPlaying ? getCurrent() : null;
+        if (!inDownloads() && playing == null && !mPlaylist.isEmpty()) mExplicitQueueClear = true;
         mPlaylist.clear();
         if (playing != null) mPlaylist.add(playing);
         mCurrentIndex = playing == null ? -1 : 0;

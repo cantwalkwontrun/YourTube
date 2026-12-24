@@ -169,7 +169,7 @@ final class LivingRoom {
                 new YourTubeDialog.Builder(host).setMessage("Clear upcoming videos? Playback will continue.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,x)->{
                         if (!phone() && !GeneralData.instance(host).isChildModeEnabled() && revision==list.orderRevision() && snapshot.equals(list.getAll())) {
-                            if (list.getCurrent()==null) list.clear(); else list.removeAllAfterCurrent();
+                            if (list.getCurrent()==null) list.clearQueue(revision,false); else list.removeAllAfterCurrent();
                             sync();
                         } else toast("Queue changed. Check it again.");
                     }).show();

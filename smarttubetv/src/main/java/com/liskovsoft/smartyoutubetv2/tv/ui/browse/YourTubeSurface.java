@@ -458,7 +458,7 @@ final class YourTubeSurface extends LinearLayout {
         removeCallbacks(tick);
     }
     private boolean showVoiceButton() {
-        return options.voice && host.canSpeak();
+        return options.voice && !GeneralData.instance(host).isChildModeEnabled() && host.canSpeak();
     }
     void resume() {
         paused = false;
@@ -1473,7 +1473,7 @@ final class YourTubeSurface extends LinearLayout {
         PlaybackPresenter player=PlaybackPresenter.instance(host);
         if (player.getPlayer()!=null && player.isEngineInitialized()) {
             // The engine reports isPlaying=false while buffering even when playback was requested.
-            player.getPlayer().setPlayWhenReady(!player.getPlayer().getPlayWhenReady());
+            player.getPlayer().togglePlaybackFromUser();
             updateCast();
         }
     }

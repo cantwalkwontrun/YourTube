@@ -65,6 +65,7 @@ public class RemoteStartupTest {
                 new Class<?>[]{Command.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "getType": return type;
+                        case "getCurrentTimeMs": return 1000L;
                         case "getKey": return Command.KEY_BACK;
                         case "getVideoId": return "A";
                         case "getVideoIds": return ids;
@@ -192,10 +193,20 @@ public class RemoteStartupTest {
     }
 
     @Test public void profileChangeDropsLiveOwnershipAndPreservesOnlyOwnersResume() throws Exception {
+        assertCastResumeIsolation(true);
+    }
+
+    @Test public void sharedSettingsKeepCastResumeWithTheOwningAccount() throws Exception {
+        assertCastResumeIsolation(false);
+    }
+
+    private void assertCastResumeIsolation(boolean separateSettings) throws Exception {
         AppPrefs profiles=AppPrefs.instance(RuntimeEnvironment.getApplication());
         RemoteControlData data=RemoteControlData.instance(RuntimeEnvironment.getApplication());
-        profiles.enableMultiProfiles(true);
-        profiles.onAccountChanged(profile("alpha"));
+        Account firstAccount = profile(separateSettings ? "alpha" : "sharedAlpha");
+        Account secondAccount = profile(separateSettings ? "bravo" : "sharedBravo");
+        profiles.enableMultiProfiles(separateSettings);
+        profiles.onAccountChanged(firstAccount);
         command(Command.TYPE_CONNECTED);
         Video current=Video.from("A");
         current.isRemote=true;
@@ -208,7 +219,7 @@ public class RemoteStartupTest {
         assertNotNull(saved.invoke(remote));
         assertTrue(remote.ownsCastQueue());
 
-        profiles.onAccountChanged(profile("bravo"));
+        profiles.onAccountChanged(secondAccount);
         assertFalse(remote.ownsCastQueue());
         assertFalse(data.isConnectedBefore());
         assertTrue(Playlist.instance().getAll().isEmpty());
@@ -220,7 +231,7 @@ public class RemoteStartupTest {
         assertFalse(remote.ownsCastQueue());
         assertEquals("A,B",first.getString("order",null));
 
-        profiles.onAccountChanged(profile("alpha"));
+        profiles.onAccountChanged(firstAccount);
         assertEquals("A",((Video)saved.invoke(remote)).videoId);
         java.lang.reflect.Constructor<RemoteControlData> constructor =
                 RemoteControlData.class.getDeclaredConstructor(android.content.Context.class);
@@ -262,6 +273,8 @@ public class RemoteStartupTest {
     }
 
     @Test public void bindPresenceDoesNotEraseQueueButLiveDisconnectDoes() throws Exception {
+        // A resumable queue has a matching last video, independent of test order.
+        RemoteControlData.instance(RuntimeEnvironment.getApplication()).setLastVideo(Video.from("A"));
         android.content.SharedPreferences prefs = savedQueue();
         Field binding = RemoteController.class.getDeclaredField("mBinding");
         binding.setAccessible(true);
@@ -391,5 +404,51 @@ public class RemoteStartupTest {
             host.finish();
             command(Command.TYPE_DISCONNECTED);
         }
+    }
+
+    @Test public void lateTransportCannotReclaimAnEmptyReceiver() throws Exception {
+        command(Command.TYPE_CONNECTED);
+        command(Command.TYPE_STOP);
+        assertNull(presenter.getVideo());
+        assertTrue(remote.isCastConnected());
+        int[] late = {Command.TYPE_PAUSE, Command.TYPE_SEEK, Command.TYPE_NEXT, Command.TYPE_PREVIOUS};
+        for (int type : late) {
+            command(type);
+            assertFalse("Stopped queue claimed by " + type, remote.ownsCastQueue());
+            assertTrue(remote.isCastConnected());
+        }
+        command(Command.TYPE_DISCONNECTED);
+        for (int type : late) {
+            command(type);
+            assertFalse("Detached receiver claimed by " + type, remote.ownsReceiver());
+        }
+    }
+
+    @Test
+    public void localQueueAndClearIntentStayInTheirOwnProfile() {
+        assertQueueIsolation(true);
+    }
+
+    @Test
+    public void sharedSettingsDoNotShareQueuesOrExplicitClearsAcrossAccounts() {
+        assertQueueIsolation(false);
+    }
+
+    private void assertQueueIsolation(boolean separateSettings) {
+        AppPrefs profiles = AppPrefs.instance(RuntimeEnvironment.getApplication());
+        profiles.enableMultiProfiles(separateSettings);
+        profiles.onAccountChanged(profile("alpha"));
+        Playlist queue = Playlist.instance();
+        queue.clear(); // Remove the startup fixture from setUp.
+        queue.add(Video.from("local"));
+        profiles.onAccountChanged(profile("alpha"));
+        assertEquals(1, queue.queueSize());
+        profiles.onAccountChanged(profile("bravo"));
+        assertEquals(0, queue.queueSize());
+        queue.add(Video.from("another"));
+        assertTrue(queue.clearQueue(queue.orderRevision(), false));
+        assertTrue(queue.wasQueueCleared());
+        profiles.onAccountChanged(profile("alpha"));
+        assertFalse(queue.wasQueueCleared());
     }
 }

@@ -201,4 +201,21 @@ public class PhoneCastServiceTest {
         assertEquals(0,PhoneCastService.Route.legacyButton(33,PlaybackState.STATE_PLAYING));
         assertEquals(0,PhoneCastService.Route.legacyButton(34,PlaybackState.STATE_PAUSED));
     }
+
+    @Test public void castCardUsesTvRateOnlyWhileMoving() throws Exception {
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk"))
+                .put("duration",60000).put("moving",true);
+        route.update(reply);
+        assertEquals(1f,route.playback.getPlaybackSpeed(),0f);
+        for(float speed:new float[]{.5f,2f}){
+            assertFalse(route.update(reply.put("speed",speed)));
+            assertEquals(speed,route.playback.getPlaybackSpeed(),0f);
+        }
+        route.update(reply.put("speed",-1));
+        assertEquals(1f,route.playback.getPlaybackSpeed(),0f);
+        route.update(reply.put("speed",2).put("moving",false).put("playing",true));
+        assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
+        route.update(reply.put("playing",false));
+        assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
+    }
 }

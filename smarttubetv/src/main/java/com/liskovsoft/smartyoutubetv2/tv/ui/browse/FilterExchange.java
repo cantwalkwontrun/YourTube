@@ -87,6 +87,8 @@ final class FilterExchange {
         String previous=options.prefs.getProfileData(FeedOptions.KEY);
         JSONObject stored=previous==null ? new JSONObject() : new JSONObject(previous);
         for(String key:KEYS) if(patch.has(key)) stored.put(key,complete.get(key));
+        if(patch.has("watched") || patch.has("fresh"))
+            stored.put("watched",complete.get("watched")).put("fresh",complete.get("fresh"));
         if(!options.prefs.setProfileData(FeedOptions.KEY,stored.toString())) throw new JSONException("Save failed");
         return true;
     }

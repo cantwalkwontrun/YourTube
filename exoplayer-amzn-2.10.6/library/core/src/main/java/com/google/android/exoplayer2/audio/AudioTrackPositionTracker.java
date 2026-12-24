@@ -142,6 +142,16 @@ import java.lang.reflect.Method;
 
   // AMZN_CHANGE_BEGIN
   private boolean applyDolbyPassThroughQuirk;
+  private boolean audioSyncFixEnabled;
+
+  void setAudioSyncFixEnabled(boolean enabled) {
+    audioSyncFixEnabled = enabled;
+  }
+
+  // The legacy Dolby passthrough path has no playback-head fallback.
+  private boolean shouldUseAudioTimestamp() {
+    return !audioSyncFixEnabled || applyDolbyPassThroughQuirk;
+  }
   private boolean isLatencyQuirkEnabled;
   private long resumeSystemTimeUs;
   private final Logger log = new Logger(Logger.Module.Audio, TAG);
@@ -223,6 +233,7 @@ import java.lang.reflect.Method;
     hasData = false;
     stopTimestampUs = C.TIME_UNSET;
     forceResetWorkaroundTimeMs = C.TIME_UNSET;
+    lastLatencySampleTimeUs = 0;
     latencyUs = 0;
   }
 
@@ -252,7 +263,7 @@ import java.lang.reflect.Method;
         log.v("getCurrentPositionUs : applyDolbyPassThroughQuirk positionUs = "  + positionUs);
       }
       return positionUs;
-    } else if (audioTimestampPoller.hasTimestamp()) { // AMZN_CHANGE_END
+    } else if (shouldUseAudioTimestamp() && audioTimestampPoller.hasTimestamp()) { // AMZN_CHANGE_END
       // Calculate the speed-adjusted position using the timestamp (which may be in the future).
       long timestampPositionFrames = audioTimestampPoller.getTimestampPositionFrames();
       long timestampPositionUs = framesToDurationUs(timestampPositionFrames);
@@ -470,7 +481,9 @@ import java.lang.reflect.Method;
       return;
     }
 
-    maybePollAndCheckTimestamp(systemTimeUs, playbackPositionUs);
+    if (shouldUseAudioTimestamp()) {
+      maybePollAndCheckTimestamp(systemTimeUs, playbackPositionUs);
+    }
     maybeUpdateLatency(systemTimeUs);
   }
 

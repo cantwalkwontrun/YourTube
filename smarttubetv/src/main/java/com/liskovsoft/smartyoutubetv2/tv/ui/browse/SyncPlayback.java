@@ -32,6 +32,7 @@ final class SyncPlayback {
         if ("progress".equals(category)) {
             List<State> states = new ArrayList<>(VideoStateService.instance(c).getStates());
             // A video can appear under multiple item types locally. Keep one resume point per ID.
+            Collections.reverse(states); // The latest entry wins when saved timestamps tie.
             Collections.sort(states, (a, b) -> Long.compare(b.updatedAtMs, a.updatedAtMs));
             Set<String> ids = new HashSet<>();
             for (State state : states) {
@@ -45,7 +46,8 @@ final class SyncPlayback {
         } else if ("queue".equals(category)) {
             List<Video> tail = portableTail(Playlist.instance());
             if (tail == null) return null;
-            if (tail.isEmpty() && Playlist.instance().getCurrent()==null) return new EmptySession();
+            if (tail.isEmpty() && Playlist.instance().getCurrent() == null && !Playlist.instance().wasQueueCleared())
+                return new EmptySession();
             for (Video video : tail) rows.put(card(video));
         } else throw new IllegalArgumentException("Unknown playback category");
         return new JSONObject().put(category, rows);

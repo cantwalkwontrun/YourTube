@@ -105,6 +105,8 @@ public class SplashPresenter extends BasePresenter<SplashView> {
                     if (name.equals(account.getName()) && !account.isSelected()) {
                         AccountSelectionPresenter.instance(getContext()).selectAccount(account, () -> {
                             if (owner == getView() && intent == owner.getNewIntent()) runPerViewTasks();
+                        }, () -> {
+                            if (owner == getView() && intent == owner.getNewIntent()) owner.finishView();
                         });
                         return;
                     }

@@ -10,7 +10,9 @@ final class LibraryFeed {
     private final List<VideoGroup> order=new ArrayList<>();
     private final Map<VideoGroup,List<Video>> rows=new IdentityHashMap<>();
     private final Set<String> removed=new HashSet<>(), removedAuthors=new HashSet<>();
+    private final Set<String> removedChannels=new HashSet<>(), removedPlaylists=new HashSet<>();
     void clear() {
+        removedChannels.clear(); removedPlaylists.clear();
         rows.clear(); order.clear(); removed.clear(); removedAuthors.clear();
     }
     void update(VideoGroup group,boolean twoColumns) {
@@ -27,7 +29,11 @@ final class LibraryFeed {
             for (Video item:group.getVideos()) {
                 if (item==null) continue;
                 if (action==VideoGroup.ACTION_REMOVE_AUTHOR && item.channelId!=null) removedAuthors.add(item.channelId);
-                if (action==VideoGroup.ACTION_REMOVE && item.videoId!=null) removed.add(item.videoId);
+                if (action==VideoGroup.ACTION_REMOVE) {
+                    if (playlistRow(item)) removedPlaylists.add(item.playlistId);
+                    else if (item.hasVideo()) removed.add(item.videoId);
+                    else if (item.isChannel()) removedChannels.add(item.channelId);
+                }
                 if (action==VideoGroup.ACTION_SYNC) for (List<Video> list:rows.values()) {
                     for (int i=0;i<list.size();i++) {
                         Video old=list.get(i);
@@ -43,8 +49,16 @@ final class LibraryFeed {
         for (Video v:group.getVideos()) if (v!=null && !v.isContinuation()) items.add(v);
         rows.put(group,items);
     }
+    private static boolean playlistRow(Video v) {
+        return v.hasPlaylist() && (!v.hasVideo() ||
+                v.itemType==com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST);
+    }
     void copyInto(List<Video> target) {
-        for (VideoGroup group:order) for (Video v:rows.get(group))
-            if (!removed.contains(v.videoId) && !removedAuthors.contains(v.channelId)) target.add(v);
+        for (VideoGroup group:order) for (Video v:rows.get(group)) {
+            if (removedAuthors.contains(v.channelId)) continue;
+            if (v.isChannel() && removedChannels.contains(v.channelId)) continue;
+            if (playlistRow(v) ? removedPlaylists.contains(v.playlistId) : removed.contains(v.videoId)) continue;
+            target.add(v);
+        }
     }
 }

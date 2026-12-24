@@ -202,7 +202,7 @@ final class PhoneDownloads {
         if(files==null)return;
         for(File f:files){
             String name=f.getName();
-            if(!name.matches("[a-zA-Z0-9_-]{11}[.](mp4|part|part[.]audio|part[.]video|tmp|json)"))continue;
+            if(!name.matches("[a-zA-Z0-9_-]{11}[.](mp4|part|part[.]audio|part[.]video|request[.]tmp|tmp|json)"))continue;
             String id=name.substring(0,11);
             if(active.containsKey(owner+":"+id))continue;
             File video=file(dir,id,".mp4"),meta=file(dir,id,".json");
@@ -482,22 +482,22 @@ final class PhoneDownloads {
                 File video=file(dir,id,".mp4"),saved=file(dir,id,".json");
                 if(saved.isFile() && video.isFile()){transfer.tell("Already in Downloads");return;}
                 // The route may have disappeared while another queued video was saving.
-                if(recovered && PhoneOffline.disconnected(c)){deferred=true;return;}
-                if(DownloadNetwork.limit(c)<0){deferred=recovered;transfer.tell("Downloads blocked on mobile data and metered Wi-Fi");return;}
+                if(PhoneOffline.disconnected(c)){deferred=true;return;}
+                if(DownloadNetwork.limit(c)<0){deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("Downloads blocked on mobile data and metered Wi-Fi");return;}
                 transfer.notice=new DownloadNotice(c,Objects.toString(v.title,"Video"));
                 transfer.checkOwner();
                 transfer.notice.update(Stage.DOWNLOAD,-1);
                 transfer.tell("Downloading video");
                 MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
                 List<Variant> available=resolve(id,transfer,exact?height:0);
-                if(recovered && PhoneOffline.disconnected(c)){deferred=true;return;}
+                if(PhoneOffline.disconnected(c)){deferred=true;return;}
                 MediaItemFormatInfo info=null;
                 int cap=DownloadNetwork.limit(c);
                 if(cap!=0){
                     for(Iterator<Variant> it=available.iterator();it.hasNext();)
                         if(!DownloadNetwork.allowed(cap,it.next().getHeight()))it.remove();
                     if(available.isEmpty() || exact && !DownloadNetwork.allowed(cap,height)){
-                        deferred=recovered;transfer.tell("No quality allowed by your mobile data limit");return;
+                        deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("No quality allowed by your mobile data limit");return;
                     }
                 }
                 int lowest=Integer.MAX_VALUE;
@@ -510,11 +510,11 @@ final class PhoneDownloads {
                     transfer.checkOwner();
                     try {format.save(tmp,transfer);info=format.source;break;}
                     catch(StaleTransfer cancelled){throw cancelled;}
-                    catch(NetworkLimit blocked){deferred=recovered;transfer.tell("Download stopped by your mobile data limit");return;}
+                    catch(NetworkLimit blocked){deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("Download stopped by your mobile data limit");return;}
                     catch(StorageFull full){transfer.tell("Not enough storage. Keep 64 MiB free.");return;}
                     catch(IOException | RuntimeException ignored) {
                         transfer.checkOwner();
-                        if(recovered && PhoneOffline.disconnected(c)){deferred=true;return;}
+                        if(PhoneOffline.disconnected(c)){deferred=true;return;}
                     }
                 }
                 transfer.checkOwner();
@@ -547,9 +547,9 @@ final class PhoneDownloads {
                 if(!meta.renameTo(saved)){video.delete();throw new IOException();}
                 transfer.progress(Stage.SAVE,100);
                 transfer.tell(failed?"Downloaded without skips. Refresh SponsorBlock in Downloads.":"Saved in Downloads");
-            } catch(StaleTransfer cancelled){deferred=recovered;}
+            } catch(StaleTransfer cancelled){deferred=true;}
             catch(Exception e){
-                deferred=recovered && (!transfer.current() || PhoneOffline.disconnected(c));
+                deferred=!transfer.current() || PhoneOffline.disconnected(c);
                 if(!deferred)transfer.tell("Download failed. Check your connection and free space.");
             }
             finally {
@@ -559,7 +559,10 @@ final class PhoneDownloads {
                     if(!deferred)file(DownloadStore.directory(c,owner),id,".request").delete();
                     finish(key);
                     // A retry must be able to acquire the key as soon as it can start a new scan.
-                    if(deferred)prepared.remove(owner);
+                    if(deferred){
+                        prepared.remove(owner);
+                        if(!recovered)transfer.tell("Download paused. Reopen Downloads when connected to retry.");
+                    }
                 }
             }
         };

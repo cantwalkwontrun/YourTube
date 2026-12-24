@@ -145,4 +145,31 @@ public class SabrStreamLiveTest {
 
         return result.toByteArray();
     }
+
+    @Test
+    public void tickOnlyAudioRetainsItsNextRequestTimeAfterMediaEnd() throws Exception {
+        FormatId id = FormatId.newBuilder().setItag(ITAG).build();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        part(out, UMPPartId.FORMAT_INITIALIZATION_METADATA, FormatInitializationMetadata.newBuilder()
+                .setFormatId(id)
+                .setMimeType("audio/mp4; codecs=\"mp4a.40.2\"")
+                .build().toByteArray());
+        part(out, UMPPartId.MEDIA_HEADER, MediaHeader.newBuilder()
+                .setHeaderId(0).setItag(ITAG).setFormatId(id).setSequenceNumber(SEQUENCE)
+                .setTimeRange(TimeRange.newBuilder().setTimescale(44_100)
+                        .setStartTicks(441_000).setDurationTicks(88_200).build())
+                .build().toByteArray());
+        byte[] media = new byte[1 + MEDIA_DATA.length];
+        System.arraycopy(MEDIA_DATA, 0, media, 1, MEDIA_DATA.length);
+        part(out, UMPPartId.MEDIA, media);
+        part(out, UMPPartId.MEDIA_END, new byte[] {0});
+        for (boolean live : new boolean[] {false, true}) {
+            SabrStream stream = newStream(2);
+            stream.setLive(live);
+            assertArrayEquals(MEDIA_DATA, readAll(stream, out.toByteArray()));
+            assertEquals(12_000L, stream.getSegmentStartTimeMs(ITAG));
+            assertEquals(2_000L, stream.getSegmentDurationMs(ITAG));
+            assertEquals(10_000L, stream.getInitializedFormat(ITAG).getStartMs());
+        }
+    }
 }

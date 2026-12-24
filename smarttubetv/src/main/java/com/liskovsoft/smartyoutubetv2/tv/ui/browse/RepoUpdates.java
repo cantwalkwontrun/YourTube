@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.tv.BuildConfig;
 import android.content.*;
 import android.content.pm.*;
@@ -248,12 +249,18 @@ public final class RepoUpdates {
         offer(host,false,deferredFile,deferredCode);
     }
 
+    private static boolean playbackActive(Activity host) {
+        PlaybackView player=PlaybackPresenter.instance(host).getPlayer();
+        return player!=null && player.isEngineInitialized() &&
+                (player.isPlaying() || (player.getPlayWhenReady() && player.isBuffering()));
+    }
+
     static void offer(Activity host,boolean manual,File file,int code) {
         SharedPreferences p=prefs(host);
         deferredFile=null;
         if ((!manual && !enabled(host)) || GeneralData.instance(host.getApplicationContext()).isChildModeEnabled()) return;
         if (host.isDestroyed() || host.isFinishing() || host.getWindow().getDecorView().getWindowVisibility()!=View.VISIBLE ||
-                (!manual && (!host.hasWindowFocus() || PlaybackPresenter.instance(host).isPlaying()))) {
+                (!manual && (!host.hasWindowFocus() || playbackActive(host)))) {
             // Only automatic TV checks download an APK without an explicit request.
             if (!manual) {
                 deferredFile=file;
@@ -323,12 +330,12 @@ public final class RepoUpdates {
         try {
             if (Build.VERSION.SDK_INT>=26 && !host.getPackageManager().canRequestPackageInstalls()) {
                 Toast.makeText(host,"Allow YourTube, then choose Check for updates again.",Toast.LENGTH_LONG).show();
-                host.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.getPackageName())));
+                host.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.getPackageName())),new android.os.Bundle());
                 return;
             }
             Uri uri=FileProvider.getUriForFile(host,host.getPackageName()+".yourtube_updates",file);
             host.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),new android.os.Bundle());
         } catch (RuntimeException ex) {
             Toast.makeText(host,"Installer unavailable. Update from the GitHub release page.",Toast.LENGTH_LONG).show();
         }

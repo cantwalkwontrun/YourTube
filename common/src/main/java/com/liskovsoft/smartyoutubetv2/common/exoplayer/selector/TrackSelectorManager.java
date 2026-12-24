@@ -438,6 +438,15 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         }
     }
 
+    // Tunneling requires timestamped compressed output and cannot run the PCM speed/pitch processor.
+    public void disableTunnelingForAudioProcessing() {
+        if (mTrackSelector == null) return;
+        int unset = com.google.android.exoplayer2.C.AUDIO_SESSION_ID_UNSET;
+        if (mTrackSelector.getParameters().tunnelingAudioSessionId != unset) {
+            mTrackSelector.setParameters(mTrackSelector.buildUponParameters().setTunnelingAudioSessionId(unset));
+        }
+    }
+
     public void setTrackSelector(DefaultTrackSelector selector) {
         Log.d(TAG, "Initializing TrackSelector...");
         mTrackSelector = selector;

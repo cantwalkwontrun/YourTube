@@ -583,6 +583,11 @@ public abstract class MediaCodecRenderer extends BaseRenderer {
     formatQueue.clear();
   }
 
+  /** Playback speed from the media clock, independent of codec operating-rate support. */
+  protected final float getRendererOperatingRate() {
+    return rendererOperatingRate;
+  }
+
   @Override
   public final void setOperatingRate(float operatingRate) throws ExoPlaybackException {
     rendererOperatingRate = operatingRate;

@@ -5,4 +5,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.Player
 
 public interface PlaybackView extends PlayerManager {
     void showProgressBar(boolean show);
+
+    default void togglePlaybackFromUser() {
+        setPlayWhenReady(!getPlayWhenReady());
+    }
 }

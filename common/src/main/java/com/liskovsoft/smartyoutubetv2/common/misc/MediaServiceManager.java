@@ -418,14 +418,23 @@ public class MediaServiceManager implements OnAccountChange {
         Account owner = getSelectedAccount();
         String warning = owner == null ? "Delete this profile's saved searches on this TV?" :
                 "Delete this profile's saved searches on this TV and in the signed-in YouTube account?";
-        com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.showConfirmationDialog(context, warning, () -> {
-            if (owner != getSelectedAccount()) return;
-            RxHelper.runAsyncUser(() -> {
-                if (owner != getSelectedAccount()) return;
-                mContentService.clearSearchHistory();
-            }, error -> MessageHelpers.showMessage(context, "Could not clear search history"), () -> {
-                if (owner == getSelectedAccount()) onSuccess.run();
-            });
+        long revision = historyRevision();
+        com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.showConfirmationDialog(context, warning,
+                () -> clearSearchHistory(context, owner, revision, onSuccess));
+    }
+
+    private void clearSearchHistory(Context context, Account owner, long revision, Runnable onSuccess) {
+        if (!sameHistoryProfile(owner, getSelectedAccount(), revision)) return;
+        java.util.concurrent.atomic.AtomicBoolean completed = new java.util.concurrent.atomic.AtomicBoolean();
+        RxHelper.runAsyncUser(() -> {
+            Account current = getSelectedAccount();
+            if (!sameHistoryProfile(owner, current, revision)) return;
+            mContentService.clearSearchHistoryFor(current, revision);
+            completed.set(true);
+        }, error -> {
+            if (sameHistoryProfile(owner, getSelectedAccount(), revision)) MessageHelpers.showMessage(context, "Could not clear search history");
+        }, () -> {
+            if (completed.get() && sameHistoryProfile(owner, getSelectedAccount(), revision) && onSuccess != null) onSuccess.run();
         });
     }
 
@@ -434,11 +443,17 @@ public class MediaServiceManager implements OnAccountChange {
     }
 
     public void updateHistory(Video video, long positionMs) {
+        updateHistory(video, positionMs, AppPrefs.accountKey(getSelectedAccount()));
+    }
+
+    public void updateHistory(Video video, long positionMs, String expectedProfile) {
         if (video == null || video.videoId == null) {
             return;
         }
 
-        Object account = getSelectedAccount();
+        // Account selection can advance before the main thread reloads local history.
+        Account account = getSelectedAccount();
+        if (!java.util.Objects.equals(expectedProfile, AppPrefs.accountKey(account))) return;
 
         Observable<Void> historyObservable;
 

@@ -141,10 +141,15 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
     }
 
     public void selectAccount(Account account, Runnable success) {
+        selectAccount(account, success, null);
+    }
+
+    public void selectAccount(Account account, Runnable success, Runnable failure) {
         MediaServiceManager.changeAccount(() -> mSignInService.selectAccount(account), () -> {
             if (!Helpers.equals(account, mSignInService.getSelectedAccount())) {
                 MessageHelpers.showLongMessage(getContext(),
                         "Could not switch accounts. Check available storage and retry.");
+                if (failure != null) failure.run();
                 return;
             }
             Utils.updateChannels(getContext());

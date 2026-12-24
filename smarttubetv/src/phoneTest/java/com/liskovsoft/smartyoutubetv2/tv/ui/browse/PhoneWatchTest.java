@@ -1011,4 +1011,145 @@ public class PhoneWatchTest {
             org.robolectric.shadows.ShadowValueAnimator.setDurationScale(scale);
         }
     }
+
+    @Test public void resumingTvControlsPausesLocalFallbackEvenWhenTvIsIdle() throws Exception {
+        boolean[] ready={true};
+        PlaybackView view=attachPlayer((proxy,method,args)->{
+            if("getPlayWhenReady".equals(method.getName()))return ready[0];
+            if("setPlayWhenReady".equals(method.getName()))ready[0]=(Boolean)args[0];
+            if(method.getReturnType()==boolean.class)return false;
+            if(method.getReturnType()==long.class)return 0L;
+            if(method.getReturnType()==int.class)return 0;
+            return null;
+        });
+        try {
+            assertTrue(view.getPlayWhenReady());
+            controls.invoke(screen,true,null);
+            assertFalse(view.getPlayWhenReady());
+        } finally {PlaybackPresenter.instance(host).setView(null);}
+    }
+
+    @Test public void clearUpcomingCannotExpandToHistoryIfPlayerStopsDuringConfirmation() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try{
+            Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
+            list.setCurrent(a);
+            list.setCurrent(b);
+            list.schedule(c,false);
+            long revision=list.orderRevision();
+            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
+            expand.setAccessible(true);
+            expand.invoke(screen,true);
+            find(screen,"Queue options").performClick();
+            find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),"Clear upcoming videos").performClick();
+            android.app.Dialog confirm=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            // Model loss of local playback while the browse dialog remains open.
+            org.robolectric.util.ReflectionHelpers.setField(screen,"playback",null);
+            find(confirm.getWindow().getDecorView(),"Clear").performClick();
+            assertEquals(revision,list.orderRevision());
+            assertSame(a,list.getPrevious());
+            assertSame(b,list.getCurrent());
+            assertSame(c,list.getNext());
+        } finally { list.clear(); }
+    }
+
+    @Test public void settingsClearUpcomingRejectsAChangedQueue() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try{
+            Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
+            list.setCurrent(a);
+            list.schedule(b,false);
+            Method settings=PhoneScreen.class.getDeclaredMethod("queueSettings");
+            settings.setAccessible(true);
+            settings.invoke(screen);
+            find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),"Clear upcoming videos on phone").performClick();
+            android.app.Dialog confirm=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            list.schedule(c,true);
+            long revision=list.orderRevision();
+            find(confirm.getWindow().getDecorView(),"Clear playlist").performClick();
+            assertEquals(revision,list.orderRevision());
+            assertSame(a,list.getCurrent());
+            assertSame(c,list.getNext());
+            assertEquals(3,list.queueSize());
+        } finally { list.clear(); }
+    }
+
+    @Test public void playNextAfterClosingPlayerUsesTheFirstVisiblePosition() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try{
+            Activity browse=Robolectric.buildActivity(Activity.class).setup().get();
+            Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
+            ctor.setAccessible(true);
+            PhoneScreen idle=ctor.newInstance(browse);
+            Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
+            list.setCurrent(a);
+            list.schedule(b,false);
+            Method schedule=PhoneScreen.class.getDeclaredMethod("schedule",Video.class,boolean.class);
+            schedule.setAccessible(true);
+            schedule.invoke(idle,c,true);
+            assertNull(list.getCurrent());
+            assertEquals(java.util.Arrays.asList(c,a,b),list.getAll());
+        } finally { list.clear(); }
+    }
+
+    @Test public void savedQueueUsesVisibleIdleRowsAndRejectsInterveningChanges() throws Exception {
+        Playlist list=Playlist.instance();
+        list.clear();
+        try {
+            Activity browse=Robolectric.buildActivity(Activity.class).setup().get();
+            Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
+            ctor.setAccessible(true);
+            PhoneScreen idle=ctor.newInstance(browse);
+            Method saved=PhoneScreen.class.getDeclaredMethod("savedQueue",int.class);
+            saved.setAccessible(true);
+            Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
+            list.setCurrent(a);
+            list.schedule(b,false);
+            saved.invoke(idle,4);
+            View save=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertNotNull(find(save,"Save 2 videos on this phone?"));
+            find(save,"Replace saved playlist").performClick();
+            list.clear();
+            list.setCurrent(c);
+            saved.invoke(idle,5);
+            View stale=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            list.schedule(a,false);
+            long revision=list.orderRevision();
+            find(stale,"Restore 2 videos").performClick();
+            assertEquals(revision,list.orderRevision());
+            assertSame(c,list.getCurrent());
+            assertSame(a,list.getNext());
+            saved.invoke(idle,5);
+            View restore=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            find(restore,"Restore 2 videos").performClick();
+            assertNull(list.getCurrent());
+            assertEquals(2,list.queueSize());
+            assertEquals(a.videoId,list.getAll().get(0).videoId);
+            assertEquals(b.videoId,list.getAll().get(1).videoId);
+        } finally { list.clear(); }
+    }
+
+    @Test public void resumingCastCancelsPendingLocalPlayBeforeTheEngineStarts() throws Exception {
+        PlaybackPresenter presenter=PlaybackPresenter.instance(host);
+        VideoStateController state=presenter.getController(VideoStateController.class);
+        Video video=Video.from("abcdefghij1");
+        video.incognito=true;
+        Field current=PlaybackPresenter.class.getDeclaredField("mVideo");
+        current.setAccessible(true);
+        Object old=current.get(presenter);
+        current.set(presenter,new java.lang.ref.WeakReference<>(video));
+        try {
+            state.onNewVideo(video);
+            presenter.onPlayClicked();
+            assertEquals(Boolean.TRUE, org.robolectric.util.ReflectionHelpers.getField(state,"pendingPlay"));
+            controls.invoke(screen,true,null);
+            assertEquals(Boolean.FALSE, org.robolectric.util.ReflectionHelpers.getField(state,"pendingPlay"));
+        } finally {
+            state.onFinish();
+            current.set(presenter,old);
+        }
+    }
 }

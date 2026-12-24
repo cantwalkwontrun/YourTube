@@ -5,6 +5,8 @@ import android.app.Dialog;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -100,5 +102,33 @@ public class UpdateOfferTest {
         assertNotSame(dialog,immediate);
         assertTrue(immediate.isShowing());
         immediate.dismiss();
+        PlaybackPresenter playback=PlaybackPresenter.instance(host);
+        PlaybackView previous=playback.getPlayer();
+        boolean[] wanted={true};
+        PlaybackView background=(PlaybackView)java.lang.reflect.Proxy.newProxyInstance(
+                PlaybackView.class.getClassLoader(),new Class<?>[]{PlaybackView.class},(proxy,method,args)->{
+                    switch(method.getName()){
+                        case "isEngineInitialized": case "isBuffering": return true;
+                        case "getPlayWhenReady": return wanted[0];
+                        case "isPlaying": return false;
+                        default: return null;
+                    }
+                });
+        try {
+            playback.setView(background);
+            controller.windowFocusChanged(true);
+            Dialog beforeBuffer=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            RepoUpdates.offer(host,false,file,code);
+            RepoUpdates.retryOffer(host);
+            assertSame(beforeBuffer,org.robolectric.shadows.ShadowDialog.getLatestDialog());
+            wanted[0]=false;
+            RepoUpdates.retryOffer(host);
+            Dialog afterPause=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotSame(beforeBuffer,afterPause);
+            assertTrue(afterPause.isShowing());
+            afterPause.dismiss();
+        } finally {
+            playback.setView(previous);
+        }
     }
 }

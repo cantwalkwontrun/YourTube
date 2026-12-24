@@ -190,8 +190,8 @@ public final class FeedOptions {
     Map<String, VideoStateService.State> progressSnapshot() {
         Map<String, VideoStateService.State> states = new HashMap<>();
         for (VideoStateService.State state : history.getStates()) {
-            String id = state.video.videoId;
-            if (!states.containsKey(id)) states.put(id,state);
+            // Match getByVideoId when cards and links share an ID.
+            states.put(state.video.videoId,state);
         }
         return states;
     }

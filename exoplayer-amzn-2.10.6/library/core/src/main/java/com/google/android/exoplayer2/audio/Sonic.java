@@ -158,6 +158,11 @@ import java.util.Arrays;
     maxDiff = 0;
   }
 
+  /** Input held for the next pitch period has not contributed to the output clock yet. */
+  public int getPendingInputBytes() {
+    return inputFrameCount * channelCount * BYTES_PER_SAMPLE;
+  }
+
   /** Returns the size of output that can be read with {@link #getOutput(ShortBuffer)}, in bytes. */
   public int getOutputSize() {
     return outputFrameCount * channelCount * BYTES_PER_SAMPLE;

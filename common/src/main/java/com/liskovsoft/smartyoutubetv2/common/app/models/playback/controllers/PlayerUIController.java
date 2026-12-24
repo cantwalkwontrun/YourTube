@@ -801,7 +801,7 @@ public class PlayerUIController extends BasePlayerController {
                     // NOP
                     break;
                 case PlayerData.OK_ONLY_PAUSE:
-                    getPlayer().setPlayWhenReady(!getPlayer().getPlayWhenReady());
+                    getPlayer().togglePlaybackFromUser();
                     return true; // don't show ui
                 case PlayerData.OK_TOGGLE_SPEED:
                     getMainController().onButtonClicked(R.id.action_video_speed, getPlayer().getButtonState(R.id.action_video_speed));
@@ -840,7 +840,7 @@ public class PlayerUIController extends BasePlayerController {
 
     private boolean handlePlayPauseKey(int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && getPlayer() != null) {
-            getPlayer().setPlayWhenReady(!getPlayer().getPlayWhenReady());
+            getPlayer().togglePlaybackFromUser();
             enableUiAutoHideTimeout(); // TODO: move out somehow
             return true;
         }

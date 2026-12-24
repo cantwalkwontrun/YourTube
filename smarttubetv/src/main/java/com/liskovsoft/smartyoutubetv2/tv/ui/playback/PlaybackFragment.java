@@ -773,12 +773,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                 }
 
                 if (player != mPlayer) return false;
-                // A session command can arrive before the first tracks of the next video.
-                if (mPlaybackPresenter.getPlayer() == PlaybackFragment.this && getVideo() == mPlaybackPresenter.getVideo()) {
-                    if (playWhenReady) mPlaybackPresenter.onPlayClicked();
-                    else mPlaybackPresenter.onPauseClicked();
-                }
-                PlaybackFragment.this.setPlayWhenReady(playWhenReady);
+                PlaybackFragment.this.setPlaybackFromUser(playWhenReady);
                 return true;
             }
         });
@@ -1149,6 +1144,21 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public long transportRevision() {
         return transportRevision;
+    }
+
+    @Override
+    public void togglePlaybackFromUser() {
+        setPlaybackFromUser(!getPlayWhenReady());
+    }
+
+    void setPlaybackFromUser(boolean play) {
+        // Explicit transport commands can precede the first tracks. Temporary pauses bypass this.
+        if (mPlaybackPresenter != null && mPlaybackPresenter.getPlayer() == this &&
+                getVideo() == mPlaybackPresenter.getVideo()) {
+            if (play) mPlaybackPresenter.onPlayClicked();
+            else mPlaybackPresenter.onPauseClicked();
+        }
+        setPlayWhenReady(play);
     }
 
     @Override

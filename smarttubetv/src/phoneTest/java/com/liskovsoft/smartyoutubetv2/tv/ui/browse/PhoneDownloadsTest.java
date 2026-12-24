@@ -126,7 +126,7 @@ public class PhoneDownloadsTest {
         File other=temp.newFolder("other");
         File keep=new File(dir,"abcdefghijk.mp4"),index=new File(dir,"abcdefghijk.json");
         File[] saved={keep,index,new File(dir,"misc.txt"),new File(other,"abcdefghijk.part")};
-        File[] abandoned={new File(dir,"abcdefghi12.part"),new File(dir,"abcdefghijk.tmp"),
+        File[] abandoned={new File(dir,"abcdefghijk.request.tmp"),new File(dir,"abcdefghi12.part"),new File(dir,"abcdefghijk.tmp"),
             new File(dir,"abcdefghij1.mp4"),new File(dir,"abcdefghij2.json")};
         for(File f:saved)assertTrue(f.createNewFile());
         for(File f:abandoned)assertTrue(f.createNewFile());

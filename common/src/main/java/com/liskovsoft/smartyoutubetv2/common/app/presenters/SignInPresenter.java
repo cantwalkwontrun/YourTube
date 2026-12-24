@@ -30,12 +30,17 @@ public class SignInPresenter extends BasePresenter<SignInView> {
         sInstance = null;
     }
 
-    @Override
-    public void onViewDestroyed() {
-        if (mPresenter != null && mPresenter.getView() == getView()) {
-            mPresenter.onViewDestroyed();
+    public final void release(SignInView owner) {
+        if (!isBoundTo(owner)) return;
+        if (mPresenter != null) {
+            mPresenter.release(owner);
             mPresenter = null;
         }
+        onViewDestroyed();
+    }
+
+    @Override
+    public void onViewDestroyed() {
         super.onViewDestroyed();
         unhold();
     }

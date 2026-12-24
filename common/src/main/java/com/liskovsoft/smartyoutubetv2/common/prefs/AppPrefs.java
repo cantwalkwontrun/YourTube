@@ -110,6 +110,10 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
         mBootResolution = resolution;
     }
 
+    public String historyScope() {
+        return getProfileKey(STATE_UPDATER_DATA, true);
+    }
+
     public String getStateUpdaterData() {
         // Always use multiple profiles for the history
         return profileData(STATE_UPDATER_DATA, true);
@@ -117,7 +121,7 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
 
     public void setStateUpdaterData(String data) {
         // Always use multiple profiles for the history
-        writeAppData(getProfileKey(STATE_UPDATER_DATA, true), data);
+        writeAppData(historyScope(), data);
     }
 
     public synchronized String getChannelGroupData() {
@@ -146,6 +150,13 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
 
     public void setSidebarData(boolean child, String data) {
         writeAppData(getProfileKey(child ? "child_sidebar_v1" : SIDEBAR_DATA, true), data);
+    }
+
+    // Resume data belongs to the viewer even when device settings are shared.
+    // Keep existing per-account keys. A legacy unscoped queue has no known owner.
+    public String castScope() {
+        String profile = getProfileName();
+        return (TextUtils.isEmpty(profile) ? ANONYMOUS_PROFILE_NAME : profile) + "_yt_scope";
     }
 
     /** Compare only in memory to reject stale edits after the active profile changes. */

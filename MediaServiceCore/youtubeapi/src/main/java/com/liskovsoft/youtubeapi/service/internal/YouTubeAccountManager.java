@@ -92,12 +92,15 @@ public class YouTubeAccountManager {
                 return;
             }
 
+            if (emitter.isDisposed()) return;
             emitter.onNext(userCodeResult.getUserCode());
+            if (emitter.isDisposed()) return;
 
             try {
                 AccessToken token = getAuthService().getAccessTokenWait(userCodeResult.getDeviceCode());
 
-                if (!persistRefreshToken(token)) {
+                if (emitter.isDisposed()) return;
+                if (!persistRefreshToken(token, emitter)) {
                     RxHelper.onError(emitter, "Could not save the account. Please retry.");
                     return;
                 }
@@ -114,7 +117,7 @@ public class YouTubeAccountManager {
         return mAccounts;
     }
 
-    private boolean persistRefreshToken(AccessToken token) {
+    private boolean persistRefreshToken(AccessToken token, io.reactivex.ObservableEmitter<String> emitter) {
         if (!ready() || token.getRefreshToken() == null || token.getAccessToken() == null || token.getTokenType() == null) return false;
 
         // Fetch the candidate accounts without selecting or storing a temporary account.
@@ -135,6 +138,8 @@ public class YouTubeAccountManager {
             boolean selected = false;
             for (Account account : next) selected |= account.isSelected();
             if (!selected) ((YouTubeAccount) next.get(0)).setSelected(true);
+            // The sign-in screen may have closed while account details were loading.
+            if (emitter.isDisposed()) return false;
             if (!persistAccounts(next)) return false;
             onAccountChanged();
             return true;

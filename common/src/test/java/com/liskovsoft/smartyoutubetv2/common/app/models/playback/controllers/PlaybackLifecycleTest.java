@@ -199,4 +199,62 @@ public class PlaybackLifecycleTest {
         field.setAccessible(true);
         return field;
     }
+
+    @Test public void oldPlayerCannotSaveIntoTheNextProfilesHistory() {
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs profiles =
+                com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(context);
+        com.liskovsoft.mediaserviceinterfaces.oauth.Account other =
+                new com.liskovsoft.mediaserviceinterfaces.oauth.Account() {
+                    public int getId() { return 7; }
+                    public String getName() { return "Second profile"; }
+                    public String getEmail() { return null; }
+                    public String getAvatarImageUrl() { return null; }
+                    public boolean isSelected() { return true; }
+                    public boolean isEmpty() { return false; }
+                };
+        profiles.enableMultiProfiles(false);
+        profiles.onAccountChanged(null);
+        VideoStateService states = VideoStateService.instance(context);
+        GeneralData data = GeneralData.instance(context);
+        int previous = data.getHistoryState();
+        Video[] current = {null};
+        VideoStateController controller = new VideoStateController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return player; }
+            @Override public Video getVideo() { return current[0]; }
+        };
+        try {
+            data.setHistoryState(GeneralData.HISTORY_DISABLED);
+            controller.onNewVideo(video);
+            current[0] = video;
+            controller.onPause();
+            assertEquals(150_000, states.getByVideoId(video.videoId).positionMs);
+            profiles.onAccountChanged(other);
+            data.setHistoryState(GeneralData.HISTORY_DISABLED);
+            assertNull(states.getByVideoId(video.videoId));
+            states.save(new VideoStateService.State(video, 40_000, duration));
+            position = 200_000;
+            controller.onPause();
+            controller.onEngineReleased();
+            assertEquals(40_000, states.getByVideoId(video.videoId).positionMs);
+            // Retrying the old occurrence must not assign it to the new owner.
+            controller.onNewVideo(video);
+            controller.onEngineReleased();
+            Video next = Video.from("second");
+            controller.onNewVideo(next);
+            assertEquals(40_000, states.getByVideoId(video.videoId).positionMs);
+            current[0] = next;
+            // Normal transitions within the new profile still save the previous item.
+            position = 230_000;
+            controller.onNewVideo(Video.from("third"));
+            assertEquals(230_000, states.getByVideoId(next.videoId).positionMs);
+            profiles.onAccountChanged(null);
+            assertEquals(150_000, states.getByVideoId(video.videoId).positionMs);
+            assertNull(states.getByVideoId(next.videoId));
+        } finally {
+            controller.onFinish();
+            profiles.onAccountChanged(null);
+            data.setHistoryState(previous);
+        }
+    }
 }

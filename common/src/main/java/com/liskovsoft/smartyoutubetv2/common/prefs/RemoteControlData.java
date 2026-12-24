@@ -128,7 +128,7 @@ public class RemoteControlData extends DataChangeBase {
     // Settings and pairing are device-wide. Never assign an old unowned
     // video to whichever profile happens to start the upgraded app.
     private void ensureSession() {
-        String key = "cast_session_" + mAppPrefs.activeScope();
+        String key = "cast_session_" + mAppPrefs.castScope();
         if (key.equals(mSessionKey)) return;
         String[] session = Helpers.splitData(mAppPrefs.readAppData(key));
         mLastVideo = Helpers.parseItem(session, 0, Video::fromString);

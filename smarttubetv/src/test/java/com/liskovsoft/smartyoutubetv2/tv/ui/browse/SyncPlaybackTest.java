@@ -248,4 +248,69 @@ public class SyncPlaybackTest {
             assertEquals(60000,item.getLong("durationMs"));
         }
     }
+
+    @Test public void stoppedQueueExplicitClearIsAnEditButAProfileResetIsNot() throws Exception {
+        DeviceSync sync = selectedSync("queue");
+        for (boolean clearAll : new boolean[]{true, false}) {
+            assertTrue(playlist.restoreTail(Arrays.asList(Video.from(A))));
+            JSONObject original = sync.snapshot();
+            String previous = SyncPlan.fingerprint(original.getJSONObject("queue"));
+            long revision = playlist.orderRevision();
+            if (clearAll) assertTrue(playlist.clearQueue(revision, false));
+            else assertTrue(playlist.editQueueRow(revision, 0, A, 0));
+            assertNull(playlist.getCurrent());
+            JSONObject after = sync.snapshot(true).getJSONObject("queue");
+            SyncPlan plan = new SyncPlan(SyncPlan.Mode.AUTO, new JSONObject().put("settings", original),
+                    java.util.Collections.singletonMap("queue", after),
+                    java.util.Collections.singletonMap("queue", previous + "/" + previous), "phone", 100L);
+            assertTrue(plan.write);
+            assertFalse(plan.imports.containsKey("queue"));
+            assertEquals(0, sync.snapshot().getJSONObject("queue").getJSONArray("queue").length());
+            playlist.clear();
+            assertTrue(sync.snapshot(true).get("queue") instanceof SyncPlayback.EmptySession);
+        }
+    }
+
+    @Test public void failedRestoreKeepsTheOriginalQueueAndRepeatMode() throws Exception {
+        DeviceSync sync = selectedSync("queue", "progress");
+        Video current = Video.from(A), next = Video.from(B);
+        next.channelId = "rich-local-metadata";
+        playlist.setCurrent(current);
+        playlist.restoreTail(Arrays.asList(next));
+        assertTrue(playlist.queueControl(playlist.orderRevision(), "loopQueue"));
+        JSONObject patch = new JSONObject()
+                .put("queue", new JSONObject().put("queue", new JSONArray()))
+                .put("progress", new JSONObject().put("progress", new JSONArray().put(progress(C, 501, 10))));
+        try {
+            sync.replace(sync.incoming(patch), patch);
+            fail();
+        } catch (JSONException invalid) {
+            assertSame(current, playlist.getCurrent());
+            assertSame(next, playlist.getNext());
+            assertTrue(playlist.isLoopingQueue());
+            assertTrue(service.isEmpty());
+        }
+    }
+
+    @Test
+    public void removingLastUpcomingVideoByIdentityOrIdIsAnEdit() throws Exception {
+        DeviceSync sync = selectedSync("queue");
+        for (boolean cloned : new boolean[]{false, true}) {
+            Video item = Video.from(A);
+            playlist.restoreTail(Arrays.asList(item));
+            assertFalse(playlist.wasQueueCleared());
+            assertTrue(playlist.removeUpcoming(cloned ? Video.from(A) : item));
+            assertEquals(0, sync.snapshot().getJSONObject("queue").getJSONArray("queue").length());
+        }
+    }
+
+    @Test public void equalTimestampsUseTheMostRecentLocalOccurrence() throws Exception {
+        Video card=Video.from(A);
+        card.itemType=com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_VIDEO;
+        service.save(new State(card,400,500,1f,0));
+        service.save(new State(Video.from(A),10,500,1f,0));
+        JSONArray progress=SyncPlayback.capture(context,"progress").getJSONArray("progress");
+        assertEquals(1,progress.length());
+        assertEquals(10,progress.getJSONObject(0).getLong("positionMs"));
+    }
 }

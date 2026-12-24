@@ -87,11 +87,9 @@ public class ActionsService {
         RetrofitHelper.requireMutation(wrapper);
     }
 
-    public void clearSearchHistory() {
-        // Empty start suggestions fix: use anonymous search
-        //boolean skipAuth = getBrowseService().getSuggestToken() == null;
-
-        Call<Void> wrapper = mActionsApi.clearSearchHistory(ActionsApiHelper.getEmptyQuery());
+    public void clearSearchHistory(java.util.Map<String, String> headers) {
+        Call<Void> wrapper = mActionsApi.clearSearchHistory(headers, ActionsApiHelper.getEmptyQuery());
+        com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper.addAuthSkip(wrapper.request());
         RetrofitHelper.requireMutation(wrapper);
     }
 

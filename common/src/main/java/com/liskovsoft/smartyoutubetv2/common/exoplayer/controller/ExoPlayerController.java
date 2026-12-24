@@ -467,6 +467,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setSpeed(float speed) {
         if (mPlayer != null && speed > 0) {
+            if (speed != 1f) mTrackSelectorManager.disableTunnelingForAudioProcessing();
             if (PlayerTweaksData.instance(mContext).isAudioTimeStretchingEnabled()) {
                 mPlayer.setPlaybackParameters(new PlaybackParameters(speed, mPlayer.getPlaybackParameters().pitch));
             } else {
@@ -489,6 +490,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setPitch(float pitch) {
         if (mPlayer != null && pitch > 0) {
+            if (pitch != 1f) mTrackSelectorManager.disableTunnelingForAudioProcessing();
             mPlayer.setPlaybackParameters(new PlaybackParameters(mPlayer.getPlaybackParameters().speed, pitch));
         }
     }

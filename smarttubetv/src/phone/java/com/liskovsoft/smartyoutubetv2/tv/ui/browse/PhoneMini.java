@@ -76,7 +76,7 @@ final class PhoneMini extends FrameLayout {
         overlay.addView(controls,new LayoutParams(-1,dp(48),Gravity.BOTTOM));
         skip(false);
         toggle=button(R.drawable.yt_play,"Play",()->{
-            if(active!=null){active.setPlayWhenReady(!active.getPlayWhenReady());updateControls();reveal(true);}
+            if(active!=null){active.togglePlaybackFromUser();updateControls();reveal(true);}
         });
         controls.addView(toggle,dp(48),dp(46));
         skip(true);

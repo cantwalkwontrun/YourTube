@@ -181,4 +181,40 @@ public class PhoneDataIntegrityTest {
         drainDownloads("EDITS");
         assertFalse("Profile interruption must allow another scan",job.exists());
     }
+
+    @Test public void persistedNewJobSurvivesProfileChangeWhileQueued() throws Exception {
+        Application c=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(c);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(c,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        simulateDownloadRestart(owner);
+        PhoneDownloads.initialise(c);
+        drainDownloads("EDITS");
+        Video source=Video.from("d1234567890");
+        File job=new File(dir,source.videoId+".request");
+        byte[] before;
+        java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
+        try{
+            PhoneDownloads.startExact(c,source,720);
+            drainDownloads("EDITS");
+            before=java.nio.file.Files.readAllBytes(job.toPath());
+            assertEquals(1,PhoneDownloads.pending().size());
+        }finally{
+            try{
+                com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.onAccountChanged(null);
+            }finally{
+                hold.countDown();
+                drainDownloads("WORK");
+            }
+        }
+        assertTrue(PhoneDownloads.pending().isEmpty());
+        assertTrue("Profile change discarded a persisted download",job.isFile());
+        assertArrayEquals(before,java.nio.file.Files.readAllBytes(job.toPath()));
+        assertTrue(new File(dir,source.videoId+".mp4").createNewFile());
+        assertTrue(new File(dir,source.videoId+".json").createNewFile());
+        PhoneDownloads.initialise(c);
+        drainDownloads("EDITS");
+        assertFalse("Interrupted job must allow another scan",job.exists());
+    }
 }

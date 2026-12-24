@@ -144,4 +144,209 @@ public class BackgroundPlaybackTest {
             data.setSeekConfirmPauseEnabled(pause);
         }
     }
+
+    @Test public void phoneTransportOverridesEarlierSessionCommandBeforeTracksAttach() {
+        Video item = Video.from("01234567890");
+        item.incognito = true;
+        class Probe extends PlaybackFragment {
+            boolean ready;
+            @Override public Video getVideo() { return item; }
+            @Override public boolean isEngineInitialized() { return true; }
+            @Override public boolean containsMedia() { return false; }
+            @Override public boolean isOverlayShown() { return true; }
+            @Override public boolean getPlayWhenReady() { return ready; }
+            @Override public void setPlayWhenReady(boolean play) { ready = play; }
+            @Override public void setPitch(float pitch) {}
+            @Override public void setVolume(float volume) {}
+        }
+        Probe player = new Probe();
+        PlaybackActivity activity = new PlaybackActivity();
+        PlaybackPresenter presenter = PlaybackPresenter.instance(RuntimeEnvironment.getApplication());
+        ReflectionHelpers.setField(activity, "mPlaybackFragment", player);
+        ReflectionHelpers.setField(player, "mPlaybackPresenter", presenter);
+        presenter.setView(player);
+        ReflectionHelpers.setField(presenter, "mVideo", new java.lang.ref.WeakReference<>(item));
+        com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController state =
+                presenter.getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController.class);
+        try {
+            for (boolean initial : new boolean[]{true, false}) {
+                state.onNewVideo(item);
+                if (initial) presenter.onPlayClicked();
+                else presenter.onPauseClicked();
+                player.setPlayWhenReady(initial);
+                activity.phoneAction(1);
+                assertEquals(!initial, player.ready);
+                state.onVideoLoaded(item);
+                assertEquals(!initial, player.ready);
+            }
+            Application app = RuntimeEnvironment.getApplication();
+            com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app);
+            String key = com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.KEY;
+            String previous = prefs.getProfileData(key);
+            try {
+                assertTrue(prefs.setProfileData(key, "{\"homePlayback\":2}"));
+                state.onNewVideo(item);
+                presenter.onPlayClicked();
+                player.setPlayWhenReady(true);
+                android.content.BroadcastReceiver dream = ReflectionHelpers.getField(activity, "dreamReceiver");
+                dream.onReceive(app, new android.content.Intent(android.content.Intent.ACTION_DREAMING_STARTED));
+                assertFalse(player.ready);
+                state.onVideoLoaded(item);
+                assertFalse(player.ready);
+            } finally {
+                prefs.setProfileData(key, previous == null ? "{}" : previous);
+            }
+        } finally {
+            state.onFinish();
+            presenter.setView(null);
+            ReflectionHelpers.setField(presenter, "mVideo", null);
+        }
+    }
+
+    @Test public void videoDeadlinesUsePlaybackSpeedBeforeRealtimeCorrections() throws Exception {
+        class Probe extends com.google.android.exoplayer2.video.MediaCodecVideoRenderer {
+            long early;
+            Probe() {
+                super(RuntimeEnvironment.getApplication(),
+                        com.google.android.exoplayer2.mediacodec.MediaCodecSelector.DEFAULT);
+            }
+            @Override protected boolean isBufferLate(long us) { early = us; return false; }
+            long deadline(long deltaUs) throws Exception {
+                // Before a surface is attached the renderer evaluates lateness without a codec.
+                early = Long.MIN_VALUE;
+                processOutputBuffer(9_000_000L, 0, null, null, 0, 0,
+                        9_000_000L + deltaUs, false, false, null);
+                return early;
+            }
+        }
+        Probe renderer = new Probe();
+        assertEquals(40_000L, renderer.deadline(40_000L));
+        renderer.setOperatingRate(2f);
+        assertEquals(20_000L, renderer.deadline(40_000L));
+        assertEquals(-20_000L, renderer.deadline(-40_000L));
+        renderer.setOperatingRate(.5f);
+        assertEquals(80_000L, renderer.deadline(40_000L));
+        renderer.setOperatingRate(1f);
+        assertEquals(-40_000L, renderer.deadline(-40_000L));
+    }
+
+    @Test public void smoothingFollowsRateAndResetsOnReturnToNormal() {
+        com.google.android.exoplayer2.video.VideoFrameReleaseTimeHelper helper =
+                new com.google.android.exoplayer2.video.VideoFrameReleaseTimeHelper();
+        for (float speed : new float[]{2f, .5f, 1f}) {
+            long periodNs = (long) (40_000_000L / speed);
+            long start = 1_000_000_000L;
+            for (int i = 0; i <= 6; i++) {
+                long expected = start + i * periodNs;
+                long jitter = i == 6 ? 3_000_000L : 0;
+                assertEquals(expected,
+                        helper.adjustReleaseTime(i * 40_000L, expected + jitter, speed));
+            }
+        }
+        // The PTS is unchanged at the rate boundary. The previous smoothing history must expire.
+        helper = new com.google.android.exoplayer2.video.VideoFrameReleaseTimeHelper();
+        for (int i = -6; i <= 0; i++) {
+            helper.adjustReleaseTime(i * 40_000L, 1_000_000_000L + i * 20_000_000L, 2f);
+        }
+        assertEquals(1_003_000_000L, helper.adjustReleaseTime(0, 1_003_000_000L));
+    }
+
+    @Test public void audioSyncFixIsPerSinkAndSurvivesSeekAndTrackReplacement() throws Exception {
+        com.google.android.exoplayer2.audio.DefaultAudioSink fixed =
+                new com.google.android.exoplayer2.audio.DefaultAudioSink(
+                        null, new com.google.android.exoplayer2.audio.AudioProcessor[0]);
+        com.google.android.exoplayer2.audio.DefaultAudioSink normal =
+                new com.google.android.exoplayer2.audio.DefaultAudioSink(
+                        null, new com.google.android.exoplayer2.audio.AudioProcessor[0]);
+        fixed.setAudioSyncFixEnabled(true);
+        try {
+            Object previousPoller = null;
+            for (int pass = 0; pass < 3; pass++) {
+                if (pass == 1) fixed.flush(); // MediaCodecAudioRenderer.onPositionReset
+                if (pass == 2) fixed.reset();
+                fixed.configure(com.google.android.exoplayer2.C.ENCODING_PCM_16BIT, 2, 44100, 4096, null, 0, 0);
+                // The sink initializes its track before returning for an empty buffer. Never play audio.
+                fixed.handleBuffer(java.nio.ByteBuffer.allocateDirect(0), 0L);
+                Object tracker = ReflectionHelpers.getField(fixed, "audioTrackPositionTracker");
+                Object poller = ReflectionHelpers.getField(tracker, "audioTimestampPoller");
+                assertNotNull(poller);
+                assertNotSame(previousPoller, poller);
+                assertEquals(0L, (long) ReflectionHelpers.<Long>getField(tracker, "lastLatencySampleTimeUs"));
+                ReflectionHelpers.setField(tracker, "lastLatencySampleTimeUs", 123456789L);
+                previousPoller = poller;
+                assertFalse(ReflectionHelpers.<Boolean>callInstanceMethod(tracker, "shouldUseAudioTimestamp"));
+                if (pass == 0) {
+                    normal.configure(com.google.android.exoplayer2.C.ENCODING_PCM_16BIT, 2, 44100, 4096, null, 0, 0);
+                    normal.handleBuffer(java.nio.ByteBuffer.allocateDirect(0), 0L);
+                    Object other = ReflectionHelpers.getField(normal, "audioTrackPositionTracker");
+                    assertTrue(ReflectionHelpers.<Boolean>callInstanceMethod(other, "shouldUseAudioTimestamp"));
+                }
+                // Only the legacy Dolby passthrough route requires the timestamp even with the fix.
+                ReflectionHelpers.setField(tracker, "applyDolbyPassThroughQuirk", true);
+                assertTrue(ReflectionHelpers.<Boolean>callInstanceMethod(tracker, "shouldUseAudioTimestamp"));
+                ReflectionHelpers.setField(tracker, "applyDolbyPassThroughQuirk", false);
+            }
+        } finally {
+            fixed.reset();
+            normal.reset();
+        }
+    }
+
+    @Test public void audioClockExcludesPendingPitchPeriodsAcrossRateChangesAndDrain() throws Exception {
+        com.google.android.exoplayer2.audio.SonicAudioProcessor processor =
+                new com.google.android.exoplayer2.audio.SonicAudioProcessor();
+        for (int channels : new int[]{1, 2}) {
+            processor.configure(48_000, channels, com.google.android.exoplayer2.C.ENCODING_PCM_16BIT);
+            for (float speed : new float[]{2f, .5f}) {
+                processor.setSpeed(speed);
+                processor.flush();
+                long expected = (long) (80_000L * speed);
+                assertEquals(expected, processor.scaleDurationForSpeedup(80_000L));
+                // 200 ms of silence. No device or audio output. Sonic retains a partial period.
+                processor.queueInput(java.nio.ByteBuffer.allocateDirect(9_600 * channels * 2)
+                        .order(java.nio.ByteOrder.nativeOrder()));
+                int initial = processor.getOutput().remaining();
+                int total = (int) (9_600 * channels * 2 / speed);
+                assertTrue(initial >= 1024 && initial < total);
+                assertEquals(expected, processor.scaleDurationForSpeedup(80_000L));
+                processor.queueEndOfStream();
+                assertEquals(expected, processor.scaleDurationForSpeedup(80_000L));
+                processor.queueInput(com.google.android.exoplayer2.audio.AudioProcessor.EMPTY_BUFFER);
+                assertEquals(total, initial + processor.getOutput().remaining());
+                assertTrue(processor.isEnded());
+                assertEquals(expected, processor.scaleDurationForSpeedup(80_000L));
+            }
+        }
+        processor.setSpeed(1f);
+        assertEquals(80_000L, processor.scaleDurationForSpeedup(80_000L));
+        processor.reset();
+    }
+
+    @Test public void resampledAudioClockAlsoExcludesUnprocessedInput() throws Exception {
+        com.google.android.exoplayer2.audio.SonicAudioProcessor processor =
+                new com.google.android.exoplayer2.audio.SonicAudioProcessor();
+        processor.setOutputSampleRateHz(24_000);
+        processor.configure(48_000, 1, com.google.android.exoplayer2.C.ENCODING_PCM_16BIT);
+        processor.setSpeed(2f);
+        processor.flush();
+        processor.queueInput(java.nio.ByteBuffer.allocateDirect(9_600 * 2)
+                .order(java.nio.ByteOrder.nativeOrder()));
+        assertTrue(processor.getOutput().remaining() >= 1024);
+        assertEquals(160_000L, processor.scaleDurationForSpeedup(80_000L));
+        processor.reset();
+    }
+
+    @Test public void audioProcessingDisablesTunnelingOnlyForTheCurrentEngine() {
+        com.google.android.exoplayer2.trackselection.DefaultTrackSelector selector =
+                new com.google.android.exoplayer2.trackselection.DefaultTrackSelector();
+        selector.setParameters(selector.buildUponParameters().setTunnelingAudioSessionId(23));
+        com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorManager manager =
+                new com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorManager(
+                        RuntimeEnvironment.getApplication());
+        manager.setTrackSelector(selector);
+        assertEquals(23, selector.getParameters().tunnelingAudioSessionId);
+        manager.disableTunnelingForAudioProcessing();
+        assertEquals(com.google.android.exoplayer2.C.AUDIO_SESSION_ID_UNSET, selector.getParameters().tunnelingAudioSessionId);
+    }
 }

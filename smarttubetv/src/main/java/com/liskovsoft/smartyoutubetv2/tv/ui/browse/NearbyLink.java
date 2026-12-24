@@ -677,7 +677,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                 } else if("clearUpcoming".equals(action)){
                     if(cmd.optLong("value",-1)!=queue.orderRevision())reply.put("error","Queue changed. Check it before clearing.");
                     else{
-                        queue.removeAllAfterCurrent();
+                        if(queue.getCurrent()==null)queue.clearQueue(queue.orderRevision(),false);
+                        else queue.removeAllAfterCurrent();
                         SuggestionsController sc=p.getController(SuggestionsController.class);
                         if(sc!=null)sc.refreshPlaybackQueue();
                     }
@@ -724,6 +725,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         }
         Video v=player!=null && player.getVideo()!=null?player.getVideo():p.getVideo();
         if(v!=null) reply.put("current",card(v));
+        if(player!=null && player.isEngineInitialized()){
+            float speed=player.getSpeed();
+            if(speed>0 && !Float.isInfinite(speed))reply.put("speed",speed);
+        }
         if(player!=null) reply.put("moving",player.isPlaying()).put("playing",player.getPlayWhenReady()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
         long revision=queue.orderRevision();
         boolean full=request.optBoolean("fullQueue");

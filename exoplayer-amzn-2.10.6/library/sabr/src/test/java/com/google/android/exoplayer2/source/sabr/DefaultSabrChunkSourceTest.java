@@ -308,4 +308,24 @@ public class DefaultSabrChunkSourceTest {
                 new FixedTrackSelection(new TrackGroup(format), 0), adaptationSet.type,
                 new ByteArrayDataSource(CAPTIONS), 0, 1, false, Collections.emptyList(), null);
     }
+
+    @Test
+    public void unbufferedEndSeekLoadsMediaBeforeSignalingEnd() {
+        for (long durationMs : new long[] {DURATION_MS, 350}) {
+            SabrManifest manifest = createManifest(durationMs, null,
+                    createAdaptationSet(createVideoFormat(), C.TRACK_TYPE_VIDEO));
+            DefaultSabrChunkSource source = createSource(manifest);
+            long targetUs = source.getAdjustedSeekPositionUs(durationMs * 1_000,
+                    com.google.android.exoplayer2.SeekParameters.EXACT);
+            ChunkHolder out = new ChunkHolder();
+            source.getNextChunk(targetUs, targetUs, Collections.emptyList(), out);
+            assertFalse(out.endOfStream);
+            assertTrue(out.chunk instanceof ContainerMediaChunk);
+            MediaChunk media = (MediaChunk) out.chunk;
+            out.clear();
+            source.getNextChunk(targetUs, durationMs * 1_000 - 1_000,
+                    Collections.singletonList(media), out);
+            assertTrue(out.endOfStream);
+        }
+    }
 }
