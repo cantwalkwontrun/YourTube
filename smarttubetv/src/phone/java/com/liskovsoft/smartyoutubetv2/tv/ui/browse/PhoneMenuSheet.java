@@ -11,7 +11,7 @@ import android.widget.ScrollView;
 final class PhoneMenuSheet extends ScrollView {
     private final Runnable dismiss;
     private final int slop, threshold;
-    private float originX, originY, offset;
+    private float originX, originY, downY, offset;
     private boolean dragging, ignore, closing;
 
     PhoneMenuSheet(Context context, Runnable dismiss) {
@@ -20,6 +20,13 @@ final class PhoneMenuSheet extends ScrollView {
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         threshold = Math.round(48 * getResources().getDisplayMetrics().density);
         setOverScrollMode(OVER_SCROLL_NEVER);
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        // Cancel a pending row click if the swipe first crosses slop on release.
+        // Once ScrollView owns a drag, UP goes straight to its fling handler.
+        return super.onInterceptTouchEvent(event) || (event.getActionMasked() == MotionEvent.ACTION_UP
+                && !ignore && Math.abs(event.getRawY() - downY) > slop);
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -43,7 +50,7 @@ final class PhoneMenuSheet extends ScrollView {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 originX = x;
-                originY = y;
+                downY = originY = y;
                 dragging = ignore = false;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:

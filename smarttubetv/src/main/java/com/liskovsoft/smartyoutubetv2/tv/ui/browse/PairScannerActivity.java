@@ -53,11 +53,14 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
     private FrameLayout frame;
     private TextView status;
     private Button scan;
-    private boolean active,requested,manual;
+    private boolean active,requested,manual,remote;
     private int generation;
+    private YourTubeDialog manualDialog;
 
     @Override protected void onCreate(Bundle savedInstanceState){
         super.onCreate(savedInstanceState);
+        remote=getIntent().getBooleanExtra(PairScanner.REMOTE,false);
+        if(remote)setResult(RESULT_CANCELED,resultIntent());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_SECURE);
         boolean wide=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         hasCamera=getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
@@ -95,9 +98,10 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         status.setTextSize(17);
         status.setPadding(0,0,0,dp(12));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setText(hasCamera ? R.string.yt_pair_instructions : R.string.yt_pair_no_camera);
+        if(remote)status.setText(hasCamera?R.string.yt_remote_scan:R.string.yt_remote_manual);
+        else status.setText(hasCamera ? R.string.yt_pair_instructions : R.string.yt_pair_no_camera);
         controls.addView(status);
-        controls.addView(action(R.string.yt_pair_manual,R.drawable.yt_action_edit,v->manualEntry()));
+        controls.addView(action(remote?R.string.yt_remote_enter:R.string.yt_pair_manual,R.drawable.yt_action_edit,v->manualEntry()));
 
         ImageButton close=new ImageButton(this);
         close.setImageResource(R.drawable.yt_action_close);
@@ -109,6 +113,18 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         if(!hasCamera)frame.setVisibility(View.GONE);
         else if(allowed())requested=true;
         setContentView(safe);
+        if(savedInstanceState!=null && savedInstanceState.getBoolean("manual"))manualEntry();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putBoolean("manual",manual);
+    }
+
+    private Intent resultIntent(){
+        Intent result=new Intent();
+        if(remote)result.putExtra(PairScanner.SCAN_ID,getIntent().getStringExtra(PairScanner.SCAN_ID));
+        return result;
     }
 
     private boolean hasCamera;
@@ -163,6 +179,14 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
     private void manualEntry(){
         manual=true;
         release();
+        if(remote){
+            manualDialog=RemoteSetup.askCode(this,this::complete);
+            manualDialog.setOnDismissListener(d->{
+                manual=false;
+                if(!isFinishing())tryOpen();
+            });
+            return;
+        }
         EditText field=new EditText(this);
         field.setHint(getString(R.string.yt_pair_hint));
         field.setSingleLine();
@@ -174,18 +198,23 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
                 .setMessage("Select Show pairing text on the other device. Paste its entire code here.")
                 .setView(field).setPositiveButton("Continue",(d,i)->{
                     String token=field.getText().toString().trim();
-                    if(NearbyPair.validCode(token))complete(token);
+                    if(valid(token))complete(token);
                     else status.setText(getString(R.string.yt_pair_invalid));
                 }).setNegativeButton("Cancel",null).create();
+        manualDialog=dialog;
         dialog.setOnDismissListener(d->{manual=false;if(!isFinishing())tryOpen();});
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
     }
 
+    private boolean valid(String token){
+        return remote ? RemoteWifi.validCode(token) : NearbyPair.validCode(token);
+    }
+
     private void complete(String token){
         if(isFinishing())return;
         release();
-        setResult(RESULT_OK,new Intent().putExtra(PairScanner.TOKEN,token));
+        setResult(RESULT_OK,resultIntent().putExtra(PairScanner.TOKEN,token));
         finish();
     }
 
@@ -206,12 +235,19 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         super.onRequestPermissionsResult(request,names,results);
         if(request!=CAMERA_REQUEST)return;
         if(allowed())startCamera();
-        else status.setText(getString(R.string.yt_pair_no_access));
+        else status.setText(remote?R.string.yt_remote_manual:R.string.yt_pair_no_access);
     }
 
     @Override protected void onResume(){super.onResume();active=true;tryOpen();}
     @Override protected void onPause(){active=false;release();super.onPause();}
-    @Override protected void onDestroy(){decoder.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(manualDialog!=null){
+            manualDialog.setOnDismissListener(null);
+            manualDialog.dismiss();
+        }
+        decoder.shutdownNow();
+        super.onDestroy();
+    }
     @Override public void surfaceCreated(SurfaceHolder holder){tryOpen();}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){tryOpen();}
     @Override public void surfaceDestroyed(SurfaceHolder holder){release();}
@@ -232,7 +268,7 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
     private void unavailable(){
         requested=false;
         release();
-        status.setText(getString(R.string.yt_pair_failed));
+        status.setText(remote?R.string.yt_remote_manual:R.string.yt_pair_failed);
     }
 
     @SuppressLint("MissingPermission")
@@ -272,7 +308,8 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
             camera.setErrorCallback((error,source)->{if(camera==source)unavailable();});
             camera.startPreview();
             scan.setVisibility(View.GONE);
-            status.setText(getString(R.string.yt_pair_preview));
+            if(remote)status.setText(R.string.yt_remote_scan);
+            else status.setText(getString(R.string.yt_pair_preview));
             next(generation,best.width,best.height);
         }catch(IOException|RuntimeException e){unavailable();}
     }
@@ -286,8 +323,14 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
                     String value=decode(bytes,width,height);
                     main.post(()->{
                         if(session!=generation || !active)return;
-                        if(value!=null && NearbyPair.validCode(value))complete(value);
-                        else main.postDelayed(()->next(session,width,height),100);
+                        if(value!=null && valid(value))complete(value);
+                        else{
+                            if(value!=null && (remote?NearbyPair.validCode(value):RemoteWifi.validCode(value))){
+                                String hint=getString(remote?R.string.yt_remote_wrong_qr:R.string.yt_pair_wrong_qr);
+                                if(!hint.contentEquals(status.getText()))status.setText(hint);
+                            }
+                            main.postDelayed(()->next(session,width,height),100);
+                        }
                     });
                 });
             });
@@ -298,7 +341,16 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         if(bytes==null || width<=0 || height<=0 || (long)width*height>bytes.length)return null;
         try{
             PlanarYUVLuminanceSource image=new PlanarYUVLuminanceSource(bytes,width,height,0,0,width,height,false);
-            return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(image))).getText();
+            BinaryBitmap frame=new BinaryBitmap(new HybridBinarizer(image));
+            QRCodeReader reader=new QRCodeReader();
+            try{
+                return reader.decode(frame).getText();
+            }catch(ReaderException missed){
+                // Some rotated codes confuse finder detection in one scan direction.
+                // Retry once on the cached matrix without copying the camera frame.
+                frame.getBlackMatrix().rotate180();
+                return reader.decode(frame).getText();
+            }
         }catch(ReaderException|RuntimeException malformed){return null;}
     }
 }

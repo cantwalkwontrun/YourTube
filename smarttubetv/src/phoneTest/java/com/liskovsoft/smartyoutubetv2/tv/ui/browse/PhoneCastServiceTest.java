@@ -7,6 +7,7 @@ import android.media.session.PlaybackState;
 import android.media.AudioManager;
 import android.media.VolumeProvider;
 import android.os.Looper;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import java.util.*;
 import org.json.JSONObject;
 import org.junit.*;
@@ -39,7 +40,7 @@ public class PhoneCastServiceTest {
     }
 
     @Test public void systemSessionDeliversStepsWhileNoWindowExists()throws Exception{
-        route.update(new JSONObject().put("moving",true));
+        route.update(new JSONObject().put("volumeKeys",true).put("moving",true));
         dispatch(route.session,AudioManager.ADJUST_RAISE);
         dispatch(route.session,AudioManager.ADJUST_LOWER);
         assertEquals(Arrays.asList(1,-1),steps);
@@ -49,7 +50,7 @@ public class PhoneCastServiceTest {
     }
 
     @Test public void volumeWithoutActivityUsesRelativeStepsOnly()throws Exception{
-        route.update(new JSONObject().put("moving",true));
+        route.update(new JSONObject().put("volumeKeys",true).put("moving",true));
         assertTrue(route.session.isActive());
         assertEquals(VolumeProvider.VOLUME_CONTROL_RELATIVE,route.provider.getVolumeControl());
         route.provider.onAdjustVolume(AudioManager.ADJUST_RAISE);
@@ -61,18 +62,54 @@ public class PhoneCastServiceTest {
     }
 
     @Test public void changingRouteInvalidatesOldProviderAndDisconnectStopsDelivery()throws Exception{
-        route.update(new JSONObject());
+        JSONObject reply=new JSONObject().put("volumeKeys",true);
+        route.update(reply);
         VolumeProvider old=route.provider;
-        route.update(new JSONObject().put("volumeMax",20).put("volumeLevel",13));
+        route.update(reply.put("volumeMax",20).put("volumeLevel",13));
         old.onAdjustVolume(1);
         assertEquals(13,route.provider.getCurrentVolume());
         assertEquals(20,route.provider.getMaxVolume());
-        route.update(new JSONObject().put("volumeMax",20).put("volumeLevel",14));
+        route.update(reply.put("volumeMax",20).put("volumeLevel",14));
         assertEquals(14,route.provider.getCurrentVolume());
         route.close();
         route.provider.onAdjustVolume(-1);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertTrue(steps.isEmpty());
+    }
+
+    @Test public void localVolumeKeepsCastControlsAndRejectsOldProvider()throws Exception{
+        AppPrefs prefs=AppPrefs.instance(RuntimeEnvironment.getApplication());
+        String key="mobile.v1.localVolumeKeys",saved=prefs.getProfileData(key);
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","video"))
+                .put("moving",true).put("duration",60000).put("volumeKeys",true);
+        try{
+            prefs.setProfileData(key,"0");
+            route.update(reply);
+            VolumeProvider old=route.provider;
+            assertNotNull(old);
+            Object token=route.session.getSessionToken();
+            prefs.setProfileData(key,"1");
+            route.update(reply);
+            assertNull(route.provider);
+            assertTrue(route.session.isActive());
+            assertEquals(token,castCard().extras.getParcelable(Notification.EXTRA_MEDIA_SESSION));
+            assertCompactCastAction("Pause",1);
+            assertTrue((route.playback.getActions() & PlaybackState.ACTION_SEEK_TO)!=0);
+            old.onAdjustVolume(1);
+            prefs.setProfileData(key,"0");
+            route.update(reply);
+            assertNotSame(old,route.provider);
+            route.provider.onAdjustVolume(-1);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(Collections.singletonList(-1),steps);
+        }finally{prefs.setProfileData(key,saved);}
+    }
+
+    @Test public void tvWithoutVolumeKeysStillHasPlaybackControls()throws Exception{
+        route.update(new JSONObject().put("current",new JSONObject().put("id","video")));
+        assertNull(route.provider);
+        assertTrue(route.session.isActive());
+        assertCompactCastAction("Play",2);
     }
 
     @Test public void repeatAndExpiryMatchForegroundQueue(){
@@ -139,6 +176,7 @@ public class PhoneCastServiceTest {
     @Test public void noSessionStartWithoutLiveCast(){
         Application app=RuntimeEnvironment.getApplication();
         PhoneCastService.attach(app);
+        assertNull(NearbyLink.mediaOwner());
         assertNull(NearbyLink.volumeOwner());
         assertNull(Shadows.shadowOf(app).getNextStartedService());
     }

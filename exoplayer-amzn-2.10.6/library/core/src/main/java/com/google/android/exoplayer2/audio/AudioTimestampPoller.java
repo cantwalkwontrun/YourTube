@@ -82,6 +82,9 @@ import java.lang.annotation.RetentionPolicy;
    */
   private static final int INITIALIZING_DURATION_US = 500_000;
 
+  // Recheck a working PCM clock twice a second. Keep slow discovery for unavailable routes.
+  private static final int PCM_POLL_INTERVAL_US = 500_000;
+  private final boolean monitorPcm;
   private final @Nullable AudioTimestampV19 audioTimestamp;
 
   private @State int state;
@@ -96,6 +99,11 @@ import java.lang.annotation.RetentionPolicy;
    * @param audioTrack The audio track that will provide timestamps, if the platform supports it.
    */
   public AudioTimestampPoller(AudioTrack audioTrack) {
+    this(audioTrack, false);
+  }
+
+  AudioTimestampPoller(AudioTrack audioTrack, boolean monitorPcm) {
+    this.monitorPcm = monitorPcm;
     if (Util.SDK_INT >= 19) {
       audioTimestamp = new AudioTimestampV19(audioTrack);
       reset();
@@ -127,6 +135,7 @@ import java.lang.annotation.RetentionPolicy;
     }
     // AMZN_CHANGE_END
     lastTimestampSampleTimeUs = systemTimeUs;
+    long previousFrames = audioTimestamp.getTimestampPositionFrames();
     boolean updatedTimestamp = audioTimestamp.maybeUpdateTimestamp();
     switch (state) {
       case STATE_INITIALIZING:
@@ -153,6 +162,8 @@ import java.lang.annotation.RetentionPolicy;
           long timestampPositionFrames = audioTimestamp.getTimestampPositionFrames();
           if (timestampPositionFrames > initialTimestampPositionFrames) {
             updateState(STATE_TIMESTAMP_ADVANCING);
+          } else if (monitorPcm && systemTimeUs - initializeSystemTimeUs > INITIALIZING_DURATION_US) {
+            sampleIntervalUs = PCM_POLL_INTERVAL_US;
           }
         } else {
           reset();
@@ -162,6 +173,10 @@ import java.lang.annotation.RetentionPolicy;
         if (!updatedTimestamp) {
           // The audio route may have changed, so reset polling.
           reset();
+        } else if (monitorPcm && audioTimestamp.getTimestampPositionFrames() <= previousFrames) {
+          // A fresh wall-clock value alone does not confirm that audio progressed.
+          initialTimestampPositionFrames = previousFrames;
+          updateState(STATE_TIMESTAMP);
         }
         break;
       case STATE_NO_TIMESTAMP:
@@ -254,6 +269,8 @@ import java.lang.annotation.RetentionPolicy;
         sampleIntervalUs = FAST_POLL_INTERVAL_US;
         break;
       case STATE_TIMESTAMP_ADVANCING:
+        sampleIntervalUs = monitorPcm ? PCM_POLL_INTERVAL_US : SLOW_POLL_INTERVAL_US;
+        break;
       case STATE_NO_TIMESTAMP:
         sampleIntervalUs = SLOW_POLL_INTERVAL_US;
         break;
@@ -295,8 +312,8 @@ import java.lang.annotation.RetentionPolicy;
       boolean updated = audioTrack.getTimestamp(audioTimestamp);
       if (updated) {
         long rawPositionFrames = audioTimestamp.framePosition;
-        if (lastTimestampRawPositionFrames > rawPositionFrames) {
-          // The value must have wrapped around.
+        if (lastTimestampRawPositionFrames - rawPositionFrames > 0x7FFFFFFFL) {
+          // Small backwards corrections are not a 32-bit counter wrap.
           rawTimestampFramePositionWrapCount++;
         }
         lastTimestampRawPositionFrames = rawPositionFrames;

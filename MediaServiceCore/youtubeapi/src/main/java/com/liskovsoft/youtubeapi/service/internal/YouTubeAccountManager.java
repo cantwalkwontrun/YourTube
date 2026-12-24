@@ -126,18 +126,19 @@ public class YouTubeAccountManager {
 
         synchronized (mSignInService) {
             AccountList next = copyAccounts();
-            for (Account account : next) ((YouTubeAccount) account).setSelected(false);
+            YouTubeAccount preferred = null;
             for (AccountInt info : accounts) {
+                if (info == null || info.isDisabled()) continue;
                 YouTubeAccount account = YouTubeAccount.from(info);
                 account.setRefreshToken(token.getRefreshToken());
-                if (account.isSelected()) {
-                    for (Account existing : next) ((YouTubeAccount) existing).setSelected(false);
+                // Default to the first incoming viewer. AccountList replaces duplicates on add.
+                if (preferred == null || account.isSelected() || account.equals(preferred)) {
+                    preferred = account;
                 }
                 next.add(account);
             }
-            boolean selected = false;
-            for (Account account : next) selected |= account.isSelected();
-            if (!selected) ((YouTubeAccount) next.get(0)).setSelected(true);
+            if (preferred == null) return false;
+            for (Account account : next) ((YouTubeAccount) account).setSelected(account == preferred);
             // The sign-in screen may have closed while account details were loading.
             if (emitter.isDisposed()) return false;
             if (!persistAccounts(next)) return false;

@@ -79,6 +79,18 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         continueGroup(group,false);
         return true;
     }
+
+    public void retryHomePage(List<VideoGroup> rows) {
+        if (!isHomeSection() || getView()==null) return;
+        for (VideoGroup row:rows) {
+            if (homePages.retryable(row,row.getNextPageKey()) && loadHomePage(row)) return;
+        }
+        // A successful but fully filtered page can also leave the grid unchanged.
+        // Continue the next available shelf. Reservations reject in-flight and repeated cursors.
+        for (VideoGroup row:rows) {
+            if (loadHomePage(row)) return;
+        }
+    }
     private final Runnable mRefreshSection = this::refresh;
     private BrowseSection mCurrentSection;
     private Video mCurrentVideo;
@@ -880,7 +892,19 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         //    continuation = getContentService().continueGroupObserve(mediaGroup);
         //}
 
-        continuation = getContentService().continueGroupObserve(mediaGroup);
+        if (page!=null) {
+            // A repeated cursor ends the feed. Only fetch failures should release a reservation.
+            continuation = RxHelper.create(emitter -> {
+                MediaGroup more = getContentService().continueFeed(mediaGroup);
+                // Preserve continueGroup's extra step past a fully filtered page.
+                if (more!=null && more.isEmpty() && !TextUtils.isEmpty(more.getNextPageKey()) && !emitter.isDisposed())
+                    more = getContentService().continueFeed(more);
+                if (more!=null) emitter.onNext(more);
+                emitter.onComplete();
+            });
+        } else {
+            continuation = getContentService().continueGroupObserve(mediaGroup);
+        }
 
         Disposable continueAction = continuation
                 .subscribe(
@@ -1253,14 +1277,22 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 final class HomePageRequests {
     private final Map<Object, java.util.Set<String>> seen=new java.util.IdentityHashMap<>();
 
+    private final Map<Object,String> failed=new java.util.IdentityHashMap<>();
+
+    boolean retryable(Object row,String token) {
+        return token!=null && token.equals(failed.get(row));
+    }
+
     boolean reserve(Object row,String token) {
         if (row==null || token==null || token.isEmpty()) return false;
         if (!seen.containsKey(row)) seen.put(row,new java.util.HashSet<>());
-        return seen.get(row).add(token);
+        if (!seen.get(row).add(token)) return false;
+        failed.remove(row);
+        return true;
     }
 
     void retry(Object row,String token) {
-        if (seen.containsKey(row)) seen.get(row).remove(token);
+        if (seen.containsKey(row) && seen.get(row).remove(token)) failed.put(row,token);
     }
 
     private long generation;
@@ -1269,5 +1301,6 @@ final class HomePageRequests {
     void clear() {
         generation++;
         seen.clear();
+        failed.clear();
     }
 }

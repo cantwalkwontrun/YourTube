@@ -8,6 +8,7 @@ import com.google.android.exoplayer2.audio.AudioCapabilities;
 import com.google.android.exoplayer2.audio.AudioProcessor;
 import com.google.android.exoplayer2.audio.AudioRendererEventListener;
 import com.google.android.exoplayer2.audio.DefaultAudioSink;
+import com.google.android.exoplayer2.audio.MediaCodecAudioRenderer;
 import com.google.android.exoplayer2.drm.DrmSessionManager;
 import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
 import com.google.android.exoplayer2.mediacodec.MediaCodecSelector;
@@ -126,18 +127,13 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
         super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys,
                 enableDecoderFallback, audioProcessors, eventHandler, eventListener, out);
 
-        if ((mPlayerData.getAudioDelayMs() == 0 || !mPlayerData.isAudioDelayEnabled()) && !mPlayerTweaksData.isAudioSyncFixEnabled()) {
-            // Improve performance a bit by eliminating calculations presented in custom renderer.
-
-            return;
-        }
+        if (!mPlayerTweaksData.isAudioSyncFixEnabled()) return;
 
         DefaultAudioSink sink = new DefaultAudioSink(AudioCapabilities.getCapabilities(context), audioProcessors);
-        sink.setAudioSyncFixEnabled(mPlayerTweaksData.isAudioSyncFixEnabled());
-        DelayMediaCodecAudioRenderer audioRenderer =
-                new DelayMediaCodecAudioRenderer(context, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys, enableDecoderFallback,
+        sink.setAudioSyncFixEnabled(true);
+        MediaCodecAudioRenderer audioRenderer =
+                new MediaCodecAudioRenderer(context, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys, enableDecoderFallback,
                         eventHandler, eventListener, sink);
-        audioRenderer.setAudioDelayMs(mPlayerData.isAudioDelayEnabled() ? mPlayerData.getAudioDelayMs() : 0);
         replaceAudioRenderer(out, audioRenderer);
     }
 
@@ -158,6 +154,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
                     new DebugInfoMediaCodecVideoRenderer(context, mediaCodecSelector, allowedVideoJoiningTimeMs, drmSessionManager,
                         playClearSamplesWithoutKeys, enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
 
+            videoRenderer.setAudioDelayMs(mPlayerData.getActiveAudioDelayMs());
             videoRenderer.enableSetOutputSurfaceWorkaround(true); // Force enable?
 
             replaceVideoRenderer(out, videoRenderer);
@@ -169,6 +166,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
                 new TweaksMediaCodecVideoRenderer(context, mediaCodecSelector, allowedVideoJoiningTimeMs, drmSessionManager,
                         playClearSamplesWithoutKeys, enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
 
+        videoRenderer.setAudioDelayMs(mPlayerData.getActiveAudioDelayMs());
         videoRenderer.enableFrameDropFix(mPlayerTweaksData.isAmazonFrameDropFixEnabled());
         videoRenderer.enableFrameDropSonyFix(mPlayerTweaksData.isSonyFrameDropFixEnabled());
         videoRenderer.enableAmlogicFix(mPlayerTweaksData.isAmlogicFixEnabled());

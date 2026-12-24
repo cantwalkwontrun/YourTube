@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.*;
 import android.view.*;
 import android.widget.*;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import org.junit.*;
@@ -32,6 +33,42 @@ public class FilterFlowRegressionTest {
         item.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         item.layout(0,0,width,item.getMeasuredHeight());
     }
+    @Test @SuppressWarnings("unchecked")
+    public void filteredHomeContinuesUntilFirstVisibleCard() throws Exception {
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);page.setInt(screen,0);
+        PhoneFeed window=((PhonePages)field("pages")).visit(0,"").feed;
+        ((FeedOptions)field("options")).f.shorts=true;
+        List<Video> raw=(List<Video>)field("videos");
+        Video hidden=sample(1);
+        hidden.isShorts=true;
+        raw.add(hidden);
+        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
+        render.setAccessible(true);render.invoke(screen);
+        Method needsPage=PhoneScreen.class.getDeclaredMethod("needsHomePage");
+        needsPage.setAccessible(true);
+        assertEquals(false,needsPage.invoke(screen));
+        MediaGroup shelf=(MediaGroup)Proxy.newProxyInstance(MediaGroup.class.getClassLoader(),
+                new Class[]{MediaGroup.class},(o,m,a)->m.getName().equals("getNextPageKey")?"next":null);
+        window.offer(shelf);
+        assertEquals(true,needsPage.invoke(screen));
+        window.cursors.removeFirst();
+        window.offer(shelf);
+        assertEquals(false,needsPage.invoke(screen));
+
+        Video match=sample(2);
+        match.videoId="fixture-2";
+        raw.add(match);
+        ((List<Video>)field("visibleFeed")).add(match);
+        Method append=PhoneScreen.class.getDeclaredMethod("appendHomeCards");
+        append.setAccessible(true);append.invoke(screen);
+        assertEquals(false,field("first"));
+        assertEquals(1,feed.getChildCount());
+        assertEquals(match.videoId,feed.getChildAt(0).getTag());
+        assertEquals(2,raw.size());
+    }
+
     @Test public void allFilteredDoesNotDropRawPage() throws Exception {
         Field page=PhoneScreen.class.getDeclaredField("page");
         page.setAccessible(true);page.setInt(screen,0);

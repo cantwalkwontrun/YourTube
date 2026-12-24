@@ -120,6 +120,7 @@ public final class PhoneScreen extends LinearLayout {
     private ImageView pause;
     private SeekBar seek;
 
+    public static boolean localMediaAllowed(){return !NearbyLink.casting();}
     public static Runnable media(android.content.Context context,android.support.v4.media.session.MediaSessionCompat session) {
         return new PhoneMedia(context,session)::close;
     }
@@ -232,8 +233,14 @@ public final class PhoneScreen extends LinearLayout {
         }
         PhoneScreen parent=browser.get();
         if(playback!=null && parent!=null && parent.isAttachedToWindow() && !parent.host.isFinishing() && !NearbyLink.casting()){
-            parent.show(target,"");
+            parent.selectPage(target);
             minimise();
+        }else selectPage(target);
+    }
+    private void selectPage(int target){
+        if(target==3 && page==3){
+            rememberPage();
+            display(pages.visit(target,""),false,true);
         }else show(target,"");
     }
     public static boolean back(Activity a) {
@@ -828,7 +835,8 @@ public final class PhoneScreen extends LinearLayout {
         display(destination);
     }
     private void display(PhonePages.Page destination){display(destination,false);}
-    private void display(PhonePages.Page destination,boolean retry){
+    private void display(PhonePages.Page destination,boolean retry){display(destination,retry,retry);}
+    private void display(PhonePages.Page destination,boolean retry,boolean reloadHistory){
         if(checkLock())return;
         if(expanded)expandQueue(false);
         int target=destination.number;
@@ -892,7 +900,7 @@ public final class PhoneScreen extends LinearLayout {
             renderHistory();
             if(destination.searched)historyFooter(destination);
             else loadHistory(destination);
-            if(page==3 && destination.searched)refreshRecentHistory(destination);
+            if(destination.shouldRefreshHistory(reloadHistory))refreshRecentHistory(destination);
             return;
         }
         boolean cached=!destination.items.isEmpty();
@@ -1347,10 +1355,14 @@ public final class PhoneScreen extends LinearLayout {
         return playback==null && page==0 && query.isEmpty() && pages.current!=null;
     }
     private final Runnable checkHomeEnd=this::checkHomeEnd;
+    private boolean needsHomePage(){
+        if(!homeFeed() || retryHomeEnd || !pendingCards.isEmpty())return false;
+        // A filtered first page has no cards to scroll past, but its shelves can still advance.
+        if(first)return !waitingForNetwork && !videos.isEmpty() && !pages.current.feed.cursors.isEmpty();
+        return PhoneFeed.nearEnd(feed.getBottom(),scroll.getScrollY(),scroll.getHeight());
+    }
     private void checkHomeEnd(){
-        if(!homeFeed() || first || retryHomeEnd || !pendingCards.isEmpty() || !isShown() ||
-                searchPanel.getVisibility()==VISIBLE || expanded || restore!=null ||
-                !PhoneFeed.nearEnd(feed.getBottom(),scroll.getScrollY(),scroll.getHeight()))return;
+        if(!needsHomePage() || !isShown() || searchPanel.getVisibility()==VISIBLE || expanded || restore!=null)return;
         extendHome();
     }
     private void extendHome(){
@@ -1426,6 +1438,7 @@ public final class PhoneScreen extends LinearLayout {
         footer=feed.getChildAt(feed.getChildCount()-1);
     }
     private void appendHomeCards(){
+        if(first){renderWindow();return;}
         PhoneFeed window=pages.current.feed;
         int trim=PhoneFeed.trimHome(homeEnd-window.start,((PhoneFeedLayout)feed).columns());
         if(trim>0 && scroll.getScrollY()>0){
@@ -1455,7 +1468,7 @@ public final class PhoneScreen extends LinearLayout {
     }
     private void addFooter(){
         if(homeFeed()){
-            if(!first && pendingCards.isEmpty())postOnAnimation(checkHomeEnd);
+            if(pendingCards.isEmpty())postOnAnimation(checkHomeEnd);
             return;
         }
         if(footer!=null || !pendingCards.isEmpty() || !pages.current.feed.more(visibleFeed.size()))return;
@@ -1535,7 +1548,7 @@ public final class PhoneScreen extends LinearLayout {
     private void prepareMoreCards(){
         if(scroll.getHeight()==0)return;
         if(pendingCards.isEmpty()){
-            if(homeFeed() && PhoneFeed.nearEnd(feed.getBottom(),scroll.getScrollY(),scroll.getHeight())){
+            if(needsHomePage()){
                 removeCallbacks(checkHomeEnd);
                 postOnAnimation(checkHomeEnd);
             }
@@ -2020,8 +2033,7 @@ public final class PhoneScreen extends LinearLayout {
                     Video v=Video.from(item);
                     if(v.hasVideo() && latest.add(v.videoId))recent.add(v);
                 }
-                destination.historyCursor=batch.cursor;
-                destination.searched=true;
+                destination.historyLoaded(null,batch.cursor);
                 ids.clear();
                 ids.addAll(latest);
                 videos.clear();
@@ -2067,8 +2079,7 @@ public final class PhoneScreen extends LinearLayout {
             .subscribe(batch->{
                 feed.removeView(wait);
                 if(destination!=pages.current || !owner.equals(sessionOwner()))return;
-                destination.historyCursor=batch.cursor;
-                destination.searched=true;
+                destination.historyLoaded(cursor,batch.cursor);
                 for(MediaItem item:batch.results){
                     Video v=Video.from(item);
                     if(v.hasVideo() && ids.add(v.videoId))videos.add(v);
@@ -3050,8 +3061,10 @@ public final class PhoneScreen extends LinearLayout {
         boolean active=NearbyLink.casting();
         String tv=NearbyLink.linkedTvName();
         menu(!NearbyLink.online()?"Offline · Disconnect pauses the TV on reconnection":tv==null?"Watch on TV":tv,
-                new String[]{active?"Disconnect device":tv==null?"Cast to linked TV":"Cast to "+tv,"Manage TV"},i->{
-            if(i==1) NearbyLink.choose(host);
+                active?new String[]{"Disconnect device","Manage TV"}:
+                        new String[]{tv==null?"Cast to linked TV":"Cast to "+tv,"Manage TV",RemoteSetup.TV_CODE},i->{
+            if(i==2) RemoteSetup.connectCode(host);
+            else if(i==1) NearbyLink.choose(host);
             else if(active && NearbyLink.casting()) NearbyLink.command("disconnect",null,0);
             else if(!active && !NearbyLink.casting()) RemoteSetup.connect(host);
         });
@@ -4882,6 +4895,10 @@ public final class PhoneScreen extends LinearLayout {
         public void run() {
             if(!isAttachedToWindow()) return;
             postDelayed(this,500);
+            // A cast can be accepted after the phone locks or the app goes into the background.
+            PlaybackView local=presenter.getPlayer();
+            if(local instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)
+                ((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)local).syncPhoneMedia();
             if(!isShown() && !inPip)return;
             if(waitingForNetwork && hasWindowFocus() && SystemClock.elapsedRealtime()>=checkConnectionAt){
                 checkConnectionAt=SystemClock.elapsedRealtime()+2000;
@@ -5006,7 +5023,7 @@ public final class PhoneScreen extends LinearLayout {
             else if(historyPage() && pages.current!=null && pages.current.searched && (loading==null || loading.isDisposed())){
                 renderHistory();
                 historyFooter(pages.current);
-                if(page==3)refreshRecentHistory(pages.current);
+                if(pages.current.shouldRefreshHistory(false))refreshRecentHistory(pages.current);
             }
             else if(navigation!=null && !navigation.save().equals(new PhoneTabs(read("tabs","")).save())){
                 navigation=new PhoneTabs(read("tabs",""));

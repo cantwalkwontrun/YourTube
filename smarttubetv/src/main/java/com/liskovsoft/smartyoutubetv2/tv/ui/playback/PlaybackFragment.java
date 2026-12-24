@@ -75,6 +75,7 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.GridFragmentHelper;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
@@ -700,6 +701,16 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         });
     }
 
+    public void syncPhoneMedia() {
+        if (closePhoneMedia == null) return;
+        boolean local = PhoneScreen.localMediaAllowed();
+        if (mMediaSession.isActive() == local) return;
+        // Deactivation alone leaves previously issued session tokens usable.
+        if (!local || mPlayer.getPlayWhenReady()) setPlaybackFromUser(false);
+        mMediaSession.setActive(local);
+        mMediaSessionConnector.setPlayer(local ? mPlayer : null);
+    }
+
     private void createMediaSession() {
         if (getContext() == null) {
             // Fix Android 4.4 bug: java.lang.IllegalArgumentException: MediaButtonReceiver component may not be null
@@ -742,27 +753,40 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         });
 
         if (!disableNotifications) {
-            closePhoneMedia=com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.media(getContext(),mMediaSession);
+            closePhoneMedia=PhoneScreen.media(getContext(),mMediaSession);
+            syncPhoneMedia();
         }
         mMediaSessionConnector.setQueueNavigator(new BackboneQueueNavigator() {
             @Override
             public long getSupportedQueueNavigatorActions(Player player) {
+                // Check at dispatch too, before the next phone UI tick detaches the player.
+                if (!PhoneScreen.localMediaAllowed()) return 0;
                 return PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SKIP_TO_NEXT;
             }
 
             @Override
             public void onSkipToPrevious(Player player, ControlDispatcher controlDispatcher) {
-                mPlaybackPresenter.onPreviousClicked();
+                if (player == mPlayer && PhoneScreen.localMediaAllowed()) mPlaybackPresenter.onPreviousClicked();
             }
 
             @Override
             public void onSkipToNext(Player player, ControlDispatcher controlDispatcher) {
-                mPlaybackPresenter.onNextClicked();
+                if (player == mPlayer && PhoneScreen.localMediaAllowed()) mPlaybackPresenter.onNextClicked();
             }
         });
 
         // Fix exoplayer pause when switching AFR. The code seems buggy.
         mMediaSessionConnector.setControlDispatcher(new DefaultControlDispatcher() {
+            @Override
+            public boolean dispatchSeekTo(Player player, int window, long positionMs) {
+                return player == mPlayer && PhoneScreen.localMediaAllowed() && super.dispatchSeekTo(player, window, positionMs);
+            }
+
+            @Override
+            public boolean dispatchStop(Player player, boolean reset) {
+                return player == mPlayer && PhoneScreen.localMediaAllowed() && super.dispatchStop(player, reset);
+            }
+
             @Override
             public boolean dispatchSetPlayWhenReady(Player player, boolean playWhenReady) {
                 // Fix exoplayer pause after activity is resumed (AFR switching).
@@ -772,7 +796,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                     return false;
                 }
 
-                if (player != mPlayer) return false;
+                if (player != mPlayer || !PhoneScreen.localMediaAllowed()) return false;
                 PlaybackFragment.this.setPlaybackFromUser(playWhenReady);
                 return true;
             }

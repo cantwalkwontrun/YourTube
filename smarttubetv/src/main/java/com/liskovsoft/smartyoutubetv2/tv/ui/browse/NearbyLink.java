@@ -32,11 +32,15 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private final BlockingQueue<JSONObject> commands=new ArrayBlockingQueue<>(25);
     private volatile BluetoothServerSocket server;
     private volatile BluetoothSocket socket;
+    private final boolean wifi;
+    private volatile RemoteWifi network;
     private volatile boolean online;
     private volatile boolean paused;
     private final CountDownLatch stopped=new CountDownLatch(1);
     private volatile boolean casting;
     private Object castSession;
+    // TV process state. A locked viewer may become eligible only after the next start().
+    private static boolean requiresConnect;
     private final NearbyQueue receipts=new NearbyQueue();
     private final NearbyVolume volume=new NearbyVolume();
     private long lastReply;
@@ -63,6 +67,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     }
     // The mobile UI installs an application-only listener. Never keep an Activity alive.
     static Runnable volumeChanged=()->{};
+    static NearbyLink mediaOwner(){
+        NearbyLink current=link;
+        return current!=null && current.phone && current.mediaActive(SystemClock.elapsedRealtime())?current:null;
+    }
     static NearbyLink volumeOwner(){
         NearbyLink current=link;
         return current!=null && current.phone && current.volumeActive(SystemClock.elapsedRealtime())?current:null;
@@ -72,9 +80,15 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         boolean hold=!"1".equals(AppPrefs.instance(ctx).getProfileData("mobile.v1.singleVolumeStep"));
         volume.remote(direction,SystemClock.elapsedRealtime(),hold);
     }
+    private boolean mediaActive(long now){
+        return online && casting && compatible && !disconnectPending
+                && NearbyVolume.fresh(now,lastReply) && enabled(ctx) && permitted(ctx);
+    }
     private boolean volumeActive(long now){
-        return online && casting && compatible && !disconnectPending && state.optBoolean("volumeKeys")
-                && NearbyVolume.fresh(now,lastReply) && enabled(ctx) && permitted(ctx)
+        return mediaActive(now) && useRemoteVolume(ctx,state);
+    }
+    static boolean useRemoteVolume(Context ctx,JSONObject reply){
+        return reply.optBoolean("volumeKeys")
                 && !"1".equals(AppPrefs.instance(ctx).getProfileData("mobile.v1.localVolumeKeys"));
     }
     private JSONObject nextCommand() throws JSONException {
@@ -115,12 +129,16 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private final IdentityHashMap<Video,JSONObject> visibleRows=new IdentityHashMap<>();
     private JSONObject state=new JSONObject(), sent, base;
 
-    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("yt_nearby",0); }
+    // Keep the existing Bluetooth link and its filter preferences intact when using Wi-Fi.
+    static SharedPreferences wifiPrefs(Context c){return c.getSharedPreferences("yt_remote_wifi",0);}
+    static boolean wifi(Context c){return wifiPrefs(c).contains("peer");}
+    static SharedPreferences prefs(Context c){return wifi(c)?wifiPrefs(c):c.getSharedPreferences("yt_nearby",0);}
     static boolean permitted(Context c) {
-        return Build.VERSION.SDK_INT<31 || c.checkSelfPermission(CONNECT)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        return wifi(c) || Build.VERSION.SDK_INT<31 || c.checkSelfPermission(CONNECT)==android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
     static boolean enabled(Context c) {
         return prefs(c).contains("peer") && AppPrefs.instance(c).activeScope().equals(prefs(c).getString("scope",""))
+                && (!wifi(c) || AppPrefs.instance(c).castScope().equals(prefs(c).getString("viewer","")))
                 && !GeneralData.instance(c).isChildModeEnabled() && AccountsData.instance(c).isPasswordAccepted();
     }
     static String linkedTvName(){
@@ -209,6 +227,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
     static boolean retryPaused(){return link!=null && link.paused;}
 
+    static boolean pendingChanges(){return link!=null && !link.commands.isEmpty();}
+
     static boolean hasPeer(Context c){return prefs(c).contains("peer");}
 
     static String status(Context c){
@@ -230,7 +250,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         if(!current.paused)return;
         // After the retry limit the phone has returned to local playback. Reclaim
         // it only if a fresh TV reply confirms a cast or the user asks to cast.
-        if(current.phone)current.casting=false;
+        if(current.phone){
+            current.casting=false;
+            NearbyQueue.discardConnect(current.commands);
+        }
         current.paused=false;
         new Thread(current,"YourTube nearby").start();
     }
@@ -243,9 +266,23 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         refreshLinkSetting(host);
     }
 
+    static void pairWifi(Context host,RemoteWifi.Peer selected){
+        stop();
+        AppPrefs profile=AppPrefs.instance(host);
+        selected.save(wifiPrefs(host),profile.activeScope(),profile.castScope());
+        start(host);
+        if(host instanceof Activity)refreshLinkSetting((Activity)host);
+    }
+
     static void forget(Activity host){
+        boolean restoreTv=wifi(host) && "app.yourtube.tv".equals(host.getPackageName());
         stop();
         prefs(host).edit().clear().apply();
+        if(restoreTv && enabled(host) && permitted(host)){
+            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+            try{if(adapter!=null && adapter.isEnabled())start(host);}
+            catch(SecurityException ignored){/* Permission was revoked. Retry from Settings. */}
+        }
         refreshLinkSetting(host);
     }
 
@@ -265,8 +302,35 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             if(surface!=null)surface.syncFilters();
         }
     }
+    // AppPrefs holds listeners weakly. Keep watching even when no link can start yet.
+    private static AppPrefs.ProfileChangeListener tvProfile;
+
+    static void watchTvProfile(Context a){
+        if(tvProfile==null){
+            Context app=a.getApplicationContext();
+            AppPrefs profiles=AppPrefs.instance(app);
+            tvProfile=new AppPrefs.ProfileChangeListener(){
+                private String viewer=profiles.castScope();
+                @Override public void onProfileChanged(){
+                    String next=profiles.castScope();
+                    // Even a shared Bluetooth pairing must start a fresh cast session.
+                    boolean changed=!viewer.equals(next);
+                    if(changed){
+                        // A shared Bluetooth address is not consent to resume another viewer's cast.
+                        requiresConnect=true;
+                        stop();
+                    }
+                    viewer=next;
+                    start(app);
+                }
+            };
+            profiles.addListener(tvProfile);
+        }
+    }
+
     public static void start(Context a) {
         if(a instanceof BrowseActivity) browse=new WeakReference<>((BrowseActivity)a);
+        if("app.yourtube.tv".equals(a.getPackageName()))watchTvProfile(a);
         if(!enabled(a) || !permitted(a)) {stop();return;}
         if(link!=null) return;
         link=new NearbyLink(a);
@@ -278,10 +342,11 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         link=null;
         if(old!=null && old.phone)volumeChanged.run();
         if(old!=null)old.stopped.countDown();
-        if(old!=null) new Thread(()->{close(old.server);close(old.socket);}).start();
+        if(old!=null) new Thread(()->{close(old.network);close(old.server);close(old.socket);}).start();
     }
     private NearbyLink(Context a) {
         ctx=a.getApplicationContext();
+        wifi=wifi(ctx);
         peer=prefs(ctx).getString("peer","");
         sync=prefs(ctx).getBoolean("sync",true);
         phone="app.yourtube.mobile".equals(ctx.getPackageName());
@@ -297,10 +362,34 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         MAIN.post(task);
         try{return task.get(6,TimeUnit.SECONDS);} finally{task.cancel(false);}
     }
-    private Runnable watchdog(BluetoothSocket active){
+    private Runnable watchdog(Closeable active){
         Runnable expire=()->new Thread(()->close(active),"Nearby timeout").start();
         MAIN.postDelayed(expire,15000);
         return expire;
+    }
+
+    private void openBluetooth()throws IOException{
+        BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+        if(adapter==null || !adapter.isEnabled())throw new IOException();
+        BluetoothDevice device=adapter.getRemoteDevice(peer);
+        if(device.getBondState()!=BluetoothDevice.BOND_BONDED)throw new IOException();
+        if(phone){
+            socket=device.createRfcommSocketToServiceRecord(SERVICE);
+            if(link!=this)throw new IOException();
+            Runnable timeout=watchdog(socket);
+            try{socket.connect();}finally{MAIN.removeCallbacks(timeout);}
+            return;
+        }
+        server=adapter.listenUsingRfcommWithServiceRecord("YourTube",SERVICE);
+        while(link==this){
+            socket=server.accept();
+            if(device.equals(socket.getRemoteDevice())){
+                close(server);
+                return;
+            }
+            close(socket);
+        }
+        throw new IOException();
     }
 
     @Override public void run() {
@@ -310,34 +399,30 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             String phase="setup";
             String failure="closed";
             try {
-                BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
-                if(adapter==null || !adapter.isEnabled()) throw new IOException();
-                BluetoothDevice device=adapter.getRemoteDevice(peer);
-                if(device.getBondState()!=BluetoothDevice.BOND_BONDED) throw new IOException();
-                if(phone) {
-                    socket=device.createRfcommSocketToServiceRecord(SERVICE);
-                    if(link!=this) break;
-                    phase="connect";
-                    Runnable timeout=watchdog(socket);
-                    try{socket.connect();}finally{MAIN.removeCallbacks(timeout);}
-                } else {
-                    phase="listen";
-                    server=adapter.listenUsingRfcommWithServiceRecord("YourTube",SERVICE);
-                    // Passive listening costs no connection attempts. stop() closes the server.
-                    while(link==this){
-                        socket=server.accept();
-                        if(device.equals(socket.getRemoteDevice()))break;
-                        close(socket);
-                    }
+                Closeable active;
+                DataInputStream in;
+                DataOutputStream out;
+                if(wifi){
+                    phase=phone?"Wi-Fi connect":"Wi-Fi listen";
+                    network=new RemoteWifi();
                     if(link!=this)break;
-                    close(server);
+                    RemoteWifi.Peer selected=RemoteWifi.Peer.load(wifiPrefs(ctx));
+                    if(!peer.equals(selected.id()))throw new IOException("Link replaced");
+                    java.net.Socket secure=network.open(ctx,phone,selected);
+                    active=secure;
+                    in=new DataInputStream(secure.getInputStream());
+                    out=new DataOutputStream(secure.getOutputStream());
+                }else{
+                    phase=phone?"connect":"listen";
+                    openBluetooth();
+                    active=socket;
+                    in=new DataInputStream(socket.getInputStream());
+                    out=new DataOutputStream(socket.getOutputStream());
                 }
                 if(link!=this)break;
                 phase="handshake";
-                DataInputStream in=new DataInputStream(socket.getInputStream());
-                DataOutputStream out=new DataOutputStream(socket.getOutputStream());
                 while(link==this) {
-                    Runnable expire=watchdog(socket);
+                    Runnable expire=watchdog(active);
                     try {
                         if(phone) {
                             // Start every socket with a read-only handshake. Keep the head until its receipt arrives.
@@ -371,7 +456,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                 volume.clear();
                 if(phone)MAIN.post(()->volumeChanged.run());
                 if(lost)MAIN.post(()->{if(link==this && !online)toast(ctx,"TV link interrupted. Retrying pending changes.");});
-                close(socket);close(server);
+                close(network);close(socket);close(server);
             }
             if(link!=this)return;
             int delay=retry.failed();
@@ -401,7 +486,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private void accept(JSONObject reply,JSONObject cmd) throws Exception {
         compatible=reply.optInt("protocol")==2;
         String nextReceiver=reply.optString("receiver");
-        boolean resume=!online && compatible && !reply.optBoolean("casting") &&
+        boolean resume=!online && compatible && !reply.optBoolean("casting") && !reply.optBoolean("requiresConnect") &&
                 NearbyRetry.resumeCast(casting,disconnectPending,receiver,nextReceiver,reply.optBoolean("available"));
         if(receiver!=null && !receiver.equals(nextReceiver) && !commands.isEmpty()){
             commands.clear();
@@ -512,6 +597,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             } else if(FilterExchange.merge(ctx,patch))refresh();
         }
         JSONObject reply=new JSONObject().put("protocol",2).put("receiver",instance).put("sync",exchange)
+            .put("requiresConnect",requiresConnect)
             .put("castName",com.liskovsoft.youtubeapi.lounge.CastName.get(ctx,null))
             .put("filtersTooLarge",tooLarge)
             .put("filters",exchange?FilterExchange.read(ctx):new JSONObject());
@@ -534,7 +620,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView player=p.getPlayer();
         if(cmd!=null) {
             String action=cmd.optString("action");
-            if("connect".equals(action)) {
+            if("connect".equals(action) && (!requiresConnect || cmd.optBoolean("showTv"))) {
+                requiresConnect=false;
                 castSession=new Object();
                 casting=true;
                 if(cmd.optBoolean("showTv")){

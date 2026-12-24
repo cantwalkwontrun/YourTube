@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Both search editors use PanelStyle's dark field, including during speech. -->
+    <!-- The search pill stays dark during both typing and voice input. -->
     <color name="lb_search_bar_text">#FAFAFF</color>
     <color name="lb_search_bar_hint">#C7CAD6</color>
     <color name="lb_search_bar_text_speech_mode">#FAFAFF</color>

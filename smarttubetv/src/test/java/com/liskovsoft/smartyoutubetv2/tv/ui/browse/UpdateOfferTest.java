@@ -2,6 +2,8 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -130,5 +132,18 @@ public class UpdateOfferTest {
         } finally {
             playback.setView(previous);
         }
+    }
+
+    @Test public void installerCanShowTheBrandAfterTheStagedApkMoves(){
+        org.junit.Assume.assumeTrue("ststable".equals(com.liskovsoft.smartyoutubetv2.tv.BuildConfig.FLAVOR));
+        Context app=org.robolectric.RuntimeEnvironment.getApplication();
+        ApplicationInfo info=new ApplicationInfo(app.getApplicationInfo());
+        // Robolectric substitutes its test Application for the manifest class.
+        info.name="com.liskovsoft.smartyoutubetv2.tv.ui.main.MainApplication";
+        String brand=app.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.app_name);
+        assertEquals(brand,info.loadLabel(app.getPackageManager()).toString());
+        // Simulate a package installer that can no longer read the temporary APK.
+        if(info.labelRes!=0)info.labelRes=0x7ffffffe;
+        assertEquals(brand,info.loadLabel(app.getPackageManager()).toString());
     }
 }

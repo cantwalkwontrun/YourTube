@@ -3,6 +3,7 @@ import android.app.Activity;
 public final class PhoneScreen {
     public static com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView dialog(Activity a) { return null; }
     public static void chat(Activity host,com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver chat) {}
+    public static boolean localMediaAllowed(){return true;}
     public static Runnable media(android.content.Context context,android.support.v4.media.session.MediaSessionCompat session) {
         return null;
     }

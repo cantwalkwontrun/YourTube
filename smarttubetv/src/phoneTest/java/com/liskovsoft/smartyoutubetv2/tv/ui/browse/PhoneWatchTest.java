@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.R.string;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
@@ -954,6 +955,49 @@ public class PhoneWatchTest {
         } finally {
             choices.dismiss();
             pages.dismiss();
+        }
+    }
+
+    @Test public void refocusPreservesOlderHistoryEvenAtTheEndOfTheList(){
+        PhonePages pages=org.robolectric.util.ReflectionHelpers.getField(screen,"pages");
+        PhonePages.Page history=pages.visit(3,"");
+        org.robolectric.util.ReflectionHelpers.setField(screen,"page",3);
+        MediaGroup cursor=(MediaGroup)Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{MediaGroup.class},(p,m,a)->null);
+        MediaGroup next=(MediaGroup)Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{MediaGroup.class},(p,m,a)->null);
+        history.historyLoaded(null,cursor);
+        assertTrue(history.shouldRefreshHistory(false));
+        java.util.List<Video> videos=org.robolectric.util.ReflectionHelpers.getField(screen,"videos");
+        ViewGroup feed=org.robolectric.util.ReflectionHelpers.getField(screen,"feed");
+        for(int i=0;i<2;i++){
+            Video video=Video.from("abcdefghij"+i);
+            video.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
+            videos.add(video);
+        }
+        io.reactivex.schedulers.TestScheduler worker=new io.reactivex.schedulers.TestScheduler();
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+        try{
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->worker);
+            history.historyLoaded(cursor,next);
+            screen.onWindowFocusChanged(true);
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(screen,"loading"));
+            assertSame(next,history.historyCursor);
+            View older=feed.getChildAt(1);
+            assertEquals("abcdefghij1",older.getTag());
+            history.historyLoaded(next,null);
+            screen.onWindowFocusChanged(true);
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(screen,"loading"));
+            assertSame(older,feed.getChildAt(1));
+            assertEquals(2,feed.getChildCount());
+            pages.visit(0,"");
+            assertFalse(pages.visit(3,"").shouldRefreshHistory(false));
+            assertTrue(history.shouldRefreshHistory(true));
+            history.historyLoaded(null,cursor);
+            assertTrue(history.shouldRefreshHistory(false));
+        }finally{
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);
         }
     }
 

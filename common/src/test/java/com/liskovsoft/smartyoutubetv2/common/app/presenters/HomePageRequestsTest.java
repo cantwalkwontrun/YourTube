@@ -18,6 +18,23 @@ public class HomePageRequestsTest {
         }
     }
 
+    @Test public void onlyFailedPagesInTheCurrentFeedCanRetryOnNavigation() {
+        HomePageRequests pages=new HomePageRequests();
+        Object row=new String("shelf"), replacement=new String("shelf");
+        assertTrue(pages.reserve(row,"a"));
+        assertFalse(pages.retryable(row,"a"));
+        pages.retry(row,"a");
+        assertTrue(pages.retryable(row,"a"));
+        assertFalse(pages.retryable(replacement,"a"));
+        assertFalse(pages.retryable(row,"b"));
+        assertTrue(pages.reserve(row,"a"));
+        assertFalse(pages.retryable(row,"a"));
+        assertFalse(pages.reserve(row,"a"));
+        pages.retry(row,"a");
+        pages.clear();
+        assertFalse(pages.retryable(row,"a"));
+    }
+
     @Test public void continuingAMutableRowUsesEachTokenOnlyOnce() {
         HomePageRequests pages=new HomePageRequests();
         Object row=new Object();

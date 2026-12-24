@@ -19,14 +19,6 @@ public final class PanelStyle {
         if(border!=0)d.setStroke(px(v,2),border);
         return d;
     }
-    public static void field(View v) {
-        StateListDrawable d=new StateListDrawable();
-        d.addState(new int[]{android.R.attr.state_focused},surface(v,0xff252732,0xfff5f5f8,10));
-        d.addState(new int[]{},surface(v,0xff191b22,0xff414550,10));
-        v.setBackgroundTintList(null);
-        v.setBackground(d);
-        v.setPadding(px(v,12),0,px(v,12),0);
-    }
     public static void apply(View root) {
         if(root==null)return;
         root.setBackgroundColor(0xff15161d);

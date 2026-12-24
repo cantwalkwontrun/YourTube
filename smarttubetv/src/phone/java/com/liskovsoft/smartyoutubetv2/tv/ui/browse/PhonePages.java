@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.view.View;
 import android.widget.LinearLayout;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.util.ArrayDeque;
@@ -42,10 +43,22 @@ final class PhonePages {
         final String query;
         final List<Video> items=new ArrayList<>();
         Position position;
-        com.liskovsoft.mediaserviceinterfaces.data.MediaGroup historyCursor;
+        MediaGroup historyCursor;
+        private boolean olderHistoryLoaded;
         int channelOffset;
         PhoneChannelHeader.Data channel;
         MediaItem playlist;
+
+        void historyLoaded(MediaGroup from,MediaGroup next){
+            // The last batch has no next cursor, even if older rows are on screen.
+            olderHistoryLoaded=from!=null;
+            historyCursor=next;
+            searched=true;
+        }
+
+        boolean shouldRefreshHistory(boolean explicit){
+            return number==3 && searched && (explicit || !olderHistoryLoaded);
+        }
 
         String channelSourceId(){
             // Keep the original query as the navigation key after resolving the uploader.

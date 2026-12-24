@@ -475,6 +475,7 @@ final class PhoneDownloads {
         Runnable download=()->{
             File tmp=null,meta=null;
             boolean deferred=false;
+            boolean limited=false;
             try {
                 transfer.checkOwner();
                 File dir=prepare(c,owner);
@@ -483,7 +484,7 @@ final class PhoneDownloads {
                 if(saved.isFile() && video.isFile()){transfer.tell("Already in Downloads");return;}
                 // The route may have disappeared while another queued video was saving.
                 if(PhoneOffline.disconnected(c)){deferred=true;return;}
-                if(DownloadNetwork.limit(c)<0){deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("Downloads blocked on mobile data and metered Wi-Fi");return;}
+                if(DownloadNetwork.limit(c)<0)throw new NetworkLimit();
                 transfer.notice=new DownloadNotice(c,Objects.toString(v.title,"Video"));
                 transfer.checkOwner();
                 transfer.notice.update(Stage.DOWNLOAD,-1);
@@ -497,7 +498,7 @@ final class PhoneDownloads {
                     for(Iterator<Variant> it=available.iterator();it.hasNext();)
                         if(!DownloadNetwork.allowed(cap,it.next().getHeight()))it.remove();
                     if(available.isEmpty() || exact && !DownloadNetwork.allowed(cap,height)){
-                        deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("No quality allowed by your mobile data limit");return;
+                        throw new NetworkLimit();
                     }
                 }
                 int lowest=Integer.MAX_VALUE;
@@ -509,12 +510,13 @@ final class PhoneDownloads {
                     transfer.height=format.getHeight();
                     transfer.checkOwner();
                     try {format.save(tmp,transfer);info=format.source;break;}
-                    catch(StaleTransfer cancelled){throw cancelled;}
-                    catch(NetworkLimit blocked){deferred=recovered || PhoneOffline.disconnected(c);transfer.tell("Download stopped by your mobile data limit");return;}
+                    catch(StaleTransfer | NetworkLimit paused){throw paused;}
                     catch(StorageFull full){transfer.tell("Not enough storage. Keep 64 MiB free.");return;}
                     catch(IOException | RuntimeException ignored) {
                         transfer.checkOwner();
                         if(PhoneOffline.disconnected(c)){deferred=true;return;}
+                        // A route change can interrupt the final read before its next periodic check.
+                        transfer.checkNetwork();
                     }
                 }
                 transfer.checkOwner();
@@ -548,6 +550,7 @@ final class PhoneDownloads {
                 transfer.progress(Stage.SAVE,100);
                 transfer.tell(failed?"Downloaded without skips. Refresh SponsorBlock in Downloads.":"Saved in Downloads");
             } catch(StaleTransfer cancelled){deferred=true;}
+            catch(NetworkLimit blocked){deferred=true;limited=true;}
             catch(Exception e){
                 deferred=!transfer.current() || PhoneOffline.disconnected(c);
                 if(!deferred)transfer.tell("Download failed. Check your connection and free space.");
@@ -561,7 +564,8 @@ final class PhoneDownloads {
                     // A retry must be able to acquire the key as soon as it can start a new scan.
                     if(deferred){
                         prepared.remove(owner);
-                        if(!recovered)transfer.tell("Download paused. Reopen Downloads when connected to retry.");
+                        if(limited)transfer.tell("Download paused by your mobile data limit. Reopen Downloads on unmetered Wi-Fi to retry.");
+                        else if(!recovered)transfer.tell("Download paused. Reopen Downloads when connected to retry.");
                     }
                 }
             }

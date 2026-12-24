@@ -229,6 +229,13 @@ public class BackgroundPlaybackTest {
         assertEquals(80_000L, renderer.deadline(40_000L));
         renderer.setOperatingRate(1f);
         assertEquals(-40_000L, renderer.deadline(-40_000L));
+        for (int delay : new int[]{200, -200, 0}) {
+            renderer.setAudioDelayMs(delay);
+            for (float rate : new float[]{.5f, 1f, 2f}) {
+                renderer.setOperatingRate(rate);
+                assertEquals(40_000L - delay * 1000L, renderer.deadline((long) (40_000L * rate)));
+            }
+        }
     }
 
     @Test public void smoothingFollowsRateAndResetsOnReturnToNormal() {
@@ -348,5 +355,61 @@ public class BackgroundPlaybackTest {
         assertEquals(23, selector.getParameters().tunnelingAudioSessionId);
         manager.disableTunnelingForAudioProcessing();
         assertEquals(com.google.android.exoplayer2.C.AUDIO_SESSION_ID_UNSET, selector.getParameters().tunnelingAudioSessionId);
+    }
+
+    @Test public void twentyFourHzSubmissionLeadDoesNotDropAnOnTimeFrame() throws Exception {
+        class Probe extends com.google.android.exoplayer2.video.MediaCodecVideoRenderer {
+            long recovery = -1;
+            boolean rendered, dropped;
+            Probe() {
+                super(RuntimeEnvironment.getApplication(),
+                        com.google.android.exoplayer2.mediacodec.MediaCodecSelector.DEFAULT);
+            }
+            @Override protected boolean shouldForceRenderOutputBuffer(long early, long elapsed) { return false; }
+            @Override protected void renderOutputBufferV21(android.media.MediaCodec codec, int index, long pts, long release) {
+                rendered = true;
+            }
+            @Override protected void dropOutputBuffer(android.media.MediaCodec codec, int index, long pts) {
+                dropped = true;
+            }
+            @Override protected boolean maybeDropBuffersToKeyframe(android.media.MediaCodec codec, int index, long pts, long position) {
+                recovery = position;
+                return true;
+            }
+            void frame(long pts) throws Exception {
+                processOutputBuffer(9_000_000L, android.os.SystemClock.elapsedRealtime()*1000L,
+                        null, null, 0, 0, pts, false, false, null);
+            }
+        }
+        Probe probe = new Probe();
+        android.graphics.SurfaceTexture texture = new android.graphics.SurfaceTexture(0);
+        android.view.Surface display = new android.view.Surface(texture);
+        Object helper = new com.google.android.exoplayer2.video.VideoFrameReleaseTimeHelper(RuntimeEnvironment.getApplication());
+        Object sampler = ReflectionHelpers.getField(helper, "vsyncSampler");
+        long previous = ReflectionHelpers.getField(sampler, "sampledVsyncTimeNs");
+        try {
+            ReflectionHelpers.setField(probe, "state", com.google.android.exoplayer2.Renderer.STATE_STARTED);
+            ReflectionHelpers.setField(probe, "surface", display);
+            ReflectionHelpers.setField(probe, "renderedFirstFrame", true);
+            ReflectionHelpers.setField(probe, "initialPositionUs", 0L);
+            ReflectionHelpers.setField(probe, "outputStreamOffsetUs", 0L);
+            ReflectionHelpers.setField(probe, "frameReleaseTimeHelper", helper);
+            ReflectionHelpers.setField(helper, "vsyncDurationNs", 41_666_667L);
+            ReflectionHelpers.setField(helper, "vsyncOffsetNs", 33_333_333L);
+            ReflectionHelpers.setField(sampler, "sampledVsyncTimeNs", System.nanoTime());
+            probe.frame(9_000_000L);
+            assertTrue(probe.rendered);
+            assertFalse(probe.dropped);
+            probe.frame(8_800_000L);
+            assertTrue(probe.dropped);
+            probe.setAudioDelayMs(-200);
+            probe.setOperatingRate(2f);
+            probe.frame(6_000_000L);
+            assertEquals(8_600_000L, probe.recovery);
+        } finally {
+            ReflectionHelpers.setField(sampler, "sampledVsyncTimeNs", previous);
+            display.release();
+            texture.release();
+        }
     }
 }

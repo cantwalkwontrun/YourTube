@@ -577,6 +577,15 @@ public class VideoStateController extends BasePlayerController {
         }
 
         if (durationMs > 0) {
+            // A paused cast can reach READY before buffering or metadata restores the rate.
+            // Apply it only to this viewer's remote item, before persisting the playhead.
+            if (localOnly && video.isRemote && !video.isLive && mItemSpeed <= 0 && getPlayerData().isSpeedPerVideoEnabled()) {
+                State saved = getStateService().getByVideoId(video.videoId);
+                if (saved != null && saved.speed > 0) {
+                    mItemSpeed = saved.speed;
+                    if (!Helpers.floatEquals(mItemSpeed, getPlayer().getSpeed())) restoreSpeed(video, false);
+                }
+            }
             savePosition(video, positionMs, durationMs);
             if (localOnly) getStateService().persistNow();
         }
@@ -714,6 +723,10 @@ public class VideoStateController extends BasePlayerController {
             getPlayer().setPositionMs(getPlayer().getDurationMs() - getLiveBufferMs());
         }
 
+        restoreSpeed(item, liveEnd);
+    }
+
+    private void restoreSpeed(Video item, boolean liveEnd) {
         // Engine adjustments report onSpeedChanged synchronously, just like user actions.
         float speed = 1.0f;
         if (!mIncognito && mItemSpeed <= 0 && getPlayerData().isSpeedPerVideoEnabled()) {

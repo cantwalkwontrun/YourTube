@@ -164,6 +164,11 @@ import java.lang.reflect.Method;
   private boolean needsPassthroughWorkarounds;
   private long bufferSizeUs;
 
+  // Compare progress, not absolute positions. A stable output latency is not drift.
+  private static final long MAX_PCM_DRIFT_US = 100_000;
+  private long pcmClockOffsetUs = C.TIME_UNSET;
+  private boolean pcmClockAligned;
+  private long verifiedPcmLatencyUs;
   private long smoothedPlayheadOffsetUs;
   private long lastPlayheadSampleTimeUs;
 
@@ -219,10 +224,13 @@ import java.lang.reflect.Method;
       int bufferSize,
       boolean applyDolbyPassThroughQuirk) { // AMZN_CHANGE_ONELINE
     this.audioTrack = audioTrack;
+    pcmClockOffsetUs = C.TIME_UNSET;
+    verifiedPcmLatencyUs = 0;
     this.outputPcmFrameSize = outputPcmFrameSize;
     this.bufferSize = bufferSize;
     this.applyDolbyPassThroughQuirk = applyDolbyPassThroughQuirk; // AMZN_CHANGE_ONELINE
-    audioTimestampPoller = new AudioTimestampPoller(audioTrack);
+    audioTimestampPoller = new AudioTimestampPoller(
+        audioTrack, Util.isEncodingLinearPcm(outputEncoding) && !applyDolbyPassThroughQuirk);
     outputSampleRate = audioTrack.getSampleRate();
     needsPassthroughWorkarounds = needsPassthroughWorkarounds(outputEncoding);
     isOutputPcm = Util.isEncodingLinearPcm(outputEncoding);
@@ -263,7 +271,10 @@ import java.lang.reflect.Method;
         log.v("getCurrentPositionUs : applyDolbyPassThroughQuirk positionUs = "  + positionUs);
       }
       return positionUs;
-    } else if (shouldUseAudioTimestamp() && audioTimestampPoller.hasTimestamp()) { // AMZN_CHANGE_END
+    } else if (shouldUseAudioTimestamp() && audioTimestampPoller.hasTimestamp()
+        && (!isOutputPcm || (pcmClockAligned && audioTimestampPoller.isTimestampAdvancing()))) { // AMZN_CHANGE_END
+      // Some speaker drivers report a fixed frame while the playback head is moving.
+      // Until a second frame confirms progress, use the latency-adjusted head below.
       // Calculate the speed-adjusted position using the timestamp (which may be in the future).
       long timestampPositionFrames = audioTimestampPoller.getTimestampPositionFrames();
       long timestampPositionUs = framesToDurationUs(timestampPositionFrames);
@@ -307,7 +318,10 @@ import java.lang.reflect.Method;
         }
       }
       if (!sourceEnded) {
-        positionUs -= latencyUs;
+        // If the driver does not expose latency, keep the last confirmed speaker
+        // delay during fallback. Jumping to the raw head would put video ahead.
+        long delayUs = latencyUs == 0 && shouldUseAudioTimestamp() ? verifiedPcmLatencyUs : latencyUs;
+        positionUs -= delayUs;
       }
       if (VDBG) { 
         log.v("getCurrentPositionUs : post-latency adjustment positionUs = "  + positionUs +
@@ -361,6 +375,12 @@ import java.lang.reflect.Method;
     boolean hadData = hasData;
     hasData = hasPendingData(writtenFrames);
     if (hadData && !hasData && playState != PLAYSTATE_STOPPED && listener != null) {
+      // The system clock kept running while the speaker ran out of samples.
+      // Neither the previous timestamp nor its smoothed offsets span that gap.
+      if (isOutputPcm && !applyDolbyPassThroughQuirk) {
+        resetSyncParams();
+        Assertions.checkNotNull(audioTimestampPoller).reset();
+      }
       listener.onUnderrun(bufferSize, C.usToMs(bufferSizeUs));
     }
 
@@ -512,6 +532,19 @@ import java.lang.reflect.Method;
           playbackPositionUs);
       audioTimestampPoller.rejectTimestamp();
     } else {
+      if (isOutputPcm && audioTimestampPoller.hasTimestamp()) {
+        // Project the timestamp to the instant the head was sampled. Some drivers
+        // publish fresh times but advance the frame counter only a little after a stall.
+        long offsetUs = framesToDurationUs(audioTimestampPositionFrames)
+            + (systemTimeUs - audioTimestampSystemTimeUs) - playbackPositionUs;
+        if (pcmClockOffsetUs == C.TIME_UNSET) {
+          pcmClockOffsetUs = offsetUs;
+        }
+        pcmClockAligned = Math.abs(offsetUs - pcmClockOffsetUs) <= MAX_PCM_DRIFT_US;
+        if (pcmClockAligned && audioTimestampPoller.isTimestampAdvancing()) {
+          verifiedPcmLatencyUs = offsetUs < 0 && offsetUs >= -MAX_LATENCY_US ? -offsetUs : 0;
+        }
+      }
       audioTimestampPoller.acceptTimestamp();
     }
   }

@@ -120,4 +120,16 @@ public class NearbyQueueTest {
         assertFalse(NearbyQueue.sameQueue("tv",7,tv));
         assertFalse(NearbyQueue.sameQueue("",8,new JSONObject()));
     }
+
+    @Test public void retryAfterExhaustionDropsOnlyStaleConnect()throws Exception{
+        java.util.Queue<JSONObject> commands=new java.util.concurrent.ArrayBlockingQueue<>(6);
+        for(String action:new String[]{"connect","add","connect","disconnect"})
+            commands.add(new JSONObject().put("action",action));
+        NearbyQueue.expirePlayback(commands);
+        assertEquals(4,commands.size());
+        NearbyQueue.discardConnect(commands);
+        assertEquals("add",commands.remove().getString("action"));
+        assertEquals("disconnect",commands.remove().getString("action"));
+        assertTrue(commands.isEmpty());
+    }
 }

@@ -8,6 +8,8 @@ import android.bluetooth.BluetoothDevice;
 import android.content.ActivityNotFoundException;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,15 +35,24 @@ import java.util.Objects;
 
 /** One user-initiated setup. Opening Settings never starts playback on another screen. */
 @SuppressLint("MissingPermission")
-final class RemoteSetup {
+public final class RemoteSetup {
     private static final int ACCESS=827, SETTINGS=828;
+    static final String TV_CODE="Link with TV code";
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static RemoteSetup scanning;
     private final WeakReference<Activity> host;
     private final String scope, account;
     private final boolean phone, cast;
     private String peer;
+    private boolean bluetoothSelected;
+    private String scanId;
 
     static void connect(Activity a){new RemoteSetup(a,true).open(false);}
+    static void connectCode(Activity a){
+        RemoteSetup setup=new RemoteSetup(a,true);
+        if(setup.peer!=null && !NearbyLink.enabled(a))setup.open(false);
+        else setup.enterCode(a);
+    }
     static void manage(Activity a){new RemoteSetup(a,false).open(false);}
 
     private RemoteSetup(Activity a,boolean fromCast){
@@ -54,9 +65,12 @@ final class RemoteSetup {
         peer=NearbyLink.prefs(a).getString("peer",null);
     }
 
-    private boolean valid(Activity a){
-        return a!=null && !a.isFinishing() && !a.isDestroyed()
-                && !GeneralData.instance(a).isChildModeEnabled() && AccountsData.instance(a).isPasswordAccepted()
+    boolean valid(Activity a){
+        return a!=null && !a.isFinishing() && !a.isDestroyed() && eligible(a);
+    }
+
+    boolean eligible(Context a){
+        return !GeneralData.instance(a).isChildModeEnabled() && AccountsData.instance(a).isPasswordAccepted()
                 && scope.equals(AppPrefs.instance(a).activeScope()) && account.equals(AppPrefs.instance(a).castScope())
                 && Objects.equals(peer,NearbyLink.prefs(a).getString("peer",null));
     }
@@ -68,6 +82,27 @@ final class RemoteSetup {
             new YourTubeDialog.Builder(a).setTitle("Remote linked to another profile")
                     .setMessage("Switch to the profile you used to set up the remote, or forget this link.")
                     .setPositiveButton("Forget link",(d,i)->forget(a)).setNegativeButton("Close",null).show();
+            return;
+        }
+        if(NearbyLink.wifi(a)){
+            saved(a,NearbyLink.prefs(a).getString("name",phone?"TV":"Phone or tablet"),returned);
+            return;
+        }
+        if(!phone && !bluetoothSelected && NearbyLink.casting() && NearbyLink.retryPaused()){
+            manageSaved(a,"YourTube remote");
+            return;
+        }
+        if(!bluetoothSelected && (peer==null || !NearbyLink.permitted(a))){
+            new YourTubeDialog.Builder(a).setTitle(phone?"Connect to a TV":"Connect a phone")
+                    .setMessage(phone?"On your TV, choose Cast → YourTube remote → Wi-Fi. Scan the QR code or enter the TV code.":
+                            "For Wi-Fi, tap Cast → Wi-Fi in YourTube on your phone or tablet. A wired TV works too.")
+                    .setItemIcon(SettingsIcons::attach)
+                    .setItems(phone?new String[]{"Wi-Fi",TV_CODE,"Bluetooth"}:new String[]{"Wi-Fi","Bluetooth"},(d,i)->{
+                        if(!valid(a))return;
+                        if(i==0)wifi(a);
+                        else if(phone && i==1)enterCode(a);
+                        else{bluetoothSelected=true;open(false);}
+                    }).setNegativeButton("Cancel",null).show();
             return;
         }
         if(!NearbyLink.permitted(a)){
@@ -85,7 +120,7 @@ final class RemoteSetup {
         try{
             BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
             if(adapter==null){
-                recovery(a,"Bluetooth unavailable","YourTube remote needs Bluetooth on both devices.").show();
+                recovery(a,"Bluetooth unavailable","Use Wi-Fi to link your devices instead.").show();
                 return;
             }
             if(!adapter.isEnabled()){bluetooth(a,"Turn on Bluetooth, then return to YourTube.");return;}
@@ -98,14 +133,118 @@ final class RemoteSetup {
                 bluetooth(a,"Pair your devices again in Bluetooth settings, then return to YourTube.");
                 return;
             }
-            String name=label(saved);
-            if((cast && !NearbyLink.retryPaused()) || returned){
-                NearbyLink.retry(a);
-                waitForLink(a,name,false);
-            }else manageSaved(a,name);
+            saved(a,label(saved),returned);
         }catch(SecurityException | IllegalArgumentException unavailable){
             bluetooth(a,"Check that Bluetooth is on and your devices are paired.");
         }
+    }
+
+    private void saved(Activity a,String name,boolean returned){
+        if((cast && !NearbyLink.retryPaused()) || returned){
+            NearbyLink.retry(a);
+            waitForLink(a,name,false);
+        }else manageSaved(a,name);
+    }
+
+    private void enterCode(Activity a){
+        if(!valid(a) || !phone || NearbyLink.casting())return;
+        confirmReplacement(a,()->askCode(a,number->{
+            if(valid(a) && !NearbyLink.casting())new RemoteWifiSetup(a,this).start(number);
+        }));
+    }
+
+    private void confirmReplacement(Activity a,Runnable proceed){
+        boolean pending=NearbyLink.pendingChanges();
+        boolean sync=NearbyLink.wifi(a) && NearbyLink.prefs(a).getBoolean("sync",true);
+        if(!pending && !sync){proceed.run();return;}
+        String message=(pending?"Unsent remote actions will be discarded. ":"")+
+                (sync?"Home filters will stay on this device. Turn sync back on for the new link.":"");
+        new YourTubeDialog.Builder(a).setTitle("Replace the remote link?").setMessage(message.trim())
+                .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,i)->{
+                    if(valid(a) && !NearbyLink.casting())proceed.run();
+                }).show();
+    }
+
+    interface NumberAction { void entered(String digits); }
+
+    static YourTubeDialog askCode(Activity a,NumberAction callback){
+        android.widget.EditText field=new android.widget.EditText(a);
+        field.setHint(R.string.yt_remote_code);
+        field.setSaveEnabled(false);
+        field.setSingleLine();
+        field.setTextColor(android.graphics.Color.WHITE);
+        field.setHintTextColor(0xffa6a7af);
+        field.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        // Keep the numeric keyboard, but validate pasted text and localized digits as a whole.
+        field.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        YourTubeDialog dialog=new YourTubeDialog.Builder(a).setTitle(TV_CODE)
+                .setMessage("In YourTube on your TV, choose Cast → YourTube remote → Wi-Fi. Enter the number beside the QR code.")
+                .setView(field).setNegativeButton("Cancel",null).setPositiveButton("Link",null).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        android.view.View link=dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        link.setOnClickListener(v->{
+            String number=RemoteTvCode.normalize(field.getText().toString());
+            if(RemoteTvCode.address(number)==null){
+                field.setError(number.length()==12?"Use the number beside the QR code in YourTube remote.":"Check the digits on your TV.");
+                return;
+            }
+            dialog.dismiss();
+            callback.entered(number);
+        });
+        field.setOnEditorActionListener((v,action,event)->action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE && link.performClick());
+        field.requestFocus();
+        return dialog;
+    }
+
+    private void wifi(Activity a){
+        if(!valid(a))return;
+        if(NearbyLink.casting()){
+            Toast.makeText(a,"Disconnect casting before changing the remote link.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        confirmReplacement(a,()->startWifi(a));
+    }
+
+    private void startWifi(Activity a){
+        if(!phone){
+            new RemoteWifiSetup(a,this).start(null);
+            return;
+        }
+        scanId=java.util.UUID.randomUUID().toString();
+        Intent scan=new Intent(a,PairScannerActivity.class).putExtra(PairScanner.REMOTE,true)
+                .putExtra(PairScanner.SCAN_ID,scanId);
+        try{
+            a.startActivityForResult(scan,PairScanner.REMOTE_REQUEST,new Bundle());
+            scanning=this;
+        }catch(ActivityNotFoundException | SecurityException unavailable){
+            Toast.makeText(a,"Couldn’t open the QR scanner.",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // The caller may have been recreated while the camera was open.
+    public static void scanResult(Activity a,int request,int result,Intent data){
+        if(request!=PairScanner.REMOTE_REQUEST)return;
+        RemoteSetup initial=scanning;
+        if(initial==null || data==null || !initial.scanId.equals(data.getStringExtra(PairScanner.SCAN_ID)))return;
+        scanning=null;
+        if(result!=Activity.RESULT_OK)return;
+        String code=data.getStringExtra(PairScanner.TOKEN);
+        MAIN.post(()->{
+            if(initial.valid(a) && (RemoteWifi.validCode(code) || RemoteTvCode.address(code)!=null)){
+                new RemoteWifiSetup(a,new RemoteSetup(a,initial.cast)).start(code);
+            }else if(!a.isFinishing() && !a.isDestroyed()){
+                Toast.makeText(a,"Scan the TV code again to link this profile.",Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    void paired(Activity a,RemoteWifi.Peer selected){
+        if(!valid(a) || NearbyLink.casting())return;
+        NearbyLink.pairWifi(a,selected);
+        peer=selected.id();
+        waitForLink(a,selected.name,false);
     }
 
     private void settings(boolean permission){
@@ -126,6 +265,8 @@ final class RemoteSetup {
     private YourTubeDialog.Builder recovery(Activity a,String title,String message){
         YourTubeDialog.Builder dialog=new YourTubeDialog.Builder(a).setTitle(title)
                 .setMessage(message).setNegativeButton("Cancel",null);
+        dialog.setItemIcon(SettingsIcons::attach).setItems(phone?new String[]{"Wi-Fi",TV_CODE}:new String[]{"Wi-Fi"},
+                (d,i)->{if(i==0)wifi(a);else enterCode(a);});
         if(peer!=null)dialog.setNeutralButton("Forget link",(d,i)->forget(a));
         return dialog;
     }
@@ -214,20 +355,44 @@ final class RemoteSetup {
         List<String> options=new ArrayList<>();
         if(!ready)options.add("Retry");
         else if(phone && !NearbyLink.casting())options.add("Cast to "+name);
+        boolean wifi=NearbyLink.wifi(a);
+        Object session=NearbyLink.castSession();
+        Object video=session==null?null:PlaybackPresenter.instance(a).getVideo();
+        boolean interrupted=!phone && NearbyLink.casting() && NearbyLink.retryPaused();
+        if(interrupted)options.add("Disconnect device");
+        if(!NearbyLink.casting()){
+            options.add(wifi?"Update Wi-Fi link":"Link over Wi-Fi");
+            if(phone)options.add(TV_CODE);
+        }
         options.add(sync?"Stop syncing filters":"Sync Home filters");
         options.add("Forget link");
         String detail=ready?(NearbyLink.casting()?"Connected":phone?"Ready to cast":"Ready. Tap Cast on your phone or tablet."):
                 phone?"On the TV, choose Cast and then YourTube remote. Select this device and tap Retry here.":
                         "Tap Cast in YourTube on your phone or tablet and select this TV.";
+        if(wifi)detail=ready?"Wi-Fi · "+detail:"Keep YourTube open on both devices. If the TV address changed, choose Update Wi-Fi link on both screens.";
+        if(interrupted)detail="Retry this cast or disconnect it before changing the remote link.";
         new YourTubeDialog.Builder(a).setTitle(name).setMessage(detail)
                 .setItemIcon(SettingsIcons::attach)
                 .setItems(options.toArray(new String[0]),(d,i)->{
                     if(!valid(a) || !NearbyLink.enabled(a))return;
                     String choice=options.get(i);
                     if("Retry".equals(choice)){
+                        if(!NearbyLink.permitted(a)){
+                            bluetoothSelected=true;
+                            open(false);
+                            return;
+                        }
                         NearbyLink.retry(a);
                         waitForLink(a,name,false);
                     }else if(choice.startsWith("Cast to "))connect(a);
+                    else if("Disconnect device".equals(choice)){
+                        if(session!=null && session==NearbyLink.castSession() && NearbyLink.retryPaused()
+                                && video==PlaybackPresenter.instance(a).getVideo()){
+                            NearbyLink.endCast();
+                            open(false);
+                        }
+                    }else if("Link over Wi-Fi".equals(choice) || "Update Wi-Fi link".equals(choice))wifi(a);
+                    else if(TV_CODE.equals(choice))enterCode(a);
                     else if("Forget link".equals(choice))forget(a);
                     else if(sync)NearbyLink.changeSync(a,false);
                     else new YourTubeDialog.Builder(a).setTitle("Sync Home filters?")
@@ -241,7 +406,8 @@ final class RemoteSetup {
     private void forget(Activity a){
         if(!valid(a))return;
         new YourTubeDialog.Builder(a).setTitle("Forget this remote link?")
-                .setMessage("This disconnects YourTube on this device. Your Bluetooth pairing and Home filters stay in place.")
+                .setMessage(NearbyLink.wifi(a)?"Remove this Wi-Fi link? Any saved Bluetooth link will be available again. Your Home filters stay in place.":
+                        "This disconnects YourTube on this device. Your Bluetooth pairing and Home filters stay in place.")
                 .setPositiveButton("Forget link",(d,i)->{if(valid(a))NearbyLink.forget(a);})
                 .setNegativeButton("Cancel",null).show();
     }
@@ -262,8 +428,15 @@ final class RemoteSetup {
         if(NearbyLink.online()){linked(a,name,selected);return;}
         String help=phone?"On the TV, choose Cast and then YourTube remote. Select this device.":
                 "In YourTube on "+name+", tap Cast and choose this TV.";
-        YourTubeDialog waiting=new YourTubeDialog.Builder(a).setTitle("Connecting to "+name)
-                .setMessage(help).setNegativeButton("Cancel",null).show();
+        boolean wifi=NearbyLink.wifi(a);
+        if(wifi)help="Keep YourTube open on both devices and check they can reach each other on your network.";
+        YourTubeDialog.Builder builder=new YourTubeDialog.Builder(a).setTitle("Connecting to "+name)
+                .setMessage(help).setNegativeButton("Cancel",null);
+        if(!fresh && !NearbyLink.casting()){
+            builder.setNeutralButton(wifi?"Update Wi-Fi link":"Wi-Fi",(d,i)->wifi(a));
+            if(phone)builder.setPositiveButton(TV_CODE,(d,i)->enterCode(a));
+        }
+        YourTubeDialog waiting=builder.show();
         long deadline=SystemClock.elapsedRealtime()+90000;
         // A deliberate cancellation may undo an unfinished first selection only.
         Runnable cancel=()->{

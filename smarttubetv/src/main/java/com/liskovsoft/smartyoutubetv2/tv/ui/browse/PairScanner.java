@@ -24,7 +24,9 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
 final class PairScanner {
-    static final int REQUEST=0x5954;
+    static final int REQUEST=0x5954, REMOTE_REQUEST=0x5955;
+    static final String SCAN_ID="yourtube.remote.scanId";
+    static final String REMOTE="yourtube.remote.scan";
     static final String TOKEN="yourtube.pair.code";
     private PairScanner() {}
 
@@ -41,27 +43,47 @@ final class PairScanner {
     }
 
     static Dialog show(Activity host,String token,long timeoutMs,Runnable onCancel) {
+        return show(host,token,null,timeoutMs,onCancel);
+    }
+
+    static Dialog show(Activity host,String token,String digits,long timeoutMs,Runnable onCancel) {
+        boolean remote=digits!=null;
         long end=SystemClock.elapsedRealtime()+timeoutMs;
         DisplayMetrics metrics=host.getResources().getDisplayMetrics();
         LinearLayout body=new LinearLayout(host);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setOrientation(remote?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        body.setGravity(Gravity.CENTER);
         ImageView qr=new ImageView(host);
         qr.setContentDescription("Private pairing QR code");
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int edge=Math.min(Math.round(280*metrics.density),Math.min(metrics.widthPixels*2/3,metrics.heightPixels*2/5));
+        if(remote)edge=Math.min(edge,Math.round(212*metrics.density));
         body.addView(qr,edge,edge);
+        LinearLayout details=body;
+        if(remote){
+            details=new LinearLayout(host);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setGravity(Gravity.CENTER);
+            body.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        }
         TextView code=new TextView(host);
         code.setTextColor(Color.WHITE);
         code.setTextSize(16);
-        code.setTextIsSelectable(true);
-        code.setText(token);
-        code.setVisibility(View.GONE);
-        body.addView(code);
+        code.setTextIsSelectable(!remote);
+        if(!remote)code.setText(token);
+        if(remote){
+            android.text.SpannableString spoken=new android.text.SpannableString(RemoteTvCode.display(digits));
+            spoken.setSpan(new android.text.style.TtsSpan.DigitsBuilder(digits).build(),0,spoken.length(),0);
+            code.setText(spoken);
+            code.setTextSize(25);
+            code.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
+            code.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }else code.setVisibility(View.GONE);
+        details.addView(code);
         TextView countdown=new TextView(host);
         countdown.setTextSize(15);
         countdown.setTextColor(0xffcccccc);
-        body.addView(countdown);
+        details.addView(countdown);
         Button reveal=new Button(host);
         reveal.setAllCaps(false);
         reveal.setTextColor(Color.WHITE);
@@ -75,15 +97,16 @@ final class PairScanner {
             qr.setVisibility(showCode?View.GONE:View.VISIBLE);
             reveal.setText(showCode?R.string.yt_pair_show_qr:R.string.yt_pair_show);
         });
-        body.addView(reveal);
+        if(!remote)body.addView(reveal);
         try { qr.setImageBitmap(encode(token)); }
         catch (WriterException | IllegalArgumentException invalid) {
             qr.setVisibility(View.GONE);
             code.setVisibility(View.VISIBLE);
             reveal.setVisibility(View.GONE);
         }
-        Dialog d=new YourTubeDialog.Builder(host).setTitle("Pair a device")
-            .setMessage("On the other device, scan with YourTube on the same network. Keep this code private.")
+        Dialog d=new YourTubeDialog.Builder(host).setTitle(remote?"YourTube TV code":"Pair a device")
+            .setMessage(remote?"In YourTube, tap Cast → Link with TV code. Or choose Wi-Fi to scan.":
+                    "On the other device, scan with YourTube on the same network. Keep this code private.")
             .setView(body).setNegativeButton("Cancel",(dialog,index)->onCancel.run()).create();
         Handler timer=new Handler(Looper.getMainLooper());
         Runnable tick=new Runnable(){
@@ -97,7 +120,8 @@ final class PairScanner {
         };
         d.setOnCancelListener(dialog->onCancel.run());
         d.setOnDismissListener(dialog->timer.removeCallbacks(tick));
-        if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON |
+                (remote?WindowManager.LayoutParams.FLAG_SECURE:0));
         d.show();
         tick.run();
         return d;

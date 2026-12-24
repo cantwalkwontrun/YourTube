@@ -132,7 +132,6 @@ public class ChannelHeaderPresenter extends RowPresenter {
             Log.d(TAG, "search bar focused");
         });
         searchBar.setPermissionListener(() -> requestMicrophone(searchBar));
-        com.liskovsoft.smartyoutubetv2.tv.ui.browse.PanelStyle.field(searchTextEditor);
         if (searchData.isTypingCorrectionDisabled()) {
             searchTextEditor.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                     android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);

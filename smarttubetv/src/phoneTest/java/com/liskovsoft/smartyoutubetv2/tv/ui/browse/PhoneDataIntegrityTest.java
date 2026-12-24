@@ -182,6 +182,93 @@ public class PhoneDataIntegrityTest {
         assertFalse("Profile interruption must allow another scan",job.exists());
     }
 
+    private static void downloadRoute(Application c,boolean cellular){
+        android.net.ConnectivityManager cm=c.getSystemService(android.net.ConnectivityManager.class);
+        org.robolectric.Shadows.shadowOf(cm).setActiveNetworkInfo(
+            org.robolectric.shadows.ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED,
+                cellular?android.net.ConnectivityManager.TYPE_MOBILE:android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
+        android.net.NetworkCapabilities link=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        org.robolectric.Shadows.shadowOf(link).addTransportType(cellular?
+            android.net.NetworkCapabilities.TRANSPORT_CELLULAR:android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        org.robolectric.Shadows.shadowOf(link).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        if(!cellular)org.robolectric.Shadows.shadowOf(link).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        org.robolectric.Shadows.shadowOf(cm).setNetworkCapabilities(cm.getActiveNetwork(),link);
+        assertFalse(PhoneOffline.disconnected(c));
+    }
+
+    @Test public void newJobSurvivesSwitchToBlockedCellular() throws Exception {
+        checkMeteredPause(-1);
+    }
+
+    @Test public void newExactJobSurvivesSwitchToLowerCellularCap() throws Exception {
+        checkMeteredPause(360);
+    }
+
+    private static void checkMeteredPause(int cap) throws Exception {
+        Application c=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(c);
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs=com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(c);
+        String key="mobile.v1.downloadData",old=prefs.getProfileData(key);
+        try{
+            assertTrue(prefs.setProfileData(key,String.valueOf(cap)));
+            checkMeteredPause(c,cap);
+        }finally{assertTrue(prefs.setProfileData(key,old==null?"0":old));}
+    }
+
+    private static void checkMeteredPause(Application c,int cap)throws Exception{
+        String owner=DownloadStore.owner();
+        simulateDownloadRestart(owner);
+        downloadRoute(c,false);
+        assertEquals(0,DownloadNetwork.limit(c));
+        PhoneDownloads.initialise(c);
+        drainDownloads("EDITS");
+        Video source=Video.from("e1234567890");
+        File dir=DownloadStore.directory(c,owner);
+        File job=new File(dir,source.videoId+".request");
+        byte[] before;
+        java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
+        boolean blocked=false;
+        try{
+            PhoneDownloads.startExact(c,source,720);
+            drainDownloads("EDITS");
+            before=java.nio.file.Files.readAllBytes(job.toPath());
+            assertEquals(1,PhoneDownloads.pending().size());
+            downloadRoute(c,true);
+            assertEquals(cap,DownloadNetwork.limit(c));
+            // An exact quality above the cap skips all format lookups.
+            blocked=true;
+        }finally{
+            if(!blocked)org.robolectric.Shadows.shadowOf(c.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
+            hold.countDown();
+            drainDownloads("WORK");
+        }
+        assertTrue(PhoneDownloads.pending().isEmpty());
+        assertTrue("Metered route discarded a persisted download",job.isFile());
+        assertArrayEquals(before,java.nio.file.Files.readAllBytes(job.toPath()));
+
+        downloadRoute(c,false);
+        assertEquals(0,DownloadNetwork.limit(c));
+        hold=holdDownloadWorker();
+        try{
+            PhoneDownloads.initialise(c);
+            drainDownloads("EDITS");
+            List<Video> retry=PhoneDownloads.pending();
+            assertEquals(1,retry.size());
+            assertEquals(source.videoId,retry.get(0).videoId);
+            assertEquals(owner,retry.get(0).downloadOwner);
+        }finally{
+            // Complete locally before releasing the worker so the retry never needs a network.
+            try{
+                new File(dir,source.videoId+".mp4").createNewFile();
+                new File(dir,source.videoId+".json").createNewFile();
+            }finally{
+                hold.countDown();
+                drainDownloads("WORK");
+            }
+        }
+        assertFalse(job.exists());
+    }
+
     @Test public void persistedNewJobSurvivesProfileChangeWhileQueued() throws Exception {
         Application c=RuntimeEnvironment.getApplication();
         GlobalPreferences.instance(c);

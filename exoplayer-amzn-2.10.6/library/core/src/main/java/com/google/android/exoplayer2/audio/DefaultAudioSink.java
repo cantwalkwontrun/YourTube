@@ -1134,7 +1134,8 @@ public final class DefaultAudioSink implements AudioSink {
       playbackParametersOffsetUs = checkpoint.mediaTimeUs - startMediaTimeUs;
     }
 
-    if (playbackParameters.speed == 1f) {
+    // Sonic can change the actual frame ratio even at 1x when pitch processing is active.
+    if (playbackParameters.speed == 1f && playbackParameters.pitch == 1f) {
       return positionUs + playbackParametersOffsetUs - playbackParametersPositionUs;
     }
 

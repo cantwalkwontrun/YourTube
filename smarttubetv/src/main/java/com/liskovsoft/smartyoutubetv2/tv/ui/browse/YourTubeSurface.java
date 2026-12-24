@@ -1178,6 +1178,10 @@ final class YourTubeSurface extends LinearLayout {
             int i=grid.getSelectedItemPosition();
             int target=HomeLayoutPolicy.down(i,grid.getNumColumns(),cards.size());
             if (target<0) return false;
+            // A failed page leaves the card count unchanged. Retry only on a fresh Down press.
+            if (refreshEnd!=null && !paused && !changingSection &&
+                    HomeLayoutPolicy.retryOnDown(target,grid.getNumColumns(),cards.size(),requestedAt,event.getRepeatCount()))
+                presenter.retryHomePage(groups);
             if (target==cards.size() && refreshEnd!=null) {
                 refreshEnd.setVisibility(VISIBLE);
                 return refreshEnd.requestFocus();
@@ -1714,6 +1718,9 @@ final class HomeLayoutPolicy {
     static int appendDelay(boolean append,int columns,int lastVisible,int size) {
         // Keep at least two more rows available while the next shelves accumulate.
         return append && columns>0 && lastVisible>=0 && size-lastVisible-1>=2*columns ? 600 : 90;
+    }
+    static boolean retryOnDown(int target,int columns,int size,int requestedAt,int repeats) {
+        return repeats==0 && requestedAt==size && (target==size || down(target,columns,size)==size);
     }
     static int down(int index,int columns,int size) {
         if (index<0 || index>=size || columns<=0) return -1;

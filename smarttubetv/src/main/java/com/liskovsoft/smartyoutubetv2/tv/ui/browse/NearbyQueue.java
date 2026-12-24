@@ -24,6 +24,12 @@ final class NearbyQueue {
         }
     }
 
+    // A manual Retry may come from Settings long after the user returned to local playback.
+    static void discardConnect(java.util.Queue<JSONObject> commands){
+        java.util.Iterator<JSONObject> pending=commands.iterator();
+        while(pending.hasNext())if("connect".equals(pending.next().optString("action")))pending.remove();
+    }
+
     static boolean sameQueue(String receiver,long revision,JSONObject current){
         return receiver!=null && !receiver.isEmpty() && receiver.equals(current.optString("receiver"))
                 && revision>=0 && revision==current.optLong("revision",-1);

@@ -30,14 +30,14 @@ final class NearbyPairTls {
     final String pin;
     final SSLContext server;
 
-    private NearbyPairTls(PrivateKey key, X509Certificate cert) throws Exception {
+    NearbyPairTls(PrivateKey key, X509Certificate cert) throws Exception {
         pin = fingerprint(cert);
         server = SSLContext.getInstance("TLS");
         server.init(new KeyManager[]{new Identity(key,cert)}, null, null);
     }
 
     @SuppressWarnings("deprecation")
-    static NearbyPairTls load(Context context) throws Exception {
+    static synchronized NearbyPairTls load(Context context) throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
         if (!store.containsAlias(ALIAS)) {
@@ -46,7 +46,9 @@ final class NearbyPairTls {
             Calendar to = Calendar.getInstance(Locale.US);
             to.add(Calendar.YEAR,25);
             X500Principal name = new X500Principal("CN=YourTube");
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+            // Android 5 registers the generator under RSA and uses the spec to select EC.
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                    Build.VERSION.SDK_INT >= 23 ? "EC" : "RSA","AndroidKeyStore");
             if (Build.VERSION.SDK_INT >= 23) {
                 generator.initialize(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
                         .setKeySize(256).setCertificateSubject(name)
@@ -55,8 +57,12 @@ final class NearbyPairTls {
                                 KeyProperties.DIGEST_NONE)
                         .build());
             } else {
+                // The API 21 builder accepts "EC". This constant is inlined by javac,
+                // so Android 5 never loads the API 23 KeyProperties class.
+                @android.annotation.SuppressLint("InlinedApi")
+                final String ec=KeyProperties.KEY_ALGORITHM_EC;
                 generator.initialize(new KeyPairGeneratorSpec.Builder(context)
-                        .setAlias(ALIAS).setKeySize(256).setSubject(name).setSerialNumber(BigInteger.ONE)
+                        .setAlias(ALIAS).setKeyType(ec).setKeySize(256).setSubject(name).setSerialNumber(BigInteger.ONE)
                         .setStartDate(from.getTime()).setEndDate(to.getTime()).build());
             }
             generator.generateKeyPair();

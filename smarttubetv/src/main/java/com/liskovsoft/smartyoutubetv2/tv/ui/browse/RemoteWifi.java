@@ -1,0 +1,284 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import com.liskovsoft.youtubeapi.lounge.CastName;
+import java.io.Closeable;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.Locale;
+import javax.net.ssl.SSLSocket;
+import okio.ByteString;
+
+/** Private-network transport. An invitation grants one approval request, never settings access. */
+final class RemoteWifi implements Closeable {
+    private static final String PREFIX="yourtube-remote:1:";
+    private static final String HEX="[0-9a-f]{64}";
+    private static final int PORT=45322, PAIR_PORT=45323;
+    private static final int PAIR=0x59545231, SESSION=0x59545331;
+    private volatile ServerSocket server;
+    private volatile SSLSocket socket;
+    private volatile Socket pending;
+    private String matched;
+    private volatile boolean closed;
+
+    static final class Peer {
+        final String ip,pin,token,name;
+        Peer(String ip,String pin,String token,String name)throws IOException{
+            if(!NearbyPair.local(ip) || !pin.matches(HEX) || !token.matches(HEX))throw new IOException("Invalid TV link");
+            this.ip=ip;
+            this.pin=pin;
+            this.token=token;
+            this.name=NearbyTargets.label(CastName.clean(name),"YourTube");
+        }
+        static Peer load(SharedPreferences p)throws IOException{
+            return new Peer(p.getString("address",""),p.getString("pin",""),p.getString("token",""),p.getString("name",""));
+        }
+        String id(){return "wifi:"+ByteString.encodeUtf8(token).sha256().hex();}
+        void save(SharedPreferences p,String scope,String viewer){
+            p.edit().clear().putString("peer",id()).putString("address",ip).putString("pin",pin)
+                .putString("token",token).putString("name",name).putString("scope",scope)
+                .putString("viewer",viewer).putBoolean("sync",false).apply();
+        }
+    }
+
+    static String invite(String address,String pin)throws IOException{
+        if(!NearbyPair.local(address) || !pin.matches(HEX))throw new IOException("Invalid invitation");
+        return PREFIX+address+":"+pin+":"+NearbyPair.random();
+    }
+
+    static boolean validCode(String code){
+        if(code==null || code.length()>170 || !code.startsWith(PREFIX))return false;
+        String[] parts=code.split(":",-1);
+        return parts.length==5 && NearbyPair.local(parts[2]) && parts[3].matches(HEX) && parts[4].matches(HEX);
+    }
+
+    static String checkCode(String code){
+        // Display a short comparison value, never the invitation or the saved credential.
+        return String.format(Locale.US,"%06d",Integer.parseInt(ByteString.encodeUtf8(code).sha256().hex().substring(0,6),16)%1000000);
+    }
+
+    private void checkOpen()throws IOException{
+        if(closed)throw new IOException("Closed");
+    }
+
+    void listen(NearbyPairTls identity,boolean pairing)throws IOException{
+        server=pairing?new ServerSocket():identity.server.getServerSocketFactory().createServerSocket();
+        checkOpen();
+        server.setReuseAddress(true);
+        server.bind(new InetSocketAddress(pairing?PAIR_PORT:PORT),4);
+    }
+
+    private SSLSocket dial(String address,String pin,int port)throws Exception{
+        if(!NearbyPair.local(address))throw new IOException("Local address required");
+        socket=(SSLSocket)NearbyPairTls.client(pin).getSocketFactory().createSocket();
+        checkOpen();
+        socket.connect(new InetSocketAddress(address,port),5000);
+        NearbyPairTls.handshake(socket);
+        return socket;
+    }
+
+    private static void send(SSLSocket s,int kind,String auth,String name)throws IOException{
+        DataOutputStream out=new DataOutputStream(s.getOutputStream());
+        out.writeInt(kind);
+        out.writeUTF(auth);
+        if(name!=null)out.writeUTF(name);
+        out.flush();
+    }
+
+    private static void ack(SSLSocket s,int kind)throws IOException{
+        DataOutputStream out=new DataOutputStream(s.getOutputStream());
+        out.writeInt(kind);
+        out.flush();
+    }
+
+    // A malformed or unauthorised request must not spend the receiver's reconnection budget.
+    private SSLSocket accept(NearbyPairTls identity,String expected,String manual)throws Exception{
+        int attempts=0;
+        while(!closed){
+            pending=server.accept();
+            checkOpen();
+            try{
+                if(NearbyPair.local(pending.getInetAddress().getHostAddress())){
+                    if(identity!=null){
+                        socket=offerTls(pending,identity);
+                        matched=readOffer(socket,expected,manual);
+                        if(matched!=null)return socket;
+                    }else{
+                        socket=(SSLSocket)pending;
+                        NearbyPairTls.handshake(socket);
+                        if(authenticated(socket,false,expected))return socket;
+                    }
+                }
+            }catch(IOException rejected){
+                if(closed)throw rejected;
+            }
+            pending.close();
+            if(identity!=null && ++attempts>=5)throw new IOException("Request a new TV code");
+        }
+        throw new IOException("Closed");
+    }
+
+    // The only cleartext field is the public certificate fingerprint. QR clients already
+    // have the pin. Number entry also requires comparing both displays before saving it.
+    static SSLSocket offerTls(Socket raw,NearbyPairTls identity)throws Exception{
+        DataOutputStream out=new DataOutputStream(raw.getOutputStream());
+        out.writeUTF(identity.pin);
+        out.flush();
+        SSLSocket s=(SSLSocket)identity.server.getSocketFactory().createSocket(
+                raw,raw.getInetAddress().getHostAddress(),raw.getPort(),true);
+        s.setUseClientMode(false);
+        NearbyPairTls.handshake(s);
+        return s;
+    }
+
+    static String manualInvitation(String digits,String pin)throws IOException{
+        String ip=RemoteTvCode.address(digits);
+        if(ip==null || !pin.matches(HEX))throw new IOException("Invalid TV code");
+        return PREFIX+ip+":"+pin+":"+ByteString.encodeUtf8("remote:"+digits+":"+pin).sha256().hex();
+    }
+
+    static String readOffer(SSLSocket s,String qr,String manual)throws IOException{
+        DataInputStream in=new DataInputStream(s.getInputStream());
+        if(in.readInt()!=PAIR)return null;
+        String auth=in.readUTF();
+        if(NearbyPair.matches(qr.split(":")[4],auth))return qr;
+        return NearbyPair.matches(manual.split(":")[4],auth)?manual:null;
+    }
+
+    static boolean authenticated(SSLSocket s,boolean pairing,String expected)throws IOException{
+        DataInputStream in=new DataInputStream(s.getInputStream());
+        if(in.readInt()!=(pairing?PAIR:SESSION) || !NearbyPair.matches(expected,in.readUTF()))return false;
+        if(!pairing)ack(s,SESSION);
+        return true;
+    }
+
+    interface Approval { boolean approve(String name)throws Exception; }
+
+    interface PeerAction { void run(Peer peer)throws Exception; }
+    interface Ready { boolean active()throws Exception; }
+
+    interface Confirm { boolean matches(String check)throws Exception; }
+    interface Allow { boolean approve(String name,String check)throws Exception; }
+
+    void receive(NearbyPairTls identity,String invitation,String digits,String tv,Allow allow,PeerAction commit)throws Exception{
+        SSLSocket s=accept(identity,invitation,manualInvitation(digits,identity.pin));
+        approve(s,matched,tv,name->allow.approve(name,checkCode(matched)),commit);
+    }
+
+    static void approve(SSLSocket s,String invitation,String tv,Approval approval,PeerAction commit)throws Exception{
+        DataInputStream in=new DataInputStream(s.getInputStream());
+        String name=NearbyTargets.label(CastName.clean(in.readUTF()),"Phone or tablet");
+        ack(s,PAIR);
+        if(!approval.approve(name))throw new IOException("Declined");
+        String token=NearbyPair.random();
+        s.setSoTimeout(60000);
+        send(s,PAIR,token,tv);
+        if(in.readInt()!=PAIR)throw new IOException("Cancelled");
+        String[] fields=invitation.split(":");
+        commit.run(new Peer(fields[2],fields[3],token,name));
+        ack(s,PAIR);
+    }
+
+    Peer join(String code,String phone,Ready ready,Confirm confirm)throws Exception{
+        String ip=validCode(code)?code.split(":")[2]:RemoteTvCode.address(code);
+        if(ip==null)throw new IOException("Invalid code");
+        pending=new Socket();
+        checkOpen();
+        pending.connect(new InetSocketAddress(ip,PAIR_PORT),5000);
+        try{
+            return joinConnected(pending,code,phone,ready,confirm);
+        }catch(ReceiptLost lost){
+            // A single read-only session check after the receiver restarts its listener.
+            // Never install the provisional link if the TV did not save it.
+            // Allow for one 1 s bind retry when replacing the previous TV listener.
+            Thread.sleep(1600);
+            checkOpen();
+            return lost.verify(peer->{
+                dial(peer.ip,peer.pin,PORT);
+                startSession(socket,peer);
+            });
+        }
+    }
+
+    static Peer joinConnected(Socket raw,String code,String phone,Ready ready,Confirm confirm)throws Exception{
+        raw.setSoTimeout(7000);
+        String pin=new DataInputStream(raw.getInputStream()).readUTF();
+        boolean qr=validCode(code);
+        if(!qr && confirm==null)throw new IOException("Check the TV first");
+        String invitation=qr?code:manualInvitation(code,pin);
+        if(!pin.equals(invitation.split(":")[3]))throw new IOException("Wrong TV");
+        try(SSLSocket s=(SSLSocket)NearbyPairTls.client(pin).getSocketFactory().createSocket(
+                raw,raw.getInetAddress().getHostAddress(),raw.getPort(),true)){
+            NearbyPairTls.handshake(s);
+            return request(s,invitation,phone,ready,qr?null:confirm);
+        }
+    }
+
+    static final class ReceiptLost extends IOException {
+        private final Peer candidate;
+        ReceiptLost(Peer candidate,IOException cause){
+            super("Missing TV confirmation",cause);
+            this.candidate=candidate;
+        }
+        Peer verify(PeerAction check)throws Exception{
+            check.run(candidate);
+            return candidate;
+        }
+    }
+
+    static Peer request(SSLSocket s,String invitation,String phone,Ready ready,Confirm confirm)throws Exception{
+        String[] fields=invitation.split(":");
+        s.setSoTimeout(60000);
+        send(s,PAIR,fields[4],phone);
+        DataInputStream in=new DataInputStream(s.getInputStream());
+        if(in.readInt()!=PAIR)throw new IOException("Invalid invitation");
+        if(confirm!=null && !confirm.matches(checkCode(invitation)))throw new IOException("Declined");
+        if(in.readInt()!=PAIR)throw new IOException("Declined");
+        Peer peer=new Peer(fields[2],fields[3],in.readUTF(),in.readUTF());
+        if(!ready.active())throw new IOException("Cancelled");
+        s.setSoTimeout(7000);
+        int receipt;
+        try{
+            ack(s,PAIR);
+            receipt=in.readInt();
+        }catch(IOException missing){
+            throw new ReceiptLost(peer,missing);
+        }
+        if(receipt!=PAIR)throw new IOException("Not linked");
+        return peer;
+    }
+
+    SSLSocket open(Context context,boolean phone,Peer peer)throws Exception{
+        if(phone){
+            dial(peer.ip,peer.pin,PORT);
+            startSession(socket,peer);
+        }else{
+            NearbyPairTls identity=NearbyPairTls.load(context);
+            if(!identity.pin.equals(peer.pin))throw new IOException("Pair this TV again");
+            listen(identity,false);
+            accept(null,peer.token,null);
+        }
+        socket.setSoTimeout(15000);
+        return socket;
+    }
+
+    static void startSession(SSLSocket s,Peer peer)throws IOException{
+        send(s,SESSION,peer.token,null);
+        if(new DataInputStream(s.getInputStream()).readInt()!=SESSION)throw new IOException("Remote unavailable");
+    }
+
+    @Override public void close(){
+        closed=true;
+        ServerSocket listener=server;
+        SSLSocket active=socket;
+        Socket raw=pending;
+        if(raw!=null)try{raw.close();}catch(IOException ignored){}
+        if(listener!=null)try{listener.close();}catch(IOException ignored){}
+        if(active!=null)try{active.close();}catch(IOException ignored){}
+    }
+}

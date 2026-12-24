@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
+import android.media.AudioAttributes;
 import android.media.MediaMetadata;
 import android.media.VolumeProvider;
 import com.bumptech.glide.Glide;
@@ -39,7 +40,7 @@ public final class PhoneCastService extends Service {
 
     // All session changes and command validation run on the NearbyLink main thread.
     private static void sync(Context app){
-        NearbyLink owner=NearbyLink.volumeOwner();
+        NearbyLink owner=NearbyLink.mediaOwner();
         if(failedOwner!=null && failedOwner==owner)return;
         failedOwner=null;
         if(route!=null && route.owner!=owner){
@@ -55,7 +56,7 @@ public final class PhoneCastService extends Service {
             if(route.update(NearbyLink.state()) && running!=null)running.refresh();
             if(route.target==null && route.id.matches("[a-zA-Z0-9_-]{11}"))route.loadArt(Glide.with(app));
         }catch(RuntimeException unavailable){
-            // A platform media error must never tear down the Bluetooth transport.
+            // A platform media error must never tear down the remote connection.
             failedOwner=owner;
             if(route!=null)route.close();
             route=null;
@@ -79,6 +80,7 @@ public final class PhoneCastService extends Service {
     }
 
     static final class Route {
+        private final Context app;
         final NearbyVolume.Target owner;
         // PendingIntent matching ignores the token extra. Keep each route distinct from
         // local playback and from replacement sessions, even after process restart.
@@ -97,6 +99,7 @@ public final class PhoneCastService extends Service {
         private boolean closed;
 
         Route(Context app,NearbyVolume.Target owner){
+            this.app=app.getApplicationContext();
             this.owner=owner;
             session=new MediaSession(app,"YourTube TV");
             // This handler also delivers remote volume adjustments without a window.
@@ -110,7 +113,7 @@ public final class PhoneCastService extends Service {
         }
 
         private void send(String action,long value){
-            if(!closed && snapshot!=null && owner==NearbyLink.volumeOwner() &&
+            if(!closed && snapshot!=null && owner==NearbyLink.mediaOwner() &&
                     NearbyQueue.sameOccurrence(snapshot,NearbyLink.state())){
                 NearbyLink.command(action,null,value);
             }
@@ -123,9 +126,15 @@ public final class PhoneCastService extends Service {
             return state==PlaybackState.STATE_PAUSED?2:1;
         }
 
-        // Always update the session clock. Only republish the card when its content changes.
-        boolean update(JSONObject reply){
-            if(closed)return false;
+        private void updateVolume(JSONObject reply){
+            if(!NearbyLink.useRemoteVolume(app,reply)){
+                // Sessions default to local media volume. Revoke any prior TV provider.
+                if(provider!=null){
+                    provider=null;
+                    session.setPlaybackToLocal(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());
+                }
+                return;
+            }
             // Older TVs expose only relative up/down steps, without a readable level.
             int max=Math.max(1,reply.optInt("volumeMax",2));
             int level=Math.max(0,Math.min(max,reply.optInt("volumeLevel",1)));
@@ -139,6 +148,12 @@ public final class PhoneCastService extends Service {
                 };
                 session.setPlaybackToRemote(provider);
             }else if(provider.getCurrentVolume()!=level)provider.setCurrentVolume(level);
+        }
+
+        // Always update the session clock. Only republish the card when its content changes.
+        boolean update(JSONObject reply){
+            if(closed)return false;
+            updateVolume(reply);
             snapshot=reply;
             JSONObject video=reply.optJSONObject("current");
             String key=video==null?"":video.optString("id");
@@ -269,7 +284,7 @@ public final class PhoneCastService extends Service {
             return START_NOT_STICKY;
         }
         // A disconnect can win the race with the service start.
-        if(route==null || route.owner!=NearbyLink.volumeOwner())stop();
+        if(route==null || route.owner!=NearbyLink.mediaOwner())stop();
         return START_NOT_STICKY;
     }
 

@@ -117,7 +117,7 @@ final class NearbyPair {
         return list;
     }
 
-    private static String random(){
+    static String random(){
         byte[] raw=new byte[32];
         RANDOM.nextBytes(raw);
         return ByteString.of(raw).hex();
@@ -222,8 +222,8 @@ final class NearbyPair {
         return label;
     }
 
-    private static boolean matches(String a,String b){
-        return a!=null && b.matches(HEX) && MessageDigest.isEqual(ByteString.decodeHex(a).toByteArray(),
+    static boolean matches(String a,String b){
+        return a!=null && a.matches(HEX) && b!=null && b.matches(HEX) && MessageDigest.isEqual(ByteString.decodeHex(a).toByteArray(),
                 ByteString.decodeHex(b).toByteArray());
     }
 

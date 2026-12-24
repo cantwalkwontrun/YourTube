@@ -144,4 +144,9 @@ public abstract class LeanbackActivity extends MotherActivity {
 
         Utils.properlyFinishTheApp(this);
     }
+
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.RemoteSetup.scanResult(this,request,result,data);
+    }
 }

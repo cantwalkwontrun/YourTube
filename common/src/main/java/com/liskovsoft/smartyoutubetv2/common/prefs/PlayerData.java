@@ -653,6 +653,10 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         return mAudioDelayMs;
     }
 
+    public int getActiveAudioDelayMs() {
+        return mIsAudioDelayEnabled ? mAudioDelayMs : 0;
+    }
+
     public void setAudioDelayMs(int delayMs) {
         mAudioDelayMs = delayMs;
         persistState();

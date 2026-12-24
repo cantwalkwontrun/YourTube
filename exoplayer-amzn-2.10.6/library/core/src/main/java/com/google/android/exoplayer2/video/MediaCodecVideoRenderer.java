@@ -98,6 +98,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
 
   private final Context context;
   private final VideoFrameReleaseTimeHelper frameReleaseTimeHelper;
+  private long audioDelayUs;
+
+  /** Configure before enabling. A positive speaker delay advances video, never the media clock. */
+  public void setAudioDelayMs(int delayMs) {
+    audioDelayUs = delayMs * 1000L;
+  }
   private final EventDispatcher eventDispatcher;
   private final long allowedJoiningTimeMs;
   private final int maxDroppedFramesToNotify;
@@ -730,7 +736,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     // Media timestamps advance at playback speed. Release and drop deadlines use wall time.
     float playbackSpeed = getRendererOperatingRate();
     long earlyUs = Util.getPlayoutDurationForMediaDuration(
-        bufferPresentationTimeUs - positionUs, playbackSpeed);
+        bufferPresentationTimeUs - positionUs, playbackSpeed) - audioDelayUs;
     if (surface == dummySurface) {
       // Skip frames in sync with playback, so we'll be at the right frame if the mode changes.
       if (isBufferLate(earlyUs)) {
@@ -771,16 +777,18 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
     // Apply a timestamp adjustment, if there is one.
     long adjustedReleaseTimeNs = frameReleaseTimeHelper.adjustReleaseTime(
         bufferPresentationTimeUs, unadjustedFrameReleaseTimeNs, playbackSpeed);
-    earlyUs = (adjustedReleaseTimeNs - systemTimeNs) / 1000;
-
+    // Drop decisions use the presentation deadline. The vsync submission lead alone
+    // exceeds 30 ms on a 24 Hz TV, even when the frame is due exactly on time.
     if (shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
-        && maybeDropBuffersToKeyframe(codec, bufferIndex, presentationTimeUs, positionUs)) {
+        && maybeDropBuffersToKeyframe(codec, bufferIndex, presentationTimeUs,
+            positionUs + Util.getMediaDurationForPlayoutDuration(audioDelayUs, playbackSpeed))) {
       return false;
     } else if (shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs, isLastBuffer)) {
       dropOutputBuffer(codec, bufferIndex, presentationTimeUs);
       return true;
     }
 
+    earlyUs = (adjustedReleaseTimeNs - systemTimeNs) / 1000;
     if (Util.SDK_INT >= 21) {
       // Let the underlying framework time the release.
       if (earlyUs < 50000) {

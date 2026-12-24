@@ -1,4 +1,8 @@
 <resources>
+    <string name="yt_remote_enter">Mit TV-Code verknüpfen</string>
+    <string name="yt_remote_manual">Gib die Nummer neben dem QR-Code in YourTube auf dem Fernseher ein.</string>
+    <string name="yt_remote_scan">Wähle am Fernseher Cast → YourTube-Fernbedienung → WLAN. Scanne hier den QR-Code.</string>
+    <string name="yt_remote_code">YourTube TV-Code</string>
     <string name="yt_pair_scan">QR-Code scannen</string>
     <string name="yt_pair_manual">Kopplungstext eingeben</string>
     <string name="yt_pair_hint">Kopplungstext</string>
@@ -12,4 +16,6 @@
     <string name="yt_pair_show_qr">QR-Code anzeigen</string>
     <string name="yt_pair_expires">Läuft in %1$d:%2$02d ab</string>
     <string name="yt_signin_heading">Bei YouTube anmelden</string>
+    <string name="yt_remote_wrong_qr">Dieser Code ist für Sicherungen. Öffne auf dem Fernseher Cast → YourTube remote → Wi-Fi.</string>
+    <string name="yt_pair_wrong_qr">Das ist ein TV-Fernbedienungscode. Öffne Cast oder scanne hier einen Sicherungscode.</string>
 </resources>

@@ -82,6 +82,7 @@ public class RemoteSetupTest {
 
     @Test public void devicePickerShowsNamesAndNoSyncPrompt(){
         RemoteSetup.manage(host);
+        find(dialog(),"Bluetooth").performClick();
         View sheet=dialog();
         TextView choice=find(sheet,device.getName());
         assertNotNull(choice);
@@ -95,6 +96,7 @@ public class RemoteSetupTest {
     @Test public void bluetoothOffHasAnActionableShortcut(){
         shadowOf(adapter).setEnabled(false);
         RemoteSetup.manage(host);
+        find(dialog(),"Bluetooth").performClick();
         find(dialog(),"Bluetooth settings").performClick();
         assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS,shadowOf(host).getNextStartedActivityForResult().intent.getAction());
     }
@@ -188,6 +190,7 @@ public class RemoteSetupTest {
         assertNotNull(find(dialog(),"Retry"));
         assertTrue(NearbyLink.retryPaused());
         assertEquals(!mobile(),NearbyLink.casting());
+        if(!mobile())assertNotNull(find(dialog(),"Disconnect device"));
         assertTrue(commands(link).isEmpty());
         find(dialog(),"Forget link").performClick();
         find(dialog(),"Cancel").performClick();
@@ -211,14 +214,15 @@ public class RemoteSetupTest {
         new CastIcon(host).showOptions();
         View sheet=dialog();
         assertNotNull(find(sheet,"YourTube remote").getCompoundDrawablesRelative()[0]);
-        assertNotNull(find(sheet,"YouTube TV code").getCompoundDrawablesRelative()[0]);
-        assertNotEquals(SettingsIcons.preference(host,"YourTube remote"),SettingsIcons.preference(host,"YouTube TV code"));
+        assertNotNull(find(sheet,"YouTube app only").getCompoundDrawablesRelative()[0]);
+        assertNotEquals(SettingsIcons.preference(host,"YourTube remote"),SettingsIcons.preference(host,"YouTube app only"));
         assertNull(find(sheet,"Nearby link"));
     }
 
     @Test public void choosingAndCancellingANewLinkNeverEnablesSync(){
         try{
             RemoteSetup.manage(host);
+            find(dialog(),"Bluetooth").performClick();
             find(dialog(),device.getName()).performClick();
             assertNotNull(find(dialog(),"Connecting to "+device.getName()));
             assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
@@ -238,5 +242,220 @@ public class RemoteSetupTest {
         NearbyLink.command("connect",null,0);
         assertEquals(1,commands(link).size());
         assertTrue(commands(link).remove().getBoolean("showTv"));
+    }
+
+    @Test public void wifiSetupIsAvailableWithBluetoothOff(){
+        shadowOf(adapter).setEnabled(false);
+        RemoteSetup.connect(host);
+        TextView wifi=find(dialog(),"Wi-Fi");
+        assertNotNull(wifi);
+        assertTrue(wifi.isFocusable());
+        if(mobile()){
+            wifi.performClick();
+            org.robolectric.shadows.ShadowActivity.IntentForResult scan=shadowOf(host).getNextStartedActivityForResult();
+            assertEquals(PairScanner.REMOTE_REQUEST,scan.requestCode);
+            assertTrue(scan.intent.getBooleanExtra(PairScanner.REMOTE,false));
+            assertNotEquals(PairScanner.REQUEST,scan.requestCode);
+            RemoteSetup.connect(host);
+        }
+        assertNotNull(find(dialog(),"Bluetooth"));
+        find(dialog(),"Cancel").performClick();
+        assertFalse(NearbyLink.hasPeer(host));
+        assertNull(shadowOf(host).getNextStartedActivityForResult());
+    }
+
+    @Test public void savedBluetoothLinkCanSwitchWithoutEnablingBluetooth() throws Exception {
+        NearbyLink bt=saved();
+        shadowOf(adapter).setEnabled(false);
+        RemoteSetup.manage(host);
+        assertNotNull(find(dialog(),"Wi-Fi"));
+        find(dialog(),"Cancel").performClick();
+        assertSame(bt,NearbyLink.current());
+        assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+    }
+
+    @Test public void wifiAndBluetoothKeepIndependentPermissionsAndFilterSettings() throws Exception {
+        saved();
+        NearbyLink.prefs(host).edit().putBoolean("sync",true).putString("base","kept").apply();
+        AppPrefs profile=AppPrefs.instance(host);
+        RemoteWifi.Peer peer=new RemoteWifi.Peer("192.168.1.3",NearbyPair.random(),NearbyPair.random(),"Family TV");
+        peer.save(NearbyLink.wifiPrefs(host),profile.activeScope(),profile.castScope());
+        shadowOf(adapter).setEnabled(false);
+        assertTrue(NearbyLink.enabled(host));
+        assertTrue(NearbyLink.permitted(host));
+        assertFalse(NearbyLink.prefs(host).getBoolean("sync",true));
+        assertEquals(peer.id(),RemoteWifi.Peer.load(NearbyLink.prefs(host)).id());
+        RemoteSetup.manage(host);
+        assertNotNull(find(dialog(),"Update Wi-Fi link"));
+        assertNull(find(dialog(),"Bluetooth settings"));
+        NearbyLink.prefs(host).edit().putString("viewer","other").apply();
+        assertFalse(NearbyLink.enabled(host));
+        NearbyLink.forget(host);
+        assertFalse(NearbyLink.wifi(host));
+        assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        assertTrue(NearbyLink.prefs(host).getBoolean("sync",false));
+        assertEquals("kept",NearbyLink.prefs(host).getString("base",null));
+    }
+
+    @Test public void wifiIsIndependentOfTheBluetoothRuntimePermission() throws Exception {
+        saved();
+        AppPrefs profile=AppPrefs.instance(host);
+        RemoteWifi.Peer wifi=new RemoteWifi.Peer("10.1.2.3",NearbyPair.random(),NearbyPair.random(),"TV");
+        int sdk=android.os.Build.VERSION.SDK_INT;
+        try{
+            ReflectionHelpers.setStaticField(android.os.Build.VERSION.class,"SDK_INT",31);
+            shadowOf(host.getApplication()).denyPermissions(NearbyLink.CONNECT);
+            assertFalse(NearbyLink.permitted(host));
+            wifi.save(NearbyLink.wifiPrefs(host),profile.activeScope(),profile.castScope());
+            assertTrue(NearbyLink.permitted(host));
+        }finally{
+            ReflectionHelpers.setStaticField(android.os.Build.VERSION.class,"SDK_INT",sdk);
+            NearbyLink.wifiPrefs(host).edit().clear().apply();
+        }
+    }
+
+    @Test public void savedWifiLinkDoesNotNeedAnAdapterToCast() throws Exception {
+        shadowOf(adapter).setEnabled(false);
+        AppPrefs profile=AppPrefs.instance(host);
+        new RemoteWifi.Peer("10.1.2.3",NearbyPair.random(),NearbyPair.random(),"Family TV")
+                .save(NearbyLink.wifiPrefs(host),profile.activeScope(),profile.castScope());
+        Constructor<NearbyLink> ctor=NearbyLink.class.getDeclaredConstructor(Context.class);
+        ctor.setAccessible(true);
+        NearbyLink link=ctor.newInstance(host);
+        ReflectionHelpers.setStaticField(NearbyLink.class,"link",link);
+        if(mobile())RemoteSetup.connect(host);
+        else{
+            RemoteSetup.manage(host);
+            find(dialog(),"Retry").performClick();
+        }
+        assertNotNull(find(dialog(),"Connecting to Family TV"));
+        if(mobile())assertNotNull(find(dialog(),"Link with TV code"));
+        assertTrue(commands(link).isEmpty());
+        handshake(link,true,true);
+        if(mobile())assertTrue(commands(link).remove().getBoolean("showTv"));
+        assertTrue(commands(link).isEmpty());
+    }
+
+    @Test public void tvCodeEntryIsAvailableWithoutBluetoothOrCamera(){
+        if(!mobile())return;
+        shadowOf(adapter).setEnabled(false);
+        RemoteSetup.connect(host);
+        TextView choice=find(dialog(),"Link with TV code");
+        assertNotNull(choice);
+        choice.performClick();
+        assertNotNull(find(dialog(),"Link with TV code"));
+        android.widget.EditText input=(android.widget.EditText)find(dialog(),"");
+        assertNotNull(input);
+        input.setText("123 456 789 012");
+        find(dialog(),"Link").performClick();
+        assertNotNull(input.getError());
+        assertNull(shadowOf(host).getNextStartedActivityForResult());
+        find(dialog(),"Cancel").performClick();
+        assertFalse(NearbyLink.hasPeer(host));
+    }
+
+    @Test public void scannerFallbackReturnsTheSameNumberWhenTheCameraIsUnavailable(){
+        android.content.Intent intent=new android.content.Intent(host,PairScannerActivity.class)
+                .putExtra(PairScanner.REMOTE,true);
+        PairScannerActivity scanner=Robolectric.buildActivity(PairScannerActivity.class,intent).setup().get();
+        try{
+            find(scanner.getWindow().getDecorView(),"Link with TV code").performClick();
+            android.widget.EditText field=(android.widget.EditText)find(dialog(),"");
+            field.setText("00001 012 345");
+            find(dialog(),"Link").performClick();
+            assertEquals(Activity.RESULT_OK,shadowOf(scanner).getResultCode());
+            assertEquals("00001012345",shadowOf(scanner).getResultIntent().getStringExtra(PairScanner.TOKEN));
+        }finally{scanner.finish();}
+    }
+
+    @Test @Config(qualifiers="w960dp-h540dp-land-mdpi")
+    public void tvShowsTheNumberBesideTheQrAndCancelsTheInvitation() throws Exception {
+        String code="00001012345";
+        String invite=RemoteWifi.invite("192.168.0.1",NearbyPair.random());
+        boolean[] cancelled={false};
+        Dialog pairing=PairScanner.show(host,invite,code,180000,()->cancelled[0]=true);
+        try{
+            View sheet=dialog();
+            TextView digits=find(sheet,"00001 012 345");
+            assertNotNull(digits);
+            assertTrue(digits.isShown());
+            assertNull(find(sheet,invite));
+            assertNull(find(sheet,"Show pairing text"));
+            find(sheet,"Cancel").performClick();
+            assertTrue(cancelled[0]);
+        }finally{pairing.dismiss();}
+    }
+
+    @Test public void cancellingReplacementKeepsPendingActionsAndOriginalLink()throws Exception{
+        NearbyLink link=saved();
+        commands(link).offer(new JSONObject().put("action","add"));
+        RemoteSetup.manage(host);
+        find(dialog(),"Link over Wi-Fi").performClick();
+        assertNotNull(find(dialog(),"Replace the remote link?"));
+        find(dialog(),"Cancel").performClick();
+        assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        assertEquals("add",commands(link).element().getString("action"));
+        assertNull(shadowOf(host).getNextStartedActivityForResult());
+    }
+
+    @Test public void aLateScannerResultCannotConsumeANewerRequest(){
+        if(!mobile())return;
+        RemoteSetup.manage(host);
+        find(dialog(),"Wi-Fi").performClick();
+        android.content.Intent first=shadowOf(host).getNextStartedActivityForResult().intent;
+        RemoteSetup.connect(host);
+        find(dialog(),"Wi-Fi").performClick();
+        android.content.Intent next=shadowOf(host).getNextStartedActivityForResult().intent;
+        assertNotEquals(first.getStringExtra(PairScanner.SCAN_ID),next.getStringExtra(PairScanner.SCAN_ID));
+        RemoteSetup.scanResult(host,PairScanner.REMOTE_REQUEST,Activity.RESULT_CANCELED,first);
+        assertNotNull(ReflectionHelpers.getStaticField(RemoteSetup.class,"scanning"));
+        RemoteSetup.scanResult(host,PairScanner.REMOTE_REQUEST,Activity.RESULT_CANCELED,next);
+        assertNull(ReflectionHelpers.getStaticField(RemoteSetup.class,"scanning"));
+    }
+
+    @Test public void manualEntrySurvivesRecreationWithoutSavingDigits(){
+        android.content.Intent intent=new android.content.Intent(host,PairScannerActivity.class)
+                .putExtra(PairScanner.REMOTE,true).putExtra(PairScanner.SCAN_ID,"rotation");
+        org.robolectric.android.controller.ActivityController<PairScannerActivity> scanner=
+                Robolectric.buildActivity(PairScannerActivity.class,intent).setup();
+        try{
+            find(scanner.get().getWindow().getDecorView(),"Link with TV code").performClick();
+            ((android.widget.EditText)find(dialog(),"")).setText("00001");
+            scanner.recreate();
+            android.widget.EditText field=(android.widget.EditText)find(dialog(),"");
+            assertNotNull(field);
+            field.setText("٠٠٠٠١ ٠١٢ ٣٤٥");
+            find(dialog(),"Link").performClick();
+            android.content.Intent result=shadowOf(scanner.get()).getResultIntent();
+            assertEquals("rotation",result.getStringExtra(PairScanner.SCAN_ID));
+            assertEquals("00001012345",result.getStringExtra(PairScanner.TOKEN));
+        }finally{scanner.pause().stop().destroy();}
+    }
+
+    @Test public void aNewViewerCannotInheritThePreviousCast()throws Exception{
+        NearbyLink link=saved();
+        ReflectionHelpers.setField(link,"receiver","old");
+        ReflectionHelpers.setField(link,"casting",true);
+        JSONObject reply=new JSONObject().put("receiver","new").put("available",true).put("protocol",2)
+                .put("casting",false).put("requiresConnect",true);
+        ReflectionHelpers.callInstanceMethod(link,"accept",
+                ReflectionHelpers.ClassParameter.from(JSONObject.class,reply),
+                ReflectionHelpers.ClassParameter.from(JSONObject.class,null));
+        assertFalse(NearbyLink.casting());
+        assertTrue(commands(link).isEmpty());
+    }
+
+    @Test public void stoppingAfterApprovalKeepsTheQueuedCompletion(){
+        RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
+                ReflectionHelpers.ClassParameter.from(Activity.class,host),
+                ReflectionHelpers.ClassParameter.from(boolean.class,true));
+        RemoteWifiSetup wifi=new RemoteWifiSetup(host,setup);
+        ReflectionHelpers.setField(wifi,"committing",true);
+        android.os.Handler main=ReflectionHelpers.getField(wifi,"main");
+        boolean[] completed={false};
+        main.post(()->completed[0]=true);
+        wifi.onStateChanged(null,androidx.lifecycle.Lifecycle.Event.ON_STOP);
+        ShadowLooper.shadowMainLooper().idle();
+        assertTrue(completed[0]);
     }
 }

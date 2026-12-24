@@ -415,6 +415,7 @@ public class AppDialogUtil {
         OptionItem enableSwitch = UiOptionItem.from(context.getString(R.string.enable), item -> {
             if (playerData.getAudioDelayMs() != 0) {
                 playerData.setAudioDelayEnabled(item.isSelected());
+                playerData.persistNow();
                 onSetCallback.run();
             }
         }, playerData.isAudioDelayEnabled());
@@ -435,7 +436,7 @@ public class AppDialogUtil {
                         float newDelaySec = Helpers.parseFloat(newValue);
                         int newDelayMs = (int) (newDelaySec * 1_000);
 
-                        if (newDelayMs == delayMs) {
+                        if (newDelayMs == delayMs && playerData.isAudioDelayEnabled() == (newDelayMs != 0)) {
                             return false;
                         }
 
@@ -445,6 +446,7 @@ public class AppDialogUtil {
 
                         playerData.setAudioDelayMs(newDelayMs);
                         playerData.setAudioDelayEnabled(newDelayMs != 0);
+                        playerData.persistNow();
                         onSetCallback.run();
                         return true;
                     }

@@ -66,6 +66,15 @@ public class HomeLayoutPolicyTest {
         assertFalse(HomeLayoutPolicy.currentCard(null,null,null));
     }
 
+    @Test public void retryOnlyOnFreshDownIntoOrPastLastRowWithUnchangedCount() {
+        assertTrue(HomeLayoutPolicy.retryOnDown(HomeLayoutPolicy.down(6,3,12),3,12,12,0));
+        assertTrue(HomeLayoutPolicy.retryOnDown(HomeLayoutPolicy.down(10,3,12),3,12,12,0));
+        assertTrue(HomeLayoutPolicy.retryOnDown(HomeLayoutPolicy.down(8,3,10),3,10,10,0));
+        assertFalse(HomeLayoutPolicy.retryOnDown(6,3,12,12,0));
+        assertFalse(HomeLayoutPolicy.retryOnDown(9,3,12,12,1));
+        assertFalse(HomeLayoutPolicy.retryOnDown(9,3,12,10,0));
+    }
+
     @Test public void downReachesPartialRowBeforeRequestingAnotherPage() {
         assertEquals(3,HomeLayoutPolicy.down(2,3,4));
         assertEquals(4,HomeLayoutPolicy.down(2,3,5));

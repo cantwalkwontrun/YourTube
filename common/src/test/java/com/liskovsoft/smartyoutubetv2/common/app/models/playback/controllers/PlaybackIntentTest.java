@@ -124,6 +124,33 @@ public class PlaybackIntentTest {
         assertNull(history.getByVideoId(video.videoId));
     }
 
+    @Test public void pausedCastKeepsSavedSpeedWhenReadyPrecedesMetadata() {
+        video.isRemote = true;
+        ready = false;
+        prefs.setSpeedPerVideoEnabled(true);
+        GeneralData.instance(context).setHistoryState(GeneralData.HISTORY_DISABLED);
+        VideoStateService history = VideoStateService.instance(context);
+        history.save(new VideoStateService.State(video, position, 600_000, 1.5f));
+        try {
+            state.onEngineInitialized();
+            state.setPlayEnabled(true);
+            assertTrue(state.deferNearbyPlay(false));
+            state.onVideoLoaded(video);
+            assertFalse(ready);
+            state.onPause(); // READY without a playing BUFFERING callback
+            assertEquals(1.5f, history.getByVideoId(video.videoId).speed, 0f);
+            assertFalse(ready);
+            view.setPlayWhenReady(true);
+            state.onPlay();
+            assertEquals(1.5f, speed, 0f);
+            state.onMetadata(null);
+            assertEquals(1.5f, speed, 0f);
+        } finally {
+            state.onFinish();
+            history.removeByVideoId(video.videoId);
+        }
+    }
+
     @Test public void bufferingKeepsCurrentSpeedAheadOfSavedPosition() {
         video.channelId = "A";
         prefs.setSpeedPerVideoEnabled(true);

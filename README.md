@@ -21,13 +21,19 @@ From v1.2.0, YourTube checks for a newer stable version once a day when opened o
 
 Swipe between tabs, pull down to refresh Home, or drag the player down to keep watching while you browse. Open the queue at the bottom of the screen and drag upcoming videos to reorder them. History follows YouTube's order.
 
-To link the two YourTube apps, pair the devices in Android Bluetooth settings first. Open **Nearby link** on both devices, grant Nearby devices access and select the other device. Choose **Cast only** to keep filters separate. Enabling sync on both devices shares Home filters and channel rules. Use this only with a trusted device.
+### YourTube remote and casting
+
+1. Open YourTube on both devices. Connect your phone or tablet to Wi-Fi. The TV can use Wi-Fi or Ethernet on the same local network.
+2. On the TV, choose **Cast → YourTube remote → Wi-Fi**. On the phone or tablet, tap **Cast → Link with TV code** and enter the number beside the QR code. Alternatively, tap **Cast → Wi-Fi** to scan it. The separate **YouTube app only** option is for Google’s YouTube app. If already linked by Bluetooth, disconnect the current cast and select **Link over Wi-Fi** under the remote settings on both devices.
+3. Check that the numbers match, select **Allow** on the TV and confirm **Link** on the phone if prompted. Next time, tap **Cast**. Bluetooth can stay off. Remote access covers playback, volume and the queue. Home filter sync is optional and requires consent on both devices.
+
+If the TV’s network address changes, select **Update Wi-Fi link** on both devices to scan a fresh code. Guest networks and some VPNs block communication between devices. Bluetooth remains available by selecting **Bluetooth** and pairing the devices in Android settings. Forgetting a Wi-Fi link leaves any previous Bluetooth link available.
 
 ### Android TV
 
 1. Use ARMv7 for 32-bit Android TV. Choose ARM64 if Android reports arm64-v8a support. A 64-bit processor can still run 32-bit Android.
 2. Open the link on the TV or transfer the APK by USB. Open it in a file manager. If Android asks, allow that app to install unknown apps for this install, then turn the permission back off.
-3. Open YourTube. To cast from YouTube, select the disconnected Cast icon on Home, choose **Link with TV code** and enter the code in YouTube on your phone under **Cast → Link with TV code**.
+3. To cast from Google’s YouTube app, open **Cast → YouTube app only** in YourTube on the TV. Enter that code in YouTube on your phone under **Cast → Link with TV code**. For YourTube on both devices, follow [YourTube remote and casting](#yourtube-remote-and-casting).
 4. Under **Settings → Accounts and app**, leave **Automatic updates** on to check GitHub once a day when opening YourTube on an unmetered connection. **Check for updates** runs immediately. YourTube verifies the release asset, package, signing certificate and Android build number. A replacement under the same version label is offered only if its build number increases. Approve installation when Android asks. If the TV requires permission, allow YourTube to install apps and choose **Check for updates** again. You can also install a newer signed APK over the existing app. Uninstalling removes local settings. SmartTube and YourTube use separate app storage.
 
 The packages are **app.yourtube.tv** and **app.yourtube.mobile**. The signing certificate SHA-256 is **205cf031729a9d5598ce25321c966e90ff545c645ffdcd71238e5d0259f190a2**. Download APKs from this repository and compare the file hashes with SHA256SUMS.txt on the release page.

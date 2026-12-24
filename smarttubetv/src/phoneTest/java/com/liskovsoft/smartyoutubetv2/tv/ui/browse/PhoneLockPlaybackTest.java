@@ -107,6 +107,44 @@ public class PhoneLockPlaybackTest {
         }finally{parcel.recycle();}
     }
 
+    @Test public void confirmedCastHidesLocalControlsUntilDisconnect() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        NotificationManager manager=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);
+        java.lang.reflect.Constructor<NearbyLink> ctor=NearbyLink.class.getDeclaredConstructor(Context.class);
+        ctor.setAccessible(true);
+        NearbyLink stub=ctor.newInstance(app);
+        java.lang.reflect.Field link=NearbyLink.class.getDeclaredField("link");
+        link.setAccessible(true);
+        Object previous=link.get(null);
+        PhoneMedia local=new PhoneMedia(app,null,token());
+        MediaMetadataCompat metadata=new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE,"Local").build();
+        PlaybackStateCompat paused=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_PAUSED,1234,0f).build();
+        try{
+            link.set(null,stub);
+            assertTrue(PhoneScreen.localMediaAllowed());
+            local.publish(true,metadata,paused);
+            Notification card=shadowOf(manager).getNotification(PhoneMedia.ID);
+            assertEquals("Play",card.actions[1].title);
+            assertEquals("Next",card.actions[2].title);
+            org.robolectric.util.ReflectionHelpers.setField(stub,"casting",true);
+            assertFalse(PhoneScreen.localMediaAllowed());
+            local.publish(true,metadata,paused);
+            assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+            // Late metadata callbacks must not restore the paused controls.
+            local.publish(true,metadata,paused);
+            assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+            org.robolectric.util.ReflectionHelpers.setField(stub,"casting",false);
+            assertTrue(PhoneScreen.localMediaAllowed());
+            local.publish(true,metadata,paused);
+            assertEquals("Play",shadowOf(manager).getNotification(PhoneMedia.ID).actions[1].title);
+        }finally{
+            link.set(null,previous);
+            local.close();
+        }
+    }
+
     @Test public void lateUpdateAndCloseCannotRemoveNewPausedSession(){
         Application app=RuntimeEnvironment.getApplication();
         NotificationManager manager=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);

@@ -470,8 +470,8 @@ final class SettingsPanel {
         row("Cast name",CastName.get(ui.host,CastName.DEFAULT),
             "Name this TV for casting from YouTube. Use a room name, up to 40 characters. Enter YourTube to reset.",
             this::editCastName,"device name rename TV receiver screen name installation name");
-        row("YourTube remote",NearbyLink.status(ui.host),"Use YourTube on a phone or tablet to control playback, volume and the queue over Bluetooth.",
-                ()->NearbyLink.choose(ui.host),"nearby link phone tablet pair device remote control filter sync");
+        row("YourTube remote",NearbyLink.status(ui.host),"Use YourTube on a phone or tablet to control playback, volume and the queue over Wi-Fi or Bluetooth.",
+                ()->NearbyLink.choose(ui.host),"nearby link phone tablet pair device remote control filter sync wi-fi wifi network bluetooth");
         inherited(drawable.settings_cast);
         row("Up next",tools.phone()?"Phone · Read only  ›":"Manage  ›","Move or remove upcoming videos on this TV. When casting, edit the shared queue on your phone.",tools::queue);
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");

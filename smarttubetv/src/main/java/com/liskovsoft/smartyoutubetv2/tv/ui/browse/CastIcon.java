@@ -126,9 +126,9 @@ public final class CastIcon extends View {
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled()) return;
             new YourTubeDialog.Builder(ctx).setTitle("Connect a phone")
                     .setMessage(NearbyLink.online()?"YourTube remote is ready. Tap Cast on your phone.":
-                            "Choose the app you use on your phone or tablet.")
+                            "Choose YourTube remote for a TV code, QR code or Bluetooth.")
                     .setItemIcon(SettingsIcons::attach)
-                    .setItems(new String[]{"YourTube remote","YouTube TV code"},(dialog,which)->link(account,which==1))
+                    .setItems(new String[]{"YourTube remote","YouTube app only"},(dialog,which)->link(account,which==1))
                     .setNegativeButton("Close",null).show();
             return;
         }

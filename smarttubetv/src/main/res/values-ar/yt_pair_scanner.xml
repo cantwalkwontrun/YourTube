@@ -1,4 +1,8 @@
 <resources>
+    <string name="yt_remote_enter">الربط برمز التلفزيون</string>
+    <string name="yt_remote_manual">أدخل الرقم بجانب رمز QR في تطبيق YourTube على التلفزيون.</string>
+    <string name="yt_remote_scan">على التلفزيون، اختر البث ثم جهاز تحكم YourTube ثم Wi-Fi. امسح رمز QR هنا.</string>
+    <string name="yt_remote_code">رمز تلفزيون YourTube</string>
     <string name="yt_pair_scan">مسح رمز QR</string>
     <string name="yt_pair_manual">إدخال نص الاقتران</string>
     <string name="yt_pair_hint">نص الاقتران</string>
@@ -12,4 +16,6 @@
     <string name="yt_pair_show_qr">إظهار رمز QR</string>
     <string name="yt_pair_expires">تنتهي الصلاحية خلال %1$d:%2$02d</string>
     <string name="yt_signin_heading">تسجيل الدخول إلى YouTube</string>
+    <string name="yt_remote_wrong_qr">هذا الرمز للنسخ الاحتياطي. افتح Cast ← YourTube remote ← Wi-Fi على التلفزيون.</string>
+    <string name="yt_pair_wrong_qr">هذا رمز للتحكم بالتلفزيون. افتح Cast لاستخدامه أو امسح رمز النسخ الاحتياطي هنا.</string>
 </resources>

@@ -123,7 +123,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     @android.annotation.SuppressLint("MissingPermission")
     void publish(boolean active,MediaMetadataCompat metadata,PlaybackStateCompat state){
         if(closed || generation<publishedGeneration)return;
-        if(!active || metadata==null || state==null ||
+        if(!active || !PhoneScreen.localMediaAllowed() || metadata==null || state==null ||
                 state.getState()==PlaybackStateCompat.STATE_NONE || state.getState()==PlaybackStateCompat.STATE_STOPPED){
             PhonePlaybackService.end(this,null);
             if(generation==publishedGeneration)notifications.cancel(ID);

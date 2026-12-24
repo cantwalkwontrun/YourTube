@@ -117,6 +117,29 @@ public class PhoneMenuSheetTest {
         assertEquals(1, dismissals);
     }
 
+    @Test public void upwardFlickWithoutMoveDoesNotChooseAction() {
+        layout(16);
+        send(MotionEvent.ACTION_DOWN, 62);
+        send(MotionEvent.ACTION_UP, 30);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(0, dismissals);
+    }
+
+    @Test public void scrolledMenuIgnoresDownwardFlickButAcceptsTap() {
+        layout(16);
+        sheet.scrollTo(0, 128);
+        send(MotionEvent.ACTION_DOWN, 34);
+        send(MotionEvent.ACTION_UP, 66);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(0, dismissals);
+        send(MotionEvent.ACTION_DOWN, 34);
+        send(MotionEvent.ACTION_UP, 36);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, clicks);
+    }
+
     @Test public void releaseBelowThresholdButAboveSlopDoesNotChooseAction() {
         layout(4);
         send(MotionEvent.ACTION_DOWN, 40);

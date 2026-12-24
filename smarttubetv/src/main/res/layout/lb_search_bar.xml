@@ -31,53 +31,63 @@
         <requestFocus/>
     </androidx.leanback.widget.SpeechOrbView>
 
-    <!-- MOD: rounded search bg (old value: lb_in_app_search_bg) -->
+    <!-- Bound the available space by the orbs, then cap the editor at its preferred width. -->
     <RelativeLayout
-            android:id="@+id/lb_search_bar_items"
-            android:layout_width="@dimen/lb_search_bar_items_width"
+            android:layout_width="match_parent"
             android:layout_height="@dimen/lb_search_bar_items_height"
-            android:layout_toEndOf="@+id/lb_search_bar_speech_orb"
+            android:layout_toEndOf="@id/lb_search_bar_speech_orb"
+            android:layout_toStartOf="@+id/search_settings_orb"
+            android:layout_alignWithParentIfMissing="true"
             android:layout_centerVertical="true"
             android:layout_marginStart="@dimen/lb_search_bar_items_margin_start"
+            android:layout_marginEnd="@dimen/search_bar_right_items_margin"
             android:layout_marginTop="@dimen/lb_search_bar_inner_margin_top"
-            android:layout_marginBottom="@dimen/lb_search_bar_inner_margin_bottom"
-            android:background="@drawable/rounded_search_bg"
-            >
+            android:layout_marginBottom="@dimen/lb_search_bar_inner_margin_bottom">
 
         <ImageView
                 android:contentDescription="@null"
                 android:id="@+id/lb_search_bar_badge"
                 android:layout_width="@dimen/lb_search_bar_icon_width"
                 android:layout_height="@dimen/lb_search_bar_icon_height"
-                android:layout_gravity="center_vertical|start"
                 android:layout_centerVertical="true"
                 android:layout_marginStart="@dimen/lb_search_bar_icon_margin_start"
                 android:src="@null"
                 android:visibility="gone"
                 style="?attr/browseTitleIconStyle"/>
 
-        <androidx.leanback.widget.SearchEditText
-                    android:id="@+id/lb_search_text_editor"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|start"
-                    android:layout_marginStart="@dimen/lb_search_bar_edit_text_margin_start"
-                    android:layout_centerVertical="true"
-                    android:cursorVisible="true"
-                    android:layout_toEndOf="@+id/lb_search_bar_badge"
-                    android:background="@null"
-                    android:fontFamily="sans-serif"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
-                    android:imeOptions="normal|flagNoExtractUi|actionSearch"
-                    android:inputType="text|textAutoComplete"
-                    android:singleLine="true"
-                    android:textAlignment="viewStart"
-                    android:textColor="@color/lb_search_bar_text"
-                    android:textColorHint="@color/lb_search_bar_hint"
-                    android:textCursorDrawable="@drawable/search_bar_cursor"
-                    android:hint="@string/lb_search_bar_hint"
-                    android:textSize="@dimen/lb_search_bar_text_size"/>
+        <!-- Leanback adjusts this background's alpha for speech. Only the editor draws the pill. -->
+        <RelativeLayout
+                android:id="@+id/lb_search_bar_items"
+                android:layout_toEndOf="@id/lb_search_bar_badge"
+                android:layout_width="@dimen/lb_search_bar_items_width"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent">
+
+            <androidx.leanback.widget.SearchEditText
+                        android:id="@+id/lb_search_text_editor"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical|start"
+                        android:paddingStart="24dp"
+                        android:paddingEnd="24dp"
+                        android:paddingTop="0dp"
+                        android:paddingBottom="0dp"
+                        android:cursorVisible="true"
+                        android:background="@drawable/rounded_search_bg"
+                        android:backgroundTint="@null"
+                        android:fontFamily="sans-serif"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:imeOptions="normal|flagNoExtractUi|actionSearch"
+                        android:inputType="text|textAutoComplete"
+                        android:singleLine="true"
+                        android:textAlignment="viewStart"
+                        android:textColor="@color/lb_search_bar_text"
+                        android:textColorHint="@color/lb_search_bar_hint"
+                        android:textCursorDrawable="@drawable/search_bar_cursor"
+                        android:hint="@string/lb_search_bar_hint"
+                        android:textSize="20sp"/>
+        </RelativeLayout>
     </RelativeLayout>
 
     <!-- NOTE: You need to create different icon sizes to overcome icon oversize bug -->
