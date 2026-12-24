@@ -156,7 +156,7 @@ final class UpdateOffer {
         footer.addView(actions,-1,-2);
         panel.addView(footer,-1,-2);
         dialog.setContentView(panel);
-        dialog.setOnKeyListener((d,key,event)->NearbyLink.volumeKey(event));
+        NearbyLink.routeVolumeKeys(dialog);
         dialog.show();
         View decor=host.getWindow().getDecorView();
         DisplayMetrics metrics=host.getResources().getDisplayMetrics();

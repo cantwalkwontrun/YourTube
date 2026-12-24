@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -17,6 +18,8 @@ final class PhoneCollapse {
     private ValueAnimator animator;
     private float progress;
     private boolean finished;
+    private final float pivotX,pivotY;
+    private final boolean animated;
 
     PhoneCollapse(View home,View surface,View controls,View details,Rect target,Runnable commit,Runnable cleanup){
         this.surface=surface;
@@ -25,6 +28,10 @@ final class PhoneCollapse {
         this.target=target;
         this.commit=commit;
         this.cleanup=cleanup;
+        pivotX=surface.getPivotX();
+        pivotY=surface.getPivotY();
+        animated=YourTubeMotion.enabled(surface);
+        if(!animated){backdrop=null;return;}
         backdrop=new View(surface.getContext()){
             @Override protected void onDraw(Canvas canvas){
                 if(home.isAttachedToWindow())home.draw(canvas);
@@ -38,7 +45,8 @@ final class PhoneCollapse {
 
     private void apply(float fraction){
         progress=fraction;
-        float scale=1+(target.width()/(float)surface.getWidth()-1)*fraction;
+        if(!animated)return;
+        float scale=1+(target.width()/(float)Math.max(1,surface.getWidth())-1)*fraction;
         surface.setScaleX(scale);
         surface.setScaleY(scale);
         surface.setTranslationX((target.left-surface.getLeft())*fraction);
@@ -55,6 +63,12 @@ final class PhoneCollapse {
     void release(){finish(progress>=.22f);}
     void finish(boolean minimise){
         if(animator!=null || finished)return;
+        if(!animated){
+            finished=true;
+            cleanup.run();
+            if(minimise)commit.run();
+            return;
+        }
         float end=minimise?1:0;
         animator=ValueAnimator.ofFloat(progress,end);
         animator.setInterpolator(new PathInterpolator(.2f,0,.15f,1));
@@ -72,12 +86,19 @@ final class PhoneCollapse {
         animator.start();
     }
     void reset(){
+        if(!animated){
+            if(!finished)cleanup.run();
+            finished=true;
+            return;
+        }
         if(backdrop.getParent()==null)return;
         if(animator!=null){
             animator.removeAllListeners();
             animator.cancel();
         }
         apply(0);
+        surface.setPivotX(pivotX);
+        surface.setPivotY(pivotY);
         ((ViewGroup)backdrop.getParent()).removeView(backdrop);
         cleanup.run();
     }

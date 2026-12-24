@@ -511,7 +511,6 @@
     <string name="crowdsourced_thumbnails">社群貢獻縮圖</string>
     <string name="crowdsoursed_titles">社群貢獻標題</string>
     <string name="dearrow_not_submitted_thumbs">縮圖來源（如果沒有 DeArrow 的縮圖）</string>
-    <string name="device_specific_backup">僅備份此裝置</string>
     <string name="disable_channels_service">停用頻道服務</string>
     <string name="disable_network_error_fixing">停用自動網路錯誤修正</string>
     <string name="disable_network_error_fixing_desc">如果您使用 VPN，可能需要開啟此選項</string>

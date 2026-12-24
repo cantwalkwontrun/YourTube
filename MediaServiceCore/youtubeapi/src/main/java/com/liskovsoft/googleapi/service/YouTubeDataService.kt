@@ -6,6 +6,10 @@ import com.liskovsoft.sharedutils.rx.RxHelper
 import io.reactivex.Observable
 
 object YouTubeDataService {
+    @JvmStatic
+    fun getChannelProfile(id: String): Observable<ItemMetadata> =
+        Observable.fromCallable { YouTubeDataServiceInt.getChannelProfile(id) ?: throw NoSuchElementException("Channel unavailable") }
+
     @JvmStatic fun commentTotal(id: String) = YouTubeDataServiceInt.commentTotal(id)
 
     @JvmStatic

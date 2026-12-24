@@ -10,6 +10,7 @@ public final class PhoneScreen {
     public static boolean leave(Activity host){return false;}
     public static void pip(Activity host,boolean active){}
     public static boolean keepOnLock(Activity host){return false;}
-    public static void stopped(Activity host){}
+    public static void resumed(Activity host){}
+    public static void stopped(Activity host,boolean externalLeave){}
     public static boolean back(Activity host) { return false; }
 }

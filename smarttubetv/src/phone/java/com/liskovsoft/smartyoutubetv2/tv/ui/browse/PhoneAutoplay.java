@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.animation.ValueAnimator;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -36,7 +37,7 @@ final class PhoneAutoplay extends CompoundButton {
         super.setChecked(checked);
         if (motion != null) motion.cancel();
         float target = isChecked() ? 1 : 0;
-        if (!isLaidOut() || !isShown()) {
+        if (!isLaidOut() || !isShown() || !YourTubeMotion.enabled(this)) {
             position = target;
             invalidate();
             return;

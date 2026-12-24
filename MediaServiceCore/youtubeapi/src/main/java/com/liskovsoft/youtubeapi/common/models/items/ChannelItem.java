@@ -7,6 +7,11 @@ import java.util.List;
 
 // root element: pivotChannelRenderer
 public class ChannelItem {
+    @JsonPath({"$.ownerBadges[*].metadataBadgeRenderer.style", "$.badges[*].metadataBadgeRenderer.style"})
+    private List<String> mOwnerBadgeStyles;
+
+    public List<String> getOwnerBadgeStyles() { return mOwnerBadgeStyles; }
+
     @JsonPath("$.thumbnail.thumbnails[*]")
     private List<Thumbnail> mThumbnails;
     @JsonPath({"$.title.simpleText", "$.title.runs[0].text", "$.displayName.runs[0].text"})

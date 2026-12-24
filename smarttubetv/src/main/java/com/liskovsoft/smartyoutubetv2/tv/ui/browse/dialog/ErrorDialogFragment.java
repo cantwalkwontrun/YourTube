@@ -61,12 +61,10 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         }
 
         if (mDialogData instanceof CategoryEmptyError || mDialogData instanceof SignInError) {
-            boolean offline=mDialogData instanceof CategoryEmptyError && ((CategoryEmptyError)mDialogData).isNetworkFailure();
-            setImageDrawable(ContextCompat.getDrawable(getActivity(), offline ? R.drawable.yt_offline_hippo : R.drawable.lb_ic_sad_cloud));
+            setImageDrawable(ContextCompat.getDrawable(getActivity(), R.drawable.lb_ic_sad_cloud));
         }
 
-        setMessage(mDialogData instanceof CategoryEmptyError && ((CategoryEmptyError)mDialogData).isNetworkFailure()
-                ? getString(R.string.yt_offline_tummy) + "\n" + mDialogData.getMessage() : mDialogData.getMessage());
+        setMessage(mDialogData.getMessage());
 
         TextView mTextView = (TextView) Helpers.getField(this, "mTextView");
         ImageView mImageView = (ImageView) Helpers.getField(this, "mImageView");

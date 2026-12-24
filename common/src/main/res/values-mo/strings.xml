@@ -538,7 +538,6 @@
     <string name="preferred_dns">DNS preferat</string>
     <string name="prefer_ipv4_desc">S-ar putea remedia situațiile în care aplicația nu funcționează deloc.\nNotă. Poate provoca blocări și prăbușiri (în special pe dispozitivele Android 8 sau Dune HD)</string>
     <string name="long_press_for_options">APĂSAȚI LUNG PENTRU OPȚIUNI</string>
-    <string name="device_specific_backup">Faceți copie de rezervă doar pentru acest dispozitiv</string>
     <string name="local_backup">Copie de rezervă locală</string>
     <string name="repeat_mode_reverse_list">Redă lista de redare sau videoclipurile canalului în ordine inversă</string>
     <string name="player_global_focus_desc">Această funcție influențează ce buton al playerului primește focalizarea la navigarea între rândurile de butoane ale playerului</string>

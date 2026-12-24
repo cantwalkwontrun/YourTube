@@ -74,12 +74,74 @@ index ac41ff4..a798875 100644
      }
  
      /**
+diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/helpers/Helpers.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/helpers/Helpers.java
+index 64477e0..62b7ee9 100644
+--- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/helpers/Helpers.java
++++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/helpers/Helpers.java
+@@ -440,19 +440,23 @@ public final class Helpers {
+                !Character.isDigit(num.charAt(0));
+     }
+ 
++    private static final Pattern NUMERIC_PATTERN = Pattern.compile("^[-+]?\\d*\\.?\\d+$");
++    private static final Pattern INTEGER_PATTERN = Pattern.compile("^[-+]?\\d+$");
++    private static final Pattern WORDS_PATTERN = Pattern.compile("^.*[^\\d\\W]+.*$");
++
+     /**
+      * Any number, e.g. -1.0, 15
+      */
+     public static boolean isNumeric(String s) {
+-        return s != null && s.matches("^[-+]?\\d*\\.?\\d+$");
++        return s != null && NUMERIC_PATTERN.matcher(s).matches();
+     }
+ 
+     public static boolean isInteger(String s) {
+-        return s != null && s.matches("^[-+]?\\d+$");
++        return s != null && INTEGER_PATTERN.matcher(s).matches();
+     }
+ 
+     public static boolean hasWords(String s) {
+-        return s != null && s.matches("^.*[^\\d\\W]+.*$");
++        return s != null && WORDS_PATTERN.matcher(s).matches();
+     }
+ 
+     public static boolean hasDigits(String s) {
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
-index 8e39ade..fa0f871 100644
+index 8e39ade..0bbc968 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
-@@ -90,8 +90,8 @@ final public class GlobalPreferences extends SharedPreferencesBase {
-         return getData(MEDIA_SERVICE_ACCOUNT_DATA);
+@@ -19,7 +19,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+     public static final String PLAYLIST_TYPE_SUBSCRIPTIONS = "playlist_type_subscriptions";
+     public static final String PLAYLIST_TYPE_HISTORY = "playlist_type_history";
+     @SuppressLint("StaticFieldLeak")
+-    public static GlobalPreferences sInstance;
++    public static volatile GlobalPreferences sInstance;
+     private static final String SHARED_PREFERENCES_NAME = GlobalPreferences.class.getName();
+     private final static String MEDIA_SERVICE_ACCOUNT_DATA = "media_service_account_data";
+     private final static String OAUTH2_ACCOUNT_DATA = "oauth2_account_data";
+@@ -37,7 +37,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+         super(context, SHARED_PREFERENCES_NAME);
+     }
+ 
+-    public static GlobalPreferences instance(Context context) {
++    public static synchronized GlobalPreferences instance(Context context) {
+         if (sInstance == null) {
+             sInstance = new GlobalPreferences(context.getApplicationContext());
+ 
+@@ -52,7 +52,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+         return sInstance;
+     }
+ 
+-    public static void setOnInit(Runnable callback) {
++    public static synchronized void setOnInit(Runnable callback) {
+         // Fix lost account after reboot bug
+         if (sInstance == null) {
+             sCallbacks.add(callback);
+@@ -87,11 +87,11 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+     //}
+ 
+     public String getMediaServiceAccountData() {
+-        return getData(MEDIA_SERVICE_ACCOUNT_DATA);
++        return readAccountData(MEDIA_SERVICE_ACCOUNT_DATA);
      }
  
 -    public void setMediaServiceAccountData(String data) {
@@ -90,19 +152,32 @@ index 8e39ade..fa0f871 100644
  
      //public String getOAuth2AccountData() {
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/SharedPreferencesBase.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/SharedPreferencesBase.java
-index 86c5498..1d0abb1 100644
+index 86c5498..82a122a 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/SharedPreferencesBase.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/SharedPreferencesBase.java
-@@ -143,7 +143,7 @@ public class SharedPreferencesBase {
+@@ -143,7 +143,20 @@ public class SharedPreferencesBase {
          return null;
      }
  
 -    final public String getData(String key) {
++    protected final synchronized String readAccountData(String key) {
++        if (getContext().getFilesDir() == null) throw new IllegalStateException("Account storage unavailable");
++        File source = getStorageFile(key);
++        if (!source.exists()) {
++            File dir = source.getParentFile();
++            if (dir.exists() && (!dir.isDirectory() || !dir.canRead())) throw new IllegalStateException("Account storage unavailable");
++            return getString(key, null);
++        }
++        String data = FileHelpers.getFileContents(source);
++        if (data == null) throw new IllegalStateException("Account read failed");
++        return data;
++    }
++
 +    final public synchronized String getData(String key) {
          // Don't sync hash here. Hashes won't match.
          File source = getStorageFile(key);
          String data = FileHelpers.getFileContents(source);
-@@ -151,18 +151,29 @@ public class SharedPreferencesBase {
+@@ -151,18 +164,29 @@ public class SharedPreferencesBase {
          // Migrate to plain files
          if (data == null) {
              data = getString(key, null);
@@ -138,7 +213,7 @@ index 86c5498..1d0abb1 100644
      }
  
      private File getStorageFile(String key) {
-@@ -178,24 +189,4 @@ public class SharedPreferencesBase {
+@@ -178,24 +202,4 @@ public class SharedPreferencesBase {
  
          return new File(FileHelpers.getFilesDir(getContext()), prefsDir + "/" + key);
      }

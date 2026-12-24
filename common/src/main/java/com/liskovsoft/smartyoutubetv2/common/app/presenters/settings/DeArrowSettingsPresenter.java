@@ -32,7 +32,9 @@ public class DeArrowSettingsPresenter extends BasePresenter<Void> {
     public void show(Runnable onFinish) {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
         
-        appendSwitches(settingsPresenter);
+        List<OptionItem> titles = new ArrayList<>();
+        appendDeArrowSwitch(settingsPresenter, titles);
+        appendSwitches(settingsPresenter, titles);
         appendThumbQuality(settingsPresenter);
         appendLinks(settingsPresenter);
 
@@ -60,9 +62,8 @@ public class DeArrowSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.dearrow_not_submitted_thumbs), options);
     }
 
-    private void appendSwitches(AppDialogPresenter settingsPresenter) {
-        List<OptionItem> options = new ArrayList<>();
-
+    private void populateTitles(List<OptionItem> options) {
+        options.clear();
         boolean community = mDeArrowData.isReplaceTitlesEnabled();
         boolean original = !community && mMainUIData.isUnlocalizedTitlesEnabled();
         options.add(UiOptionItem.from(getContext().getString(R.string.yourtube_default_title),
@@ -75,11 +76,15 @@ public class DeArrowSettingsPresenter extends BasePresenter<Void> {
         options.add(UiOptionItem.from(getContext().getString(R.string.crowdsoursed_titles),
                 community && !mDeArrowData.isDeArrowEnabled() ? getContext().getString(R.string.yourtube_saved_dearrow) : null,
                 option -> mDeArrowData.setReplaceTitlesEnabled(true), community));
+    }
+
+    private void appendSwitches(AppDialogPresenter settingsPresenter, List<OptionItem> options) {
+        populateTitles(options);
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.yourtube_title_source), options);
 
-        settingsPresenter.appendSingleSwitch(UiOptionItem.from(getContext().getString(R.string.crowdsourced_thumbnails),
+        settingsPresenter.appendSingleSwitch(UiOptionItem.confirmedSwitch(getContext().getString(R.string.crowdsourced_thumbnails), null,
                 optionItem -> mDeArrowData.setReplaceThumbnailsEnabled(optionItem.isSelected()),
-                mDeArrowData.isReplaceThumbnailsEnabled()));
+                mDeArrowData::isReplaceThumbnailsEnabled));
     }
 
     private void appendLinks(AppDialogPresenter settingsPresenter) {
@@ -93,15 +98,18 @@ public class DeArrowSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendSingleButton(webSiteOption);
     }
 
-    private void appendDeArrowSwitch(AppDialogPresenter settingsPresenter) {
+    private void appendDeArrowSwitch(AppDialogPresenter settingsPresenter, List<OptionItem> titles) {
         String title = String.format(
                 "%s (%s)",
                 getContext().getString(R.string.dearrow_provider),
                 getContext().getString(R.string.dearrow_provider_url)
         );
-        OptionItem sponsorBlockOption = UiOptionItem.from(title,
-                option -> mDeArrowData.setDeArrowEnabled(option.isSelected()),
-                mDeArrowData.isDeArrowEnabled()
+        OptionItem sponsorBlockOption = UiOptionItem.confirmedSwitch(title, null,
+                option -> {
+                    mDeArrowData.setDeArrowEnabled(option.isSelected());
+                    populateTitles(titles);
+                },
+                mDeArrowData::isDeArrowEnabled
         );
 
         settingsPresenter.appendSingleSwitch(sponsorBlockOption);

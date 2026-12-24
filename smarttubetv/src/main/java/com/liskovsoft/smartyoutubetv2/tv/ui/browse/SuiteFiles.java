@@ -46,7 +46,7 @@ final class SuiteFiles {
         List<String> choices=new ArrayList<>(channels?Arrays.asList("Export channel rules","Preview merge","Preview replacement"):
             Arrays.asList("Back up preferences","Preview restore","Reset preferences…"));
         if (savedUndo!=null) choices.add("Preview undo of last import or reset");
-        new YourTubeDialog.Builder(ui.host).setTitle(name+" · "+scope())
+        new YourTubeDialog.Builder(ui.host).setItemIcon(SettingsIcons::attach).setTitle(name+" · "+scope())
             .setMessage(dir==null?"TV storage unavailable. Local undo and reset still work.":
                 "All profiles use this file. Only use files you trust.\n"+dir.getAbsolutePath())
             .setItems(choices.toArray(new String[0]),(d,i)->{

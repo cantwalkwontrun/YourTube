@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
+
 import android.app.Activity;
 import android.widget.Toast;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
@@ -26,7 +28,7 @@ public final class CatalogSettings {
         labels.add("Category guide");
         labels.add("Submission guidelines");
         for(String key:extras)labels.add(SponsorCatalog.label(host,key,key)+"   ·   "+(enabled.contains(key)?"Marker only":"Off"));
-        new YourTubeDialog.Builder(host).setTitle("SponsorBlock compatibility")
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("SponsorBlock compatibility")
             .setMessage(SponsorCatalog.status(host)+"\nChecks public SponsorBlock files on GitHub. New categories are off by default and can only show markers.")
             .setItems(labels.toArray(new String[0]),(d,i)->{
                 if(!valid(host,scope))return;
@@ -53,7 +55,7 @@ public final class CatalogSettings {
             String key=keys.get(i);
             labels[i]=SponsorCatalog.label(host,key,SponsorDraft.label(key));
         }
-        new YourTubeDialog.Builder(host).setTitle("Category guide").setItems(labels,(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("Category guide").setItems(labels,(d,i)->{
             String key=keys.get(i);
             Runnable previous=()->guide(host,back);
             new YourTubeDialog.Builder(host).setTitle(labels[i]).setMessage(SponsorCatalog.description(host,key))

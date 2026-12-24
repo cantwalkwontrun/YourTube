@@ -1,0 +1,16 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class CastIconTest {
+    @Test public void disconnectRequiresTheOriginalAccountAndLiveSession() {
+        Object owner=new Object(), session=new Object();
+        assertTrue(CastIcon.canDisconnect(owner,session,owner,session));
+        assertTrue(CastIcon.canDisconnect(null,session,null,session));
+        assertFalse(CastIcon.canDisconnect(owner,session,owner,new Object()));
+        assertFalse(CastIcon.canDisconnect(owner,session,new Object(),session));
+        assertFalse(CastIcon.canDisconnect(owner,session,owner,null));
+        assertFalse(CastIcon.canDisconnect(owner,null,owner,null));
+    }
+}

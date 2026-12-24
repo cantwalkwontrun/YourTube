@@ -182,10 +182,9 @@ public class AppDialogUtil {
         List<OptionItem> options = new ArrayList<>();
         options.add(UiOptionItem.from(context.getString(R.string.option_background_playback_off),
                 optionItem -> {
-                    playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);
-                    generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME);
+                    playerData.setHomePip(generalData, false);
                     onSetCallback.run();
-                }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_DEFAULT));
+                }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_DEFAULT));
 
         if (Helpers.isPictureInPictureSupported(context)) {
             String pip = context.getString(R.string.option_background_playback_pip);
@@ -194,24 +193,24 @@ public class AppDialogUtil {
                         playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_PIP);
                         generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME);
                         onSetCallback.run();
-                    }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
-                    generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
+                    }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
+                    playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
 
             options.add(UiOptionItem.from(String.format("%s (%s)", pip, context.getString(R.string.pressing_home_back)),
                     optionItem -> {
                         playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_PIP);
                         generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK);
                         onSetCallback.run();
-                    }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
-                    generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
+                    }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
+                    playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
 
             options.add(UiOptionItem.from(String.format("%s (%s)", pip, context.getString(R.string.pressing_back)),
                     optionItem -> {
                         playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_PIP);
                         generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK);
                         onSetCallback.run();
-                    }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
-                            generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK));
+                    }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_PIP &&
+                            playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK));
         }
 
         String audio = context.getString(R.string.option_background_playback_only_audio);
@@ -220,22 +219,22 @@ public class AppDialogUtil {
                     playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_SOUND);
                     generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME);
                     onSetCallback.run();
-                }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
-                    generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
+                }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
+                    playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
         options.add(UiOptionItem.from(String.format("%s (%s)", audio, context.getString(R.string.pressing_home_back)),
                 optionItem -> {
                     playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_SOUND);
                     generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK);
                     onSetCallback.run();
-                }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
-                    generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
+                }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
+                    playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
         options.add(UiOptionItem.from(String.format("%s (%s)", audio, context.getString(R.string.pressing_back)),
                 optionItem -> {
                     playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_SOUND);
                     generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK);
                     onSetCallback.run();
-                }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
-                        generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK));
+                }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
+                        playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK));
 
         if (Helpers.isAndroidTV(context) && Build.VERSION.SDK_INT < 26) { // useful only for pre-Oreo UI
             String behind = context.getString(R.string.option_background_playback_behind);
@@ -244,15 +243,15 @@ public class AppDialogUtil {
                         playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_PLAY_BEHIND);
                         generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME);
                         onSetCallback.run();
-                    }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_PLAY_BEHIND &&
-                        generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
+                    }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_PLAY_BEHIND &&
+                        playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME));
             options.add(UiOptionItem.from(String.format("%s (%s - %s)", behind, "Android TV 5,6,7", context.getString(R.string.pressing_home_back)),
                     optionItem -> {
                         playerData.setBackgroundMode(PlayerData.BACKGROUND_MODE_PLAY_BEHIND);
                         generalData.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK);
                         onSetCallback.run();
-                    }, playerData.getBackgroundMode() == PlayerData.BACKGROUND_MODE_PLAY_BEHIND &&
-                        generalData.getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
+                    }, playerData.effectiveBackgroundMode() == PlayerData.BACKGROUND_MODE_PLAY_BEHIND &&
+                        playerData.effectiveShortcut(generalData) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME_BACK));
         }
 
         return OptionCategory.from(BACKGROUND_PLAYBACK_ID, OptionCategory.TYPE_RADIO_LIST, categoryTitle, options);
@@ -1055,7 +1054,8 @@ public class AppDialogUtil {
                     intervalMs == playerData.getSeekIncrementMs()));
         }
 
-        dialogPresenter.appendRadioCategory(context.getString(R.string.seek_interval), options);
+        dialogPresenter.appendRadioCategory("app.yourtube.mobile".equals(context.getPackageName())
+                ? "Player buttons and remote seek interval" : context.getString(R.string.seek_interval), options);
     }
 
     public static void showAddToPlaylistDialog(Context context, Video video, VideoMenuCallback callback) {

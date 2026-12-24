@@ -5,6 +5,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class BackupSettingsTest {
+    @Test public void syncWhitelistsChannelOverridesAndRejectsInvalidActions()throws Exception {
+        JSONObject item=new JSONObject().put("name","Example").put("userID","secret")
+                .put("serverAddress","secret").put("sponsor",5).put("minimum",20000);
+        JSONObject input=new JSONObject().put("id",item);
+        JSONObject clean=BackupSettings.channels(input);
+        assertFalse(clean.toString().contains("secret"));
+        assertEquals(5,clean.getJSONObject("id").getInt("sponsor"));
+        for(Object value:new Object[]{6,"0",4294967296L}){
+            item.put("sponsor",value);
+            try{BackupSettings.channels(input);fail();}catch(JSONException expected){}
+        }
+    }
     private JSONObject desktop()throws Exception{
         return new JSONObject().put("userID","secret").put("serverAddress","https://secret.example")
             .put("minDuration",2.5).put("categorySelections",new JSONArray()

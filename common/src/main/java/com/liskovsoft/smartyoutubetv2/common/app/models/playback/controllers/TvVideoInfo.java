@@ -27,7 +27,7 @@ final class TvVideoInfo {
         for (String part : parts) {
             String text = clean(part);
             if (text.isEmpty()) continue;
-            if (result.length() > 0) result.append(" • ");
+            if (result.length() > 0) result.append(" ∙ ");
             result.append(text);
         }
         return result.toString();

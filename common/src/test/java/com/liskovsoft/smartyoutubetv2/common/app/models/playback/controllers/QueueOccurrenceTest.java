@@ -16,6 +16,42 @@ public class QueueOccurrenceTest {
     @Before public void start(){queue.clear();}
     @After public void end(){queue.clear();}
 
+    @Test public void clearAtLastVideoPreservesExactOccurrenceAndDisablesRepeat(){
+        Video last=Video.from("same");
+        queue.setCurrent(Video.from("same"));
+        queue.restoreTail(Arrays.asList(last));
+        queue.setCurrent(last);
+        assertEquals(2,queue.currentPosition());
+        assertTrue(queue.queueControl(queue.orderRevision(),"loopQueue"));
+        long revision=queue.orderRevision();
+        assertTrue(queue.clearQueue(revision,true));
+        assertSame(last,queue.getCurrent());
+        assertEquals(1,queue.getAll().size());
+        assertEquals(1,queue.currentPosition());
+        assertNull(queue.getPrevious());
+        assertNull(queue.getNext());
+        assertFalse(queue.isLoopingQueue());
+        assertFalse(queue.clearQueue(revision,false));
+        assertSame(last,queue.getCurrent());
+    }
+
+    @Test public void clearRemovesBothSidesOrAllWhenIdle(){
+        Video middle=Video.from("middle");
+        queue.setCurrent(Video.from("first"));
+        queue.restoreTail(Arrays.asList(middle,Video.from("last")));
+        queue.setCurrent(middle);
+        long old=queue.orderRevision();
+        queue.schedule(Video.from("more"),false);
+        assertFalse(queue.clearQueue(old,true));
+        assertEquals(4,queue.getAll().size());
+        assertTrue(queue.clearQueue(queue.orderRevision(),true));
+        assertSame(middle,queue.getCurrent());
+        assertEquals(1,queue.getAll().size());
+        assertTrue(queue.clearQueue(queue.orderRevision(),false));
+        assertTrue(queue.getAll().isEmpty());
+        assertNull(queue.getCurrent());
+    }
+
     @Test public void tvQueueMovesAcrossPlayingAndUndoesPreviousRemoval(){
         Video playing=Video.from("first"), a=Video.from("a"), b=Video.from("a"), c=Video.from("c");
         queue.setCurrent(playing);

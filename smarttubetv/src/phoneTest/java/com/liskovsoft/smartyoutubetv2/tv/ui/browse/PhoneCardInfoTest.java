@@ -17,9 +17,10 @@ public class PhoneCardInfoTest {
         assertEquals(label,CardMetadata.upload(1700000000000L,"Yesterday",1700003600000L));
     }
     @Test public void missingFields(){
-        assertEquals("Creator\nYesterday",new CardMetadata("Creator","",null,"Yesterday").description());
+        assertEquals("Creator ∙ Yesterday",new CardMetadata("Creator","",null,"Yesterday").description());
+        assertEquals("13K views",new CardMetadata("","12,750 views",null,"").description());
         assertEquals("1 view",new CardMetadata("","1 view",null,"").description());
         assertEquals("",new CardMetadata("","",null,"").description());
-        assertEquals("Creator\n40 views \u2022 3 hours ago",new CardMetadata("Creator","40 views",null,"3 hours ago").description());
+        assertEquals("Creator ∙ 40 views ∙ 3 hours ago",new CardMetadata("Creator","40 views",null,"3 hours ago").description());
     }
 }

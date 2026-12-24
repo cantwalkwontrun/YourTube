@@ -67,7 +67,7 @@ final class PhonePlayerOverlay extends FrameLayout {
     }
 
     void reveal(boolean visible) {
-        shown=visible || exploring();
+        shown=visible;
         removeCallbacks(hide);
         setContentDescription(shown?"Hide player controls":"Show player controls");
         chrome.animate().cancel();
@@ -95,9 +95,22 @@ final class PhonePlayerOverlay extends FrameLayout {
         return handled;
     }
 
+    @Override public boolean onInterceptTouchEvent(MotionEvent event){
+        // Once hiding starts, a tap belongs to the player, not the fading buttons.
+        return !shown || super.onInterceptTouchEvent(event);
+    }
+
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        schedule();
+    }
+
     @Override protected void onDetachedFromWindow(){
+        touching=false;
         removeCallbacks(hide);
         chrome.animate().cancel();
+        chrome.setAlpha(shown?1f:0f);
+        chrome.setVisibility(shown?VISIBLE:INVISIBLE);
         super.onDetachedFromWindow();
     }
 }

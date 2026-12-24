@@ -129,7 +129,7 @@ final class NestedSettings {
         if (section==drawable.settings_backup) return labels(context,"restore local storage drive automatic cloud",
                 string.app_backup_restore, string.app_restore, string.app_backup,
                 string.auto_backup_category, string.dialog_account_none, string.once_a_day,
-                string.once_a_week, string.once_a_month, string.device_specific_backup,
+                string.once_a_week, string.once_a_month,
                 string.dialog_add_account, string.local_backup, string.nothing_found);
         if (section==drawable.settings_about) return labels(context,"version app information credits manual updates",
                 string.yourtube_origin, string.yourtube_manual_updates);

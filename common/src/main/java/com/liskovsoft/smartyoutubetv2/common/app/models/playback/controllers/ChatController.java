@@ -27,6 +27,7 @@ public class ChatController extends BasePlayerController {
     private static final String[] BLACK_LIST = {". XYZ", ". ХYZ", "⠄XYZ", "⠄ХYZ", "Ricardo Merlino", "⠄СОM", ".COM", ".СОM", ". COM"};
     private LiveChatService mChatService;
     private Disposable mChatAction;
+    private volatile ChatReceiver active;
     private String mLiveChatKey;
     private boolean mClosedForVideo;
 
@@ -82,20 +83,20 @@ public class ChatController extends BasePlayerController {
         }
 
         ChatReceiver chatReceiver = new ChatReceiverImpl();
+        active = chatReceiver;
         getPlayer().setChatReceiver(chatReceiver);
 
         mChatAction = mChatService.openLiveChatObserve(mLiveChatKey)
                 .subscribe(
                         chatItem -> {
-                            if (checkItem(chatItem)) {
+                            if (active == chatReceiver && checkItem(chatItem)) {
                                 chatReceiver.addChatItem(chatItem);
                             }
                         },
                         error -> {
-                            Log.e(TAG, error.getMessage());
-                            error.printStackTrace();
+                            if (active == chatReceiver) chatReceiver.close(true);
                         },
-                        () -> Log.e(TAG, "Live chat session has been closed")
+                        () -> { if (active == chatReceiver) chatReceiver.close(false); }
                 );
     }
 
@@ -157,6 +158,7 @@ public class ChatController extends BasePlayerController {
     }
 
     private void disposeActions() {
+        active = null;
         if (mChatAction != null) {
             Disposable previous=mChatAction;
             mChatAction=null;

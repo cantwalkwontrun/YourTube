@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
+
 import android.app.Activity;
 import android.content.*;
 import android.net.Uri;
@@ -23,17 +25,17 @@ public final class BackupSettings {
     private final String scope;
     private final AppPrefs prefs;
     private final Runnable changed;
-    private final SponsorBlockData sb;
+    private static final String CHANNELS="yourtube_sponsor_channels_v1";
 
     private BackupSettings(Activity host,Runnable changed){
         this.host=host;this.changed=changed;prefs=AppPrefs.instance(host);
-        scope=prefs.activeScope();sb=SponsorBlockData.instance(host);
+        scope=prefs.activeScope();
     }
     public static void open(Activity host,Runnable changed){new BackupSettings(host,changed).menu();}
     private boolean active(){return !host.isFinishing() && !host.isDestroyed() && scope.equals(prefs.activeScope());}
     private void note(String message){if(active())Toast.makeText(host,message,Toast.LENGTH_LONG).show();}
     private void menu(){
-        new YourTubeDialog.Builder(host).setTitle("SponsorBlock backup")
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("SponsorBlock backup")
             .setMessage("YourTube backups include rule text and profile names. Desktop JSON contains compatible settings only. Neither exports your contributor ID. Keep backups private.")
             .setItems(new String[]{"Save YourTube backup","Save desktop settings","Import JSON file","Paste settings","Copy desktop settings"},
                 (dialog,index)->{
@@ -91,6 +93,11 @@ public final class BackupSettings {
         }catch(RuntimeException e){note("File picker unavailable. Use copy or paste.");}
     }
     private JSONObject export(boolean nativeFormat)throws JSONException{
+        return export(host,nativeFormat);
+    }
+    private static JSONObject export(Context host,boolean nativeFormat)throws JSONException{
+        AppPrefs prefs=AppPrefs.instance(host);
+        SponsorBlockData sb=SponsorBlockData.instance(host);
         SponsorOptions options=new SponsorOptions(host);
         JSONObject root=new JSONObject(),bars=new JSONObject(),display=new JSONObject(),actions=new JSONObject();
         JSONArray selections=new JSONArray();
@@ -226,7 +233,47 @@ public final class BackupSettings {
                 }).setNegativeButton("Cancel",null).show();
         }catch(JSONException e){note("Unsupported backup. Check category options, colours and the 20 second minimum limit.");}
     }
+    // Drive uses the native whitelist plus profile-specific channel overrides.
+    public static JSONObject captureSync(Context context)throws JSONException{
+        String raw=AppPrefs.instance(context).getProfileData(CHANNELS);
+        return export(context,true).put("channels",channels(raw==null || raw.isEmpty()?new JSONObject():new JSONObject(raw)));
+    }
+    static JSONObject channels(JSONObject source)throws JSONException{
+        JSONObject out=new JSONObject();
+        for(Iterator<String> ids=source.keys();ids.hasNext();){
+            String id=ids.next();
+            JSONObject row=source.getJSONObject(id);
+            if(id.trim().isEmpty() || id.length()>320 || !(row.get("name") instanceof String) ||
+                    row.getString("name").length()>256)throw new JSONException("Channel");
+            JSONObject clean=new JSONObject().put("name",row.getString("name"));
+            for(Iterator<String> keys=row.keys();keys.hasNext();){
+                String key=keys.next();
+                int max;
+                if("minimum".equals(key))max=20000;
+                else if("enabled".equals(key))max=2;
+                else if("once".equals(key))max=1;
+                else if(Arrays.asList(SponsorDraft.CATEGORIES).contains(key))max=SponsorProfiles.IGNORE;
+                else continue;
+                if(!(row.get(key) instanceof Integer) || row.getInt(key)<0 || row.getInt(key)>max)
+                    throw new JSONException("Channel option");
+                clean.put(key,row.getInt(key));
+            }
+            if(clean.length()>1)out.put(id,clean);
+        }
+        return out;
+    }
+    public static void applySync(Context context,JSONObject value)throws JSONException,IOException{
+        if(!FORMAT.equals(value.opt("format")))throw new JSONException("SponsorBlock format");
+        JSONObject next=decode(value.toString());
+        if(value.has("channels"))next.put("channels",channels(value.getJSONObject("channels")));
+        apply(context,next);
+    }
     private void apply(JSONObject next)throws JSONException,IOException{
+        apply(host,next);
+    }
+    private static void apply(Context context,JSONObject next)throws JSONException,IOException{
+        AppPrefs prefs=AppPrefs.instance(context);
+        SponsorBlockData sb=SponsorBlockData.instance(context);
         JSONObject display=next.getJSONObject("display");
         String old=prefs.getProfileData(SponsorOptions.KEY);
         JSONObject merged=old==null || old.isEmpty()?new JSONObject():new JSONObject(old);
@@ -235,6 +282,7 @@ public final class BackupSettings {
         }
         Map<String,String> before=new LinkedHashMap<>(),after=new LinkedHashMap<>();
         after.put(SponsorOptions.KEY,merged.toString());
+        if(next.has("channels"))after.put(CHANNELS,next.getJSONObject("channels").toString());
         if(next.has("profiles")){
             after.put(SponsorRules.PRESETS,next.getJSONObject("profiles").toString());
             after.put(SponsorRules.KEY,next.getJSONArray("rules").toString());

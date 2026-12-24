@@ -530,7 +530,6 @@
     <string name="pinned_channel_rows">ჩამაგრებული არხის ჩვენება რიგების სახით</string>
     <string name="prefer_ipv4_desc">შესაძლოა გამოსწორდეს სიტუაციები, როდესაც აპლიკაცია საერთოდ არ მუშაობს.\nშენიშვნა. შეიძლება გამოიწვიოს გაჭედვები და ავარიები (განსაკუთრებით Android 8 მოწყობილობებზე ან Dune HD-ზე)</string>
     <string name="long_press_for_options">ხანგრძლივი დაჭერა ოფციებისთვის</string>
-    <string name="device_specific_backup">სარეზერვო ასლის შექმნა მხოლოდ ამ მოწყობილობისთვის</string>
     <string name="local_backup">ლოკალური სარეზერვო ასლი</string>
     <string name="repeat_mode_reverse_list">ფლეილისტის ან არხიდან ვიდეოს შებრუნებული თანმიმდევრობით დაკვრა</string>
     <string name="player_global_focus_desc">ეს ფუნქცია გავლენას ახდენს იმაზე, თუ რომელ დამკვრელის ღილაკს ექნება ფოკუსი დამკვრელის ღილაკების რიგებს შორის ნავიგაციისას</string>

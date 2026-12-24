@@ -8,8 +8,20 @@ internal data class SnippetWrapper(
     val kind: String?,
     val id: String?,
     val snippet: Snippet?,
-    val contentDetails: ContentDetails?
+    val contentDetails: ContentDetails?,
+    val brandingSettings: BrandingSettings? = null,
+    val statistics: Statistics? = null
 ) {
+    data class BrandingSettings(val image: Image?) {
+        data class Image(val bannerExternalUrl: String?)
+    }
+
+    data class Statistics(
+        val subscriberCount: String?,
+        val hiddenSubscriberCount: Boolean?,
+        val videoCount: String?
+    )
+
     data class Snippet(
         val title: String?,
         val description: String?,

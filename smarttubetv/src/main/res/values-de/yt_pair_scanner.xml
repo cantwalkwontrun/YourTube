@@ -1,0 +1,15 @@
+<resources>
+    <string name="yt_pair_scan">QR-Code scannen</string>
+    <string name="yt_pair_manual">Kopplungstext eingeben</string>
+    <string name="yt_pair_hint">Kopplungstext</string>
+    <string name="yt_pair_instructions">Scanne den QR-Code auf dem anderen YourTube-Gerät.</string>
+    <string name="yt_pair_no_camera">Gib den Kopplungstext vom anderen YourTube-Gerät ein.</string>
+    <string name="yt_pair_invalid">Ungültiger Text. Gib den vollständigen Code von YourTube ein.</string>
+    <string name="yt_pair_no_access">Kein Kamerazugriff. Gib den Kopplungstext ein.</string>
+    <string name="yt_pair_failed">Kamera nicht verfügbar. Erneut versuchen oder Kopplungstext eingeben.</string>
+    <string name="yt_pair_preview">Richte den gesamten YourTube-Code mittig im Bild aus.</string>
+    <string name="yt_pair_show">Kopplungstext anzeigen</string>
+    <string name="yt_pair_show_qr">QR-Code anzeigen</string>
+    <string name="yt_pair_expires">Läuft in %1$d:%2$02d ab</string>
+    <string name="yt_signin_heading">Bei YouTube anmelden</string>
+</resources>

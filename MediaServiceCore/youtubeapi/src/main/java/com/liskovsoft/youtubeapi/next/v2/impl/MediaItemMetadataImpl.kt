@@ -110,7 +110,11 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
     private val videoAuthor by lazy { videoDetails?.getUserName() }
     private val subscriberCountItem by lazy { videoOwner?.getSubscriberCount() ?: collaboratorPanel?.getSubscribersCount() }
     private val videoAuthorImageUrl by lazy {
-        avatarUrls(videoOwner?.getThumbnails(), channelOwner?.getThumbnails(), collaboratorPanel?.getThumbnails())
+        val owners = listOfNotNull(videoOwner, channelOwner).filter {
+            channelIdItem == null || it.getChannelId() == channelIdItem
+        }
+        avatarUrls(owners.getOrNull(0)?.getThumbnails(), owners.getOrNull(1)?.getThumbnails(),
+            if (channelIdItem == null) collaboratorPanel?.getThumbnails() else null)
             .firstOrNull { com.liskovsoft.youtubeapi.service.AvatarCandidates.usable(it) }
     }
     private val suggestionList by lazy {
@@ -223,6 +227,11 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
     override fun getAuthorImageUrl(): String? {
         return videoAuthorImageUrl
     }
+
+    override fun isAuthorVerified() = listOfNotNull(videoOwner, channelOwner).any {
+        (it.getChannelId() == null || channelIdItem == null || it.getChannelId() == channelIdItem) &&
+            (it.badges.hasVerifiedOwnerBadge() || it.title.hasVerifiedOwnerIcon())
+    } || videoMetadata?.byline.hasVerifiedOwnerIcon() || videoDetails?.ownerBadges.hasVerifiedOwnerBadge()
 
     override fun getViewCount(): String? {
         return viewCountText

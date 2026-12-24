@@ -11,4 +11,8 @@ interface ItemMetadata {
     val publishedAt: String?
     val durationIso: String?
     val itemCount: Int?
+    val bannerUrl: String? get() = null
+    val description: String? get() = null
+    val subscriberCount: Long? get() = null
+    val videoCount: Long? get() = null
 }

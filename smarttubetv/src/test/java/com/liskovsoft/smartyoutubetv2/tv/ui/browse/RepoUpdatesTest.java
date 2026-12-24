@@ -64,4 +64,10 @@ public class RepoUpdatesTest {
         next.signatures=new Signature[]{new Signature("4567")};
         assertFalse(RepoUpdates.signedByInstalled(app,next));
     }
+    @Test public void retryDelayIsBoundedAndToleratesClockChanges() {
+        assertTrue(RepoUpdates.backedOff(1200,1000,1));
+        assertFalse(RepoUpdates.backedOff(61000,1000,1));
+        assertFalse(RepoUpdates.backedOff(0,1000,8));
+        assertFalse(RepoUpdates.backedOff(21601000,1000,10));
+    }
 }

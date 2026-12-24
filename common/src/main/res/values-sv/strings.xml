@@ -535,7 +535,6 @@
     <string name="pinned_channel_rows">Visa fäst kanal som rader</string>
     <string name="prefer_ipv4_desc">Kan åtgärda situationer där appen inte fungerar alls.\nOBS! Kan leda till att appen låser sig och kraschar (särskilt på Android 8-enheter och Dune HD)</string>
     <string name="long_press_for_options">TRYCK LÄNGE FÖR ALTERNATIV</string>
-    <string name="device_specific_backup">Säkerhetskopia för endast den här enheten</string>
     <string name="local_backup">Säkerhetskopiera lokalt</string>
     <string name="repeat_mode_reverse_list">Spela upp spellistan eller kanalvideorna i omvänd ordning</string>
     <string name="player_global_focus_desc">Denna funktion påverkar vilken knapp i spelaren som får fokus när du navigerar mellan spelarens knapprader</string>

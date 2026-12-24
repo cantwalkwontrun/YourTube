@@ -1,0 +1,5 @@
+<resources>
+    <string name="yt_offline_title">غير متصل</string>
+    <string name="yt_offline_help">تعذّر الاتصال بموقع YouTube. تحقّق من اتصالك بالإنترنت وأعِد المحاولة.</string>
+    <string name="yt_offline_retry">إعادة المحاولة</string>
+</resources>

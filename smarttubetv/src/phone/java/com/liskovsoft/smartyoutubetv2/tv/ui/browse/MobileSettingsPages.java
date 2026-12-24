@@ -16,7 +16,7 @@ final class MobileSettingsPages extends Dialog {
         {"Home & navigation","Home filters","Channel rules","Bottom navigation","Video menu","Appearance and accessibility"},
         {"Playback","Player, quality and audio","Playback speed","Touch controls and miniplayer","Captions","Playlist and autoplay","Comments and live chat"},
         {"Video enhancements","SponsorBlock","DeArrow"},
-        {"Devices & data","Nearby link","Downloads","History, network and background play","Import and export"},
+        {"Devices & data","Nearby link","Downloads","History, network and background play","Backup and sync","Import and export"},
         {"About YourTube","App updates","Version, licences and credits","Reset settings"}
     };
     static String title(String key){
@@ -41,6 +41,7 @@ final class MobileSettingsPages extends Dialog {
     private ScrollView current;
     MobileSettingsPages(Activity host){
         super(host,android.R.style.Theme_Material_NoActionBar);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         container=new FrameLayout(host);
         container.setBackgroundColor(0xff0d0e11);
         setContentView(container);
@@ -104,7 +105,7 @@ final class MobileSettingsPages extends Dialog {
     boolean render(String key,String[] choices,Click click,Map<Integer,String> categories,Map<Integer,String> sections){
         if(key==null || !isShowing())return false;
         if(!Arrays.asList("Home filters","Appearance","Search","Player controls","Playlist and autoplay",
-            "Comments and live chat","SponsorBlock","Video menu","Import and export","App updates","Nearby link","Reset settings").contains(key))return false;
+            "Comments and live chat","SponsorBlock","Video menu","Downloads","Import and export","App updates","Nearby link","Reset settings").contains(key))return false;
         LinearLayout list=new LinearLayout(getContext());list.setOrientation(LinearLayout.VERTICAL);
         for(int j=0;j<choices.length;j++){
             if(sections.containsKey(j)){
@@ -126,7 +127,6 @@ final class MobileSettingsPages extends Dialog {
                 label.setCompoundDrawablePadding(dp(14));
                 line.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color,20));
             }else SettingsIcons.attach(label,parts[0],dp(21),dp(16));
-            if(label.getCompoundDrawablesRelative()[0]==null)MenuIcons.attach(label,parts[0],dp(21),dp(16));
             line.addView(label,new LinearLayout.LayoutParams(0,-2,1));
             if(toggle){
                 androidx.appcompat.widget.SwitchCompat control=newSwitch(getContext());control.setChecked(value.endsWith("On"));

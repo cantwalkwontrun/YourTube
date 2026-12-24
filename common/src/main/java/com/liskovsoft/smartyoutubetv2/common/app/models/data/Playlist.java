@@ -137,7 +137,58 @@ public class Playlist {
         changed();
     }
 
+    // A Downloads session has its own order. Retain the streaming queue until
+    // the user switches back, without persisting account-specific video objects.
+    private List<Video> streaming;
+    private int streamingPosition;
+    private boolean streamingLoop;
+
+    public void openDownloads(List<Video> saved, Video selected) {
+        if (selected == null || !selected.playDownload || selected.downloadOwner == null) return;
+        if (streaming == null) {
+            streaming = new ArrayList<>(mPlaylist);
+            streamingPosition = mCurrentIndex;
+            streamingLoop = loopQueue;
+        }
+        mPlaylist.clear();
+        mCurrentIndex = -1;
+        loopQueue = false;
+        for (Video item : saved) {
+            if (!item.playDownload || item.offlineSegments == null ||
+                    !selected.downloadOwner.equals(item.downloadOwner)) continue;
+            if (item == selected) mCurrentIndex = mPlaylist.size();
+            mPlaylist.add(item);
+        }
+        if (mCurrentIndex < 0) {
+            mCurrentIndex = mPlaylist.size();
+            mPlaylist.add(selected);
+        }
+        selected.fromQueue = true;
+        changed();
+    }
+
+    public boolean inDownloads() { return streaming != null; }
+
+    public void beforePlayback(Video video) {
+        if (streaming == null || video == null || video.playDownload) return;
+        if (video.fromQueue) {
+            for (Video row : mPlaylist) if (row == video) return;
+        }
+        resumeStreamingQueue();
+    }
+
+    public void resumeStreamingQueue() {
+        if (streaming == null) return;
+        mPlaylist.clear();
+        mPlaylist.addAll(streaming);
+        streaming = null;
+        mCurrentIndex = streamingPosition;
+        loopQueue = streamingLoop;
+        changed();
+    }
+
     public void clear() {
+        streaming = null;
         mPlaylist.clear();
         mCurrentIndex = -1;
         changed();
@@ -219,6 +270,7 @@ public class Playlist {
                 if (sameId(video, mPlaylist.get(i))) mPlaylist.remove(i);
             }
         }
+        video.insertedDownload=video.playDownload && !inDownloads();
         mPlaylist.add(first ? start : mPlaylist.size(), video);
         changed();
         return true;
@@ -404,6 +456,17 @@ public class Playlist {
                     mPlaylist.subList(mCurrentIndex + 1, mPlaylist.size())));
         }
         return mUpcoming;
+    }
+
+    /** Clear only the displayed queue. A downloads session may have a separate saved stream queue. */
+    public boolean clearQueue(long expected, boolean keepPlaying) {
+        if (expected != mOrderRevision) return false;
+        Video playing = keepPlaying ? getCurrent() : null;
+        mPlaylist.clear();
+        if (playing != null) mPlaylist.add(playing);
+        mCurrentIndex = playing == null ? -1 : 0;
+        changed();
+        return true;
     }
 
     public void removeAllAfterCurrent() {

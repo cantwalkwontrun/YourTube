@@ -56,6 +56,27 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         MenuIcons.attach(t,name,dp(21),dp(12));
         t.setMinHeight(dp(54));PhoneMotion.responsive(t);t.setOnClickListener(v->run.run());list.addView(t,-1,-2);return t;
     }
+    private void decorate(TextView row,int icon,int end,boolean checked) {
+        if(row.getCompoundDrawablesRelative()[0]==null)
+            SettingsIcons.attachResource(row,icon,dp(22),dp(14));
+        android.graphics.drawable.Drawable mark=null;
+        if(end!=0){
+            mark=androidx.core.content.ContextCompat.getDrawable(host,end).mutate();
+            mark.setTint(checked?0xffff756a:0xffa6a6af);
+            mark.setBounds(0,0,dp(20),dp(20));
+        }
+        row.setCompoundDrawablesRelative(row.getCompoundDrawablesRelative()[0],null,mark,null);
+        row.setSelected(checked);
+    }
+    private CharSequence withDetail(CharSequence title,CharSequence detail) {
+        if(TextUtils.isEmpty(detail))return title;
+        SpannableStringBuilder text=new SpannableStringBuilder(title).append("\n");
+        int start=text.length();
+        text.append(detail);
+        text.setSpan(new android.text.style.RelativeSizeSpan(.85f),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new android.text.style.ForegroundColorSpan(0xffbebec6),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
     private boolean fullPage;
     private LinearLayout page(CharSequence title) {
         revision++;
@@ -121,20 +142,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             LinearLayout.LayoutParams grip=new LinearLayout.LayoutParams(dp(40),dp(4));
             grip.gravity=Gravity.CENTER_HORIZONTAL;
             commentSheet.addView(handle,0,grip);
-            OnTouchListener drag=new OnTouchListener(){
-                float start;
-                public boolean onTouch(View v,MotionEvent event){
-                    switch(event.getActionMasked()){
-                        case MotionEvent.ACTION_DOWN: start=event.getRawY();break;
-                        case MotionEvent.ACTION_MOVE: commentSheet.setTranslationY(Math.max(0,event.getRawY()-start));break;
-                        case MotionEvent.ACTION_UP:
-                            if(Math.abs(event.getRawY()-start)<android.view.ViewConfiguration.get(host).getScaledTouchSlop())v.performClick();
-                            if(commentSheet.getTranslationY()>dp(60)){goBack();return true;}
-                        case MotionEvent.ACTION_CANCEL: commentSheet.animate().translationY(0).setDuration(140).start();break;
-                    }
-                    return true;
-                }
-            };
+            OnTouchListener drag=PhoneMotion.dragSheet(commentSheet,dp(60),140,this::goBack);
             top.setOnTouchListener(drag);
             handle.setOnTouchListener(drag);
             commentSheet.setLayoutParams(new FrameLayout.LayoutParams(-1,-1,Gravity.BOTTOM));
@@ -150,12 +158,20 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
                             && (g.type==TYPE_RADIO_LIST || g.type==TYPE_CHECKBOX_LIST || g.type==TYPE_STRING_LIST)) {
                         OptionItem current=selected(g);
                         TextView row=action(list,g.title,()->items(page(g.title),g,this));
-                        if(g.type==TYPE_RADIO_LIST && current!=null){
+                        int icon=fullPage?SettingsIcons.generalIcon(host,g.title):0;
+                        if(icon!=0){
+                            decorate(row,icon,R.drawable.yt_pref_forward,false);
+                            if(current!=null)row.setText(withDetail(g.title,current.getTitle()));
+                        }else if(g.type==TYPE_RADIO_LIST && current!=null){
                             int position=list.indexOfChild(row);list.removeView(row);
                             LinearLayout pair=new LinearLayout(host);pair.setGravity(Gravity.CENTER_VERTICAL);
                             pair.addView(row,new LinearLayout.LayoutParams(0,-2,1));
                             TextView state=text(current.getTitle(),14,0xffbebec6);state.setMaxWidth(dp(150));
                             state.setOnClickListener(v->row.performClick());pair.addView(state);list.addView(pair,position);
+                            pair.setTag((Runnable)()->{
+                                OptionItem choice=selected(g);
+                                state.setText(choice==null?"":choice.getTitle());
+                            });
                         }
                     } else items(list,g,null);
                 }
@@ -173,7 +189,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         return image;
     }
     private OptionItem selected(OptionCategory g) {
-        if(choices.containsKey(g))return choices.get(g);
+        if(choices.containsKey(g) && g.options.contains(choices.get(g)))return choices.get(g);
         for(OptionItem o:g.options)if(o!=null && o.isSelected())return o;
         return null;
     }
@@ -183,6 +199,8 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             CharSequence name=TextUtils.isEmpty(o.getTitle())?g.title:o.getTitle();
             if(g.type==TYPE_LONG_TEXT){list.addView(text(name,16,-1));continue;}
             TextView t=action(list,name,()->{});
+            int icon=fullPage && (radio || g.type==TYPE_SINGLE_BUTTON)
+                    ? SettingsIcons.choiceIcon(host,g.title,name) : 0;
             androidx.appcompat.widget.SwitchCompat control=toggle?MobileSettingsPages.newSwitch(host):null;
             if(toggle){
                 list.removeView(t);
@@ -208,7 +226,15 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
                     control.setThumbTintList(android.content.res.ColorStateList.valueOf(checked?0xffff564b:0xffc2c2c5));
                     control.setTrackTintList(android.content.res.ColorStateList.valueOf(checked?0xff8c332e:0xff48484c));
                 }
-                t.setText(TextUtils.concat(name==null?"":name,radio && checked?"  ✓":""));
+                if(icon!=0){
+                    int mark=radio?(checked?R.drawable.yt_action_check:0):R.drawable.yt_pref_forward;
+                    decorate(t,icon,mark,radio && checked);
+                    String label=name.toString();
+                    int split=label.lastIndexOf(" (");
+                    if((icon==R.drawable.yt_pref_mini || icon==R.drawable.yt_pref_volume)
+                            && split>0 && label.endsWith(")"))
+                        t.setText(withDetail(label.substring(0,split),label.substring(split+2,label.length()-1)));
+                }else t.setText(TextUtils.concat(name==null?"":name,radio && checked?"  ✓":""));
                 t.setTextColor(radio&&checked?0xffff756a:-1);
             };
             ((View)(toggle?t.getParent():t)).setTag(update);update.run();

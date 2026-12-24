@@ -50,6 +50,11 @@ internal open class WatchNextService {
     private val mAppService = AppService.instance()
 
     // Reading an avatar must never run the playback subscription reconciliation.
+    // Background card enrichment must never reconcile subscriptions.
+    fun getCardMetadata(videoId: String): MediaItemMetadata? =
+        getWatchNext(videoId, null, 0, null)?.let { MediaItemMetadataImpl(it) }
+            ?.takeIf { it.getVideoId().isNullOrEmpty() || it.getVideoId() == videoId }
+
     fun getCardAvatar(videoId: String, channelId: String?): String? {
         val known = validCardChannel(channelId) ?: CardChannels.cached(videoId)
         if (known != null) {

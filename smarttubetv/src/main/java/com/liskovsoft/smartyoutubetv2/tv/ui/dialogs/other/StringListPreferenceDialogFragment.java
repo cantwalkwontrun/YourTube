@@ -66,7 +66,7 @@ public class StringListPreferenceDialogFragment extends LeanbackListPreferenceDi
         public void onBindViewHolder(ViewHolder holder, int position) {
             holder.getWidgetView().setChecked(
                     mSelections.contains(mEntryValues[position].toString()));
-            holder.getTitleView().setText(mEntries[position]);
+            holder.bindTitle(mEntries[position]);
         }
     }
 }

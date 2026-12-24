@@ -97,6 +97,10 @@ public final class BackupStore {
     }
 
     private static void validateXml(File file) throws IOException {
+        validateXml(file, null);
+    }
+
+    private static void validateXml(File file, Map<String, String> strings) throws IOException {
         // Android shared preferences are UTF-8 XML maps. Do not resolve external entities.
         try {
             DefaultHandler handler = new DefaultHandler() {
@@ -104,6 +108,8 @@ public final class BackupStore {
                 private int depth;
                 private boolean inSet;
                 private boolean inString;
+                private String current;
+                private final StringBuilder text = new StringBuilder();
 
                 @Override public void startElement(String uri, String local, String name, Attributes attrs) throws SAXException {
                     String tag = name.isEmpty() ? local : name;
@@ -122,6 +128,12 @@ public final class BackupStore {
                         if ((flag && !"boolean".equals(tag)) || (text && !"string".equals(tag)))
                             throw new SAXException("Wrong preference type");
                     }
+                    if ("media_service_account_data".equals(key) && !"string".equals(tag))
+                        throw new SAXException("Invalid account type");
+                    if (strings != null && "string".equals(tag)) {
+                        current = key;
+                        text.setLength(0);
+                    }
                     String value = attrs.getValue("value");
                     switch (tag) {
                         case "set": inSet = true; break;
@@ -137,11 +149,16 @@ public final class BackupStore {
                 }
 
                 @Override public void characters(char[] chars, int start, int length) throws SAXException {
+                    if (current != null) text.append(chars, start, length);
                     if (!inString) for (int i = start; i < start + length; i++)
                         if (!Character.isWhitespace(chars[i])) throw new SAXException("Unexpected text");
                 }
 
                 @Override public void endElement(String uri, String local, String name) {
+                    if (current != null) {
+                        strings.put(current, text.toString());
+                        current = null;
+                    }
                     inString = false;
                     if (depth == 2) inSet = false;
                     depth--;
@@ -237,7 +254,8 @@ public final class BackupStore {
         }
     }
 
-    static void publish(File staged, File target) throws IOException {
+    // Imports can replace the source while restore is validating or copying it.
+    static synchronized void publish(File staged, File target) throws IOException {
         File old = new File(target.getParentFile(), "." + target.getName() + ".yt-old");
         if (old.exists() && !target.exists()) require(old.renameTo(target));
         if (old.exists()) discard(old);
@@ -271,7 +289,55 @@ public final class BackupStore {
         require(!journal.exists());
     }
 
+    // Preserve unrelated files for partial XML-only imports, but replace
+    // shadowing file values in the same transaction as the imported XML.
+    static final class UnsupportedAccounts extends IOException {}
+
+    private static void migrateLegacy(File root, File stage, Set<String> dirs, boolean settingsOnly) throws IOException {
+        for (File xml : children(new File(stage, "new/shared_prefs"))) {
+            String path = xml.getName().endsWith(PREF_SUFFIX) ? "files/app_prefs" :
+                    xml.getName().equals("yt_service_prefs.xml") ? "files/yt_service_prefs" :
+                    xml.getName().equals("com.liskovsoft.sharedutils.prefs.GlobalPreferences.xml") ? "files/global_prefs" : null;
+            if (path == null || dirs.contains(path) || (settingsOnly && !path.equals("files/app_prefs"))) continue;
+            Map<String, String> values = new HashMap<>();
+            validateXml(xml, values);
+            if (values.isEmpty()) continue;
+            File live = new File(root, path), dest = new File(stage, "new/" + path);
+            mkdir(dest);
+            if (live.exists()) for (File file : children(live)) {
+                if (!file.getName().endsWith(".tmp")) copyFile(file, new File(dest, file.getName()));
+            }
+            boolean copied = false;
+            for (Map.Entry<String, String> entry : values.entrySet()) {
+                String key = entry.getKey();
+                // GeneralData contains both protection records and Child mode, including profile variants.
+                if (settingsOnly && ("accounts_data".equals(key) || "media_service_account_data".equals(key)
+                        || "general_data".equals(key) || key.endsWith("_general_data"))) continue;
+                if (key.startsWith("yt_owner_") || key.equals("last_profile_name") || key.equals("web_proxy_uri")
+                        || key.equals("yt_legacy_profile")) continue;
+                require(!key.isEmpty() && !key.equals(".") && !key.equals("..") && !key.contains("/")
+                        && key.indexOf(92) < 0 && !key.endsWith(".tmp"));
+                String value = entry.getValue();
+                if ("media_service_account_data".equals(key) && !" ".equals(value)) {
+                    for (String record : value.split("%AR%", -1)) {
+                        String[] fields = record.split("%OB%", -1);
+                        if (fields.length < 5 || !("true".equals(fields[3]) || "false".equals(fields[3]))
+                                || fields[4].isEmpty() || "null".equals(fields[4])) throw new UnsupportedAccounts();
+                    }
+                }
+                copy(new ByteArrayInputStream(value.getBytes("UTF-8")), new File(dest, key));
+                copied = true;
+            }
+            if (settingsOnly) require(copied);
+            dirs.add(path);
+        }
+    }
+
     static synchronized void restore(File source, File root, String packageName) throws IOException {
+        restore(source, root, packageName, false);
+    }
+
+    static synchronized void restore(File source, File root, String packageName, boolean settingsOnly) throws IOException {
         require(source != null && source.isDirectory());
         recover(root);
         Properties entries = validate(source);
@@ -294,6 +360,15 @@ public final class BackupStore {
                 File dest = new File(stage, "new/" + path + "/" + name);
                 copyFile(new File(source, key), dest);
                 require(entries.getProperty(key).equals(digest(new FileInputStream(dest))));
+            }
+            boolean legacy = !new File(source, CHECKSUMS).exists();
+            if (settingsOnly) require(legacy && dirs.size() == 1 && dirs.contains("shared_prefs"));
+            if (legacy) migrateLegacy(root, stage, dirs, settingsOnly);
+            // Settings-only recovery swaps only file-backed app settings. Leave
+            // local account files, PINs, ownership mappings and all XML in place.
+            if (settingsOnly) {
+                dirs.remove("shared_prefs");
+                require(dirs.size() == 1 && dirs.contains("files/app_prefs"));
             }
             // Retain preferences not owned by the backup, including device-local identity.
             File shared = new File(root, "shared_prefs");

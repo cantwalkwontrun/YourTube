@@ -538,7 +538,6 @@
     <string name="preferred_dns">DNS pilihan</string>
     <string name="prefer_ipv4_desc">Boleh membetulkan keadaan apabila aplikasi tidak berfungsi langsung.\nNota. Boleh menyebabkan hang dan ranap (terutamanya pada peranti Android 8 atau Dune HD)</string>
     <string name="long_press_for_options">TEKAN LAMA UNTUK PILIHAN</string>
-    <string name="device_specific_backup">Sandaran untuk peranti ini sahaja</string>
     <string name="local_backup">Sandaran setempat</string>
     <string name="repeat_mode_reverse_list">Mainkan video senarai main atau saluran dalam susunan terbalik</string>
     <string name="player_global_focus_desc">Ciri ini mempengaruhi butang pemain yang akan menerima fokus semasa menavigasi antara baris butang pemain</string>

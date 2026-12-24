@@ -176,6 +176,9 @@ public final class FeedOptions {
     }
     float progress(Video v) {
         VideoStateService.State local = history.getByVideoId(v.videoId);
+        return progress(v,local);
+    }
+    private float progress(Video v, VideoStateService.State local) {
         return FeedFilter.progress(v.percentWatched,local == null ? 0 : local.positionMs,
                 local == null ? -1 : local.durationMs,v.getDurationMs());
     }
@@ -184,11 +187,22 @@ public final class FeedOptions {
         return FeedFilter.uploadText(v.mediaItem == null ? null : v.mediaItem.getProductionDate(),
                 v.secondTitle == null ? null : v.secondTitle.toString());
     }
+    Map<String, VideoStateService.State> progressSnapshot() {
+        Map<String, VideoStateService.State> states = new HashMap<>();
+        for (VideoStateService.State state : history.getStates()) {
+            String id = state.video.videoId;
+            if (!states.containsKey(id)) states.put(id,state);
+        }
+        return states;
+    }
     boolean accept(Video v, long now) {
+        return accept(v,now,null);
+    }
+    boolean accept(Video v, long now, Map<String, VideoStateService.State> states) {
         if (!home.accepts(v.mediaItem==null ? null : v.mediaItem.getContentLabels(),v.badge,v.homeShelfTitle!=null?v.homeShelfTitle:v.getGroupTitle(),
                 v.author,v.secondTitle,v.playlistId,v.itemType==com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST,
                 v.isMovie,v.isLiveEnd)) return false;
-        float progress = progress(v);
+        float progress = states==null ? progress(v) : progress(v,states.get(v.videoId));
         // A shared Home rule is a fallback. An explicit profile threshold takes precedence.
         if (f.hiddenBySharedProgress(
                 com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().isContentHidden(
@@ -227,7 +241,7 @@ public final class FeedOptions {
             boolean needsId=id.startsWith("name:") && rule.optInt("age")>0;
             labels.add((name.isEmpty()?id:name)+"  ·  "+(needsId?"Needs channel ID":rule.optBoolean("enabled",true)?channelAgeLabel(rule):"Disabled"));
         }
-        YourTubeDialog.Builder dialog = new YourTubeDialog.Builder(ctx).setTitle("Channel rules");
+        YourTubeDialog.Builder dialog = new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle("Channel rules");
         if (!channels.isEmpty()) {
             List<String> ids=new ArrayList<>(channels.keySet());
             Collections.sort(ids,(a,b)->channels.get(a).compareToIgnoreCase(channels.get(b)));
@@ -235,7 +249,7 @@ public final class FeedOptions {
             for (String id:ids) names.add(channels.get(id));
             dialog.setPositiveButton("Choose a channel",(d,i)->{
                 if (!access.allowed()) return;
-                new YourTubeDialog.Builder(ctx).setTitle("Choose a channel")
+                new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle("Choose a channel")
                     .setItems(names.toArray(new String[0]),(picker,index)->{
                         if (access.allowed() && names.get(index).equals(channels.get(ids.get(index))))
                             edit(ctx,ids.get(index),names.get(index),access,done);
@@ -260,7 +274,7 @@ public final class FeedOptions {
                 TextUtils.equals(previous,prefs.getProfileData(KEY)) &&
                 owner==com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount();
         if (id.startsWith("name:")) {
-            new YourTubeDialog.Builder(ctx).setTitle(name)
+            new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle(name)
                 .setMessage("This older rule uses a name. Only full blocks still apply. To set an age limit, add a rule from a Home video.")
                 .setItems(new String[]{"Remove rule"},(d,i)->{
                     if (current.allowed() && rules.optJSONObject(id)==existing) {
@@ -284,7 +298,7 @@ public final class FeedOptions {
         }
         String status=existing==null ? "" : " · "+channelAgeLabel(existing);
         if (existing!=null && !existing.optBoolean("enabled",true)) status+=" (disabled)";
-        YourTubeDialog.Builder editor=new YourTubeDialog.Builder(ctx).setTitle(name+" · Uploads"+status);
+        YourTubeDialog.Builder editor=new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle(name+" · Uploads"+status);
         editor.setSelectedIndex(selected).setItems(choices,(d,i) -> {
             if (!current.allowed()) {
                 Toast.makeText(ctx,"Settings changed. Reopen channel rules.",Toast.LENGTH_SHORT).show();

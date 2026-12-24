@@ -1,0 +1,8 @@
+<resources>
+    <plurals name="phone_downloads_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="download_remember_choice">Remember my settings</string>
+    <string name="download_size_choice">%1$s\u2003%2$s</string>
+</resources>

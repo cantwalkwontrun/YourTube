@@ -537,7 +537,6 @@
     <string name="preferred_dns">Pageidaujamas DNS</string>
     <string name="prefer_ipv4_desc">Gali išspręsti situacijas, kai programa visiškai neveikia.\nPastaba. Gali sukelti strigimų ir lūžių (ypač „Android 8“ įrenginiuose ar „Dune HD“)</string>
     <string name="long_press_for_options">ILGAI SPAUSKITE PARINKTIMS</string>
-    <string name="device_specific_backup">Atsarginė kopija tik šiam įrenginiui</string>
     <string name="local_backup">Vietinė atsarginė kopija</string>
     <string name="repeat_mode_reverse_list">Groti grojaraščio ar kanalo vaizdo įrašus atvirkštine tvarka</string>
     <string name="player_global_focus_desc">Ši funkcija veikia, kuris grotuvo mygtukas gaus fokusą naršant tarp grotuvo mygtukų eilučių</string>

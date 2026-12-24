@@ -522,7 +522,6 @@
     <string name="pinned_channel_rows">عرض القناة المثبتة في شكل صفوف</string>
     <string name="prefer_ipv4_desc">قد يعمل على إصلاح المواقف التي لا يعمل فيها التطبيق على الإطلاق.\nملاحظة: قد يتسبب في حدوث تعطلات وأخطاء (خاصة على أجهزة Android 8 أو Dune HD)</string>
     <string name="long_press_for_options">اضغط ضغطة طويلة للوصول إلى الخيارات</string>
-    <string name="device_specific_backup">النسخ الاحتياطي لهذا الجهاز فقط</string>
     <string name="local_backup">النسخ الاحتياطي المحلي</string>
     <string name="repeat_mode_reverse_list">تشغيل الفيديوهات في قائمة التشغيل أو القناة بترتيب عكسي</string>
     <string name="player_global_focus_desc">تؤثر هذه الميزة على زر المشغل الذي سيحصل على التركيز عند التنقل بين صفوف أزرار المشغل</string>

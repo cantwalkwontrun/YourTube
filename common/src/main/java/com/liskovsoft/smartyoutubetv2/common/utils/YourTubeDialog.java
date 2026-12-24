@@ -70,15 +70,15 @@ public final class YourTubeDialog extends Dialog {
         b.setText(label);
         b.setMinWidth(0);
         b.setMinHeight(0);
-        b.setMinimumHeight(px(54));
+        b.setMinimumHeight(px(55));
         b.setMinimumWidth(0);
         if (Build.VERSION.SDK_INT>=21) b.setStateListAnimator(null);
         YourTubeMotion.responsive(b,false);
         b.setFocusable(true);
         b.setGravity(Gravity.CENTER_VERTICAL | (choice?Gravity.START:Gravity.CENTER_HORIZONTAL));
         b.setTextSize(TypedValue.COMPLEX_UNIT_PX,px(18)*font);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        int horizontal=px(choice?14:16);
+        b.setTypeface(choice&&!highContrast?Typeface.DEFAULT:Typeface.DEFAULT_BOLD);
+        int horizontal=px(choice?6:14);
         b.setPadding(horizontal,px(7),horizontal,px(7));
         b.setSingleLine(false);
         b.setMaxLines(2);
@@ -87,8 +87,9 @@ public final class YourTubeDialog extends Dialog {
         b.setTextColor(WHITE);
         StateListDrawable fill=new StateListDrawable();
         fill.addState(new int[]{android.R.attr.state_pressed},shape(PRESS_FILL,10,0));
-        fill.addState(new int[]{android.R.attr.state_focused},shape(FOCUS_FILL,10,0));
-        fill.addState(new int[0],shape(highContrast?0xff090a0d:0xff292c34,10,highContrast?0xff717988:0));
+        fill.addState(new int[]{android.R.attr.state_focused},shape(FOCUS_FILL,10,highContrast?WHITE:0));
+        fill.addState(new int[]{android.R.attr.state_hovered},shape(PRESS_FILL,10,0));
+        fill.addState(new int[0],new ColorDrawable(Color.TRANSPARENT));
         b.setBackground(fill);
         b.setOnClickListener(v->{
             dismiss();
@@ -144,6 +145,7 @@ public final class YourTubeDialog extends Dialog {
         ctx=config.context;
         YourTubeAppearance appearance=YourTubeAppearance.get(ctx);
         boolean mobile="app.yourtube.mobile".equals(ctx.getPackageName());
+        if(mobile)setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         scale=mobile ? ctx.getResources().getDisplayMetrics().density*.88f : YourTubeAppearance.factor(ctx,appearance.layout);
         font=mobile ? ctx.getResources().getConfiguration().fontScale *
             ("1".equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(ctx).getProfileData("mobile.v1.large"))?1.15f:1f)
@@ -156,7 +158,7 @@ public final class YourTubeDialog extends Dialog {
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         sheet=new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(shape(highContrast?Color.BLACK:0xff181a21,20,highContrast?WHITE:0xff383b46));
+        sheet.setBackground(shape(highContrast?Color.BLACK:0xff181a21,20,highContrast?WHITE:0));
         sheet.setPadding(px(26),px(21),px(26),px(23));
         TextView logo=text("YourTube",18,WHITE,true);
         logo.setCompoundDrawablesWithIntrinsicBounds(null,null,null,null);
@@ -199,12 +201,13 @@ public final class YourTubeDialog extends Dialog {
         java.util.List<Button> choices=new java.util.ArrayList<>();
         if(config.items!=null) for(int i=0;i<config.items.length;i++) {
             boolean selected=i==config.selected;
-            Button choice=action(selected?"✓   "+config.items[i]:config.items[i],i,config.choice,true);
-            if(actionIcon!=null)actionIcon.attach(choice,config.items[i],px(23),px(12));
+            Button choice=action(selected?TextUtils.concat("✓   ",config.items[i]):config.items[i],i,config.choice,true);
+            ActionIcon icon=config.itemIcon!=null?config.itemIcon:actionIcon;
+            if(icon!=null)icon.attach(choice,config.items[i],px(23),px(12));
             choice.setSelected(selected);
             if (selected) choice.setContentDescription(config.items[i]);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
-            lp.bottomMargin=px(6);
+            if(grid)lp.bottomMargin=px(6);
             choices.add(choice);
             if(grid){
                 if(i%2==0){
@@ -234,7 +237,7 @@ public final class YourTubeDialog extends Dialog {
                     LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)getChildAt(i).getLayoutParams();
                     lp.width=stack?MATCH_PARENT:WRAP_CONTENT;
                     lp.leftMargin=stack?0:px(9);
-                    lp.topMargin=px(stack && i>0?6:20);
+                    lp.topMargin=px(stack && i>0?2:10);
                 }
                 super.onMeasure(w,h);
             }
@@ -255,13 +258,13 @@ public final class YourTubeDialog extends Dialog {
                 button.setMinimumWidth(target);
             }
             lp.leftMargin=px(9);
-            lp.topMargin=px(20);
+            lp.topMargin=px(10);
             footer.addView(button,lp);
         }
         if(!buttons.isEmpty()) sheet.addView(footer,MATCH_PARENT,WRAP_CONTENT);
         FrameLayout bounds=new FrameLayout(ctx) {
             @Override protected void onMeasure(int width,int height) {
-                int limit=Math.min(MeasureSpec.getSize(height),px(592));
+                int limit=Math.min(MeasureSpec.getSize(height),px(mobile?820:656));
                 super.onMeasure(width,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST));
             }
         };
@@ -278,10 +281,11 @@ public final class YourTubeDialog extends Dialog {
         }else bounds.addView(sheet,MATCH_PARENT,WRAP_CONTENT);
         setContentView(bounds);
         // Installing the decor applies the theme's default window animation.
-        if(appearance.reduceMotion) w.setWindowAnimations(0);
-        boolean phone="app.yourtube.mobile".equals(getContext().getPackageName());
-        if(phone) w.setGravity(android.view.Gravity.BOTTOM);
-        w.setLayout(phone?android.view.ViewGroup.LayoutParams.MATCH_PARENT:px(664),WRAP_CONTENT);
+        if(!YourTubeMotion.enabled(bounds)) w.setWindowAnimations(0);
+        if(mobile) w.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        int mobileWidth=ctx.getResources().getConfiguration().screenWidthDp>640
+                ?Math.round(640*ctx.getResources().getDisplayMetrics().density):MATCH_PARENT;
+        w.setLayout(mobile?mobileWidth:px(664),WRAP_CONTENT);
         if(config.items!=null && config.items.length>0) {
             int requested=config.focused>=0?config.focused:config.selected;
             int selected=requested>=0 && requested<config.items.length?requested:0;
@@ -329,6 +333,8 @@ public final class YourTubeDialog extends Dialog {
         CharSequence title,message;
         View content;
         CharSequence[] items;
+        private ActionIcon itemIcon;
+        public Builder setItemIcon(ActionIcon icon){itemIcon=icon;return this;}
         int selected=-1,focused=-1;
         Runnable back;
         boolean compactChoices;

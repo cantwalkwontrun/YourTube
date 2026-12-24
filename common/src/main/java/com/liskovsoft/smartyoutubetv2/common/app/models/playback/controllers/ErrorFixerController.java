@@ -281,6 +281,11 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             disableSubtitles();
             restartEngine = false;
         } else if (type == PlayerEventListener.ERROR_TYPE_RENDERER && rendererIndex == PlayerEventListener.RENDERER_INDEX_VIDEO) {
+            if (getPlayerData().getTempVideoFormat()==FormatItem.VIDEO_FHD_AVC_30) {
+                // A second renderer failure cannot be fixed by the same reload.
+                if (getPlayer()!=null) getPlayer().setPlayWhenReady(false);
+                return;
+            }
             getPlayerData().setTempVideoFormat(FormatItem.VIDEO_FHD_AVC_30);
             if (getPlayerTweaksData().isSWDecoderForced()) {
                 getPlayerTweaksData().setSWDecoderForced(false);

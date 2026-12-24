@@ -4,7 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
-import android.os.Build;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.text.Layout;
 import android.text.TextUtils.TruncateAt;
 import android.util.AttributeSet;
@@ -12,7 +12,6 @@ import android.view.Choreographer;
 import android.view.Choreographer.FrameCallback;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -35,7 +34,7 @@ public class MarqueeTextViewCompat extends TextView {
     private static final float DEFAULT_SPEED = ORIGINAL_SPEED * 2;
     private static final float BASE_FPS = 60f;
 
-    private int mFps = 60;
+    private long mLastFrame;
 
     private boolean mIsTextFullyVisible = true;
 
@@ -50,14 +49,18 @@ public class MarqueeTextViewCompat extends TextView {
     private final FrameCallback mFrameCallback = new FrameCallback() {
         @Override
         public void doFrame(long frameTimeNanos) {
-            if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) {
-                mLeftX += BASE_FPS / mFps * mSpeed;
-            } else {
-                mLeftX -= BASE_FPS / mFps * mSpeed;
+            if (isStaticMode()) {
+                stopScroll();
+                mLeftX = 0;
+                invalidate();
+                return;
             }
-
-            //invalidate();
-            postInvalidateOnAnimation();
+            // Preserve speed across variable refresh rates without leaping after a stall.
+            long elapsed = mLastFrame == 0 ? 0 : Math.min(64_000_000L, frameTimeNanos - mLastFrame);
+            mLastFrame = frameTimeNanos;
+            float advance = elapsed * (BASE_FPS / 1_000_000_000f) * mSpeed;
+            mLeftX += getLayoutDirection() == LAYOUT_DIRECTION_RTL ? advance : -advance;
+            invalidate();
             Choreographer.getInstance().postFrameCallback(this);
         }
     };
@@ -168,7 +171,6 @@ public class MarqueeTextViewCompat extends TextView {
 
             mLaidOut = true;
 
-            updateFps();
             updateTextFullyVisible();
             updateMarquee();
         }
@@ -228,16 +230,6 @@ public class MarqueeTextViewCompat extends TextView {
             );
             mTextView.draw(canvas);
             canvas.restoreToCount(save2);
-        }
-    }
-
-    private void updateFps() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            mFps = (int) getContext().getDisplay().getRefreshRate();
-        } else {
-            WindowManager windowManager =
-                    (WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE);
-            mFps = (int) windowManager.getDefaultDisplay().getRefreshRate();
         }
     }
 
@@ -358,9 +350,11 @@ public class MarqueeTextViewCompat extends TextView {
 
     public void setMarqueeSpeedFactor(float factor) {
         mSpeed = dpToPx(ORIGINAL_SPEED * factor, getContext());
+        updateMarquee();
     }
 
     private void stopScroll() {
+        mLastFrame = 0;
         if (mFrameCallback != null) {
             Choreographer.getInstance().removeFrameCallback(mFrameCallback);
         }
@@ -387,7 +381,8 @@ public class MarqueeTextViewCompat extends TextView {
         return !mIsMarqueeEnabled
                 || isTextFullyVisible()
                 || !(isFocused() || isSelected())
-                || (!mAttached || !mLaidOut || !isShown());
+                || !mAttached || !mLaidOut || !isShown() || getWindowVisibility() != VISIBLE
+                || mSpeed <= 0 || !YourTubeMotion.enabled(this);
     }
 
     private boolean isTextFullyVisible() {
@@ -407,6 +402,25 @@ public class MarqueeTextViewCompat extends TextView {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mAttached = true;
+        updateMarquee();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (mAttached) updateMarquee();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (mAttached) updateMarquee();
+    }
+
+    @Override
+    protected void onFocusChanged(boolean focused, int direction, android.graphics.Rect previous) {
+        super.onFocusChanged(focused, direction, previous);
+        if (mAttached) updateMarquee();
     }
 
     @Override

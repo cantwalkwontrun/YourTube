@@ -7,6 +7,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CinemaAccessibilityTest {
+    @Test public void physicalArrowsMirrorRowsButKeepChronologicalSeeking() {
+        for(boolean right:new boolean[]{false,true}) {
+            int direction=right?1:-1;
+            assertEquals(direction,CinemaPolicy.horizontalStep(right,false,false));
+            assertEquals(-direction,CinemaPolicy.horizontalStep(right,true,false));
+            assertEquals(direction,CinemaPolicy.horizontalStep(right,true,true));
+        }
+    }
+
     @Test public void explorationAndManualTimeoutPreventAutoHide() {
         assertEquals(0,CinemaPolicy.timeoutMillis(0,60000,false));
         assertEquals(0,CinemaPolicy.timeoutMillis(2,60000,true));

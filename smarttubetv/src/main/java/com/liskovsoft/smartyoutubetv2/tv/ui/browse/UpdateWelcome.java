@@ -41,7 +41,14 @@ final class UpdateWelcome {
         panel.addView(title);
         splash.setContentView(panel);
         panel.setOnClickListener(v->splash.dismiss());
-        splash.setOnKeyListener((dialog,key,event)->{dialog.dismiss();return true;});
+        boolean mobile="app.yourtube.mobile".equals(host.getPackageName());
+        if(mobile)splash.setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        splash.setOnKeyListener((dialog,key,event)->{
+            if(mobile && (key==android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+                    key==android.view.KeyEvent.KEYCODE_VOLUME_DOWN))return NearbyLink.volumeKey(event);
+            dialog.dismiss();
+            return true;
+        });
         splash.show();
         if (YourTubeMotion.enabled(panel)) {
             panel.setAlpha(0f);

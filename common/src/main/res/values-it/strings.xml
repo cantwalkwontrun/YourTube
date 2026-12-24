@@ -535,7 +535,6 @@
     <string name="pinned_channel_rows">Mostra il canale bloccato come righe</string>
     <string name="prefer_ipv4_desc">Potrebbe risolvere situazioni in cui l\'app non funziona affatto.\nNota: potrebbe causare blocchi e arresti anomali (specialmente su dispositivi Android 8 o Dune HD)</string>
     <string name="long_press_for_options">PREMI A LUNGO PER LE OPZIONI</string>
-    <string name="device_specific_backup">Backup solo per questo dispositivo</string>
     <string name="local_backup">Backup locale</string>
     <string name="repeat_mode_reverse_list">Riproduci la playlist o i video dei canali in ordine inverso</string>
     <string name="player_global_focus_desc">Questa funzione determina quale pulsante del lettore riceverà la messa a fuoco durante la navigazione tra le righe dei pulsanti del lettore</string>

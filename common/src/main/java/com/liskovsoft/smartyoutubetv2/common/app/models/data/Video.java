@@ -42,8 +42,9 @@ public final class Video {
     private static final String BLACK_PLACEHOLDER_URL = "https://via.placeholder.com/1280x720/000000/000000";
     public int id;
     public String title;
-    public transient boolean playDownload;
+    public transient boolean playDownload, insertedDownload;
     public transient String downloadOwner;
+    public transient String downloadHandle;
     public transient boolean offlineSkipsAvailable;
     public transient java.util.List<com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment> offlineSegments;
     public String deArrowTitle, unlocalizedTitle;
@@ -64,6 +65,7 @@ public final class Video {
     public String cardImageUrl;
     public String altCardImageUrl;
     public String author;
+    public boolean isAuthorVerified;
     public transient String authorImageUrl;
     public String badge;
     public String previewUrl;
@@ -151,6 +153,7 @@ public final class Video {
         video.bgImageUrl = item.getBackgroundImageUrl();
         video.cardImageUrl = item.getCardImageUrl();
         video.author = item.getAuthor();
+        video.isAuthorVerified = item.isAuthorVerified();
         video.percentWatched = item.getPercentWatched();
         video.startTimeSeconds = item.getStartTimeSeconds();
         video.badge = item.getBadgeText();
@@ -178,7 +181,9 @@ public final class Video {
         video.id = item.id;
         video.title = item.title;
         video.playDownload=item.playDownload;
+        video.insertedDownload=item.insertedDownload;
         video.downloadOwner=item.downloadOwner;
+        video.downloadHandle=item.downloadHandle;
         video.offlineSkipsAvailable=item.offlineSkipsAvailable;
         video.offlineSegments=item.offlineSegments;
         video.category = item.category;
@@ -189,6 +194,7 @@ public final class Video {
         video.bgImageUrl = item.bgImageUrl;
         video.cardImageUrl = item.cardImageUrl;
         video.author = item.author;
+        video.isAuthorVerified = item.isAuthorVerified;
         video.authorImageUrl = item.authorImageUrl;
         video.percentWatched = item.percentWatched;
         video.badge = item.badge;
@@ -260,8 +266,11 @@ public final class Video {
             Video video = (Video) obj;
 
             if (this == video) return true;
-            if (itemType != video.itemType || isMix() != video.isMix()) return false;
-            if (videoId != null || video.videoId != null) return java.util.Objects.equals(videoId, video.videoId);
+            // History restoration compares every new entry against earlier entries.
+            // Reject unrelated IDs before inspecting badges and playlist metadata.
+            if (itemType != video.itemType || !java.util.Objects.equals(videoId, video.videoId)) return false;
+            if (isMix() != video.isMix()) return false;
+            if (videoId != null) return true;
             if (playlistId != null || video.playlistId != null) return java.util.Objects.equals(playlistId, video.playlistId);
             return hashCode() == video.hashCode() && java.util.Objects.equals(channelId, video.channelId)
                     && java.util.Objects.equals(reloadPageKey, video.reloadPageKey)
@@ -312,6 +321,11 @@ public final class Video {
 
     public String getTitle() {
         return deArrowTitle != null ? deArrowTitle : unlocalizedTitle != null ? unlocalizedTitle : title;
+    }
+
+    /** Source title before translated or community display overrides. */
+    public String getSourceTitle() {
+        return metadataTitle == null || metadataTitle.isEmpty() ? title : metadataTitle;
     }
 
     public String getTitleFull() {
@@ -474,7 +488,8 @@ public final class Video {
         result.category = Helpers.parseStr(split[1]);
         result.title = Helpers.parseStr(split[2]);
         result.videoId = Helpers.parseStr(split[3]);
-        //result.videoUrl = Helpers.parseStr(split[4]);
+        // Reuse the retired URL slot to keep playlists readable by earlier versions.
+        result.isAuthorVerified = "verified".equals(split[4]);
         result.playlistId = Helpers.parseStr(split[5]);
         result.channelId = Helpers.parseStr(split[6]);
         result.bgImageUrl = Helpers.parseStr(split[7]);
@@ -505,7 +520,7 @@ public final class Video {
     @NonNull
     @Override
     public String toString() {
-        return Helpers.mergeObj(id, category, title, videoId, null, playlistId, channelId, bgImageUrl, cardImageUrl,
+        return Helpers.mergeObj(id, category, title, videoId, isAuthorVerified ? "verified" : null, playlistId, channelId, bgImageUrl, cardImageUrl,
                 null, playlistParams, sectionId, getReloadPageKey(), itemType, secondTitle, previewUrl, percentWatched,
                 metadataTitle, metadataSecondTitle, badge, isLive, channelGroupId, searchQuery);
     }
@@ -773,7 +788,8 @@ public final class Video {
     }
 
     public void sync(MediaItemMetadata metadata) {
-        if (metadata == null) {
+        if (metadata == null || (videoId != null && !videoId.isEmpty() && metadata.getVideoId() != null &&
+                !metadata.getVideoId().isEmpty() && !videoId.equals(metadata.getVideoId()))) {
             return;
         }
 
@@ -799,6 +815,9 @@ public final class Video {
         }
         if (!TextUtils.isEmpty(metadata.getChannelId()) &&
                 (metadata.getVideoId() == null || videoId == null || videoId.equals(metadata.getVideoId()))) {
+            if (!TextUtils.isEmpty(channelId) && !metadata.getChannelId().equals(channelId)) {
+                isAuthorVerified = false;
+            }
             channelId = metadata.getChannelId();
         }
         nextMediaItem = findNextVideo(metadata);
@@ -812,6 +831,7 @@ public final class Video {
         author = metadata.getAuthor();
         if (metadata.getVideoId() == null || metadata.getVideoId().equals(videoId)) {
             authorImageUrl = metadata.getAuthorImageUrl();
+            isAuthorVerified |= metadata.isAuthorVerified();
         }
         // Watch Next often omits the runtime already supplied by the browse card.
         long runtime = metadata.getDurationMs();

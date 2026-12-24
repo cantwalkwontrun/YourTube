@@ -112,7 +112,8 @@ internal data class VideoOwnerItem(
     val subscriberCountText: TextItem?,
     val subscriptionButton: SubscriptionButton?,
     val subscribeButton: SubscribeButton?,
-    val navigationEndpoint: NavigationEndpointItem?
+    val navigationEndpoint: NavigationEndpointItem?,
+    val badges: List<VideoItem.BadgeItem?>? = null
 ) {
     data class SubscriptionButton(
             val subscribed: Boolean?

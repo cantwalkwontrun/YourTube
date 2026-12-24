@@ -54,17 +54,28 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
     private void initProfiles() {
         MediaServiceManager service = MediaServiceManager.instance();
         service.addAccountListener(this);
-        // GlobalPreferences restores accounts on a background thread. An empty
-        // selection here is not a sign-out event. Keep the saved scope until
-        // an account is available or the service explicitly selects guest.
         Account selected = service.getSelectedAccount();
-        if (selected != null && !selected.isEmpty()) selectProfile(selected);
+        if (selected != null && !selected.isEmpty()) {
+            selectProfile(selected);
+            profileReady = true;
+        }
+    }
+
+    private boolean profileReady;
+
+    public void reconcileStartupProfile() {
+        if (profileReady) return;
+        mListeners.forEach(ProfileChangeListener::beforeProfileChange);
+        selectProfile(MediaServiceManager.instance().getSelectedAccount());
+        profileReady = true;
+        onProfileChanged();
     }
 
     @Override
     public void onAccountChanged(Account account) {
         mListeners.forEach(ProfileChangeListener::beforeProfileChange);
         selectProfile(account);
+        profileReady = true;
         onProfileChanged();
     }
 
@@ -176,12 +187,23 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
     }
 
     private static String readFile(File file) throws IOException {
-        try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), Charset.forName("UTF-8"))) {
+        try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), Charset.forName("UTF-8").newDecoder())) {
             char[] buffer = new char[4096];
             StringBuilder result = new StringBuilder();
             for (int n; (n = reader.read(buffer)) != -1;) result.append(buffer, 0, n);
             return result.toString();
         }
+    }
+
+    // A missing PIN store is valid on a new installation. A failed read must
+    // never trigger legacy migration or a write of an empty password map.
+    synchronized String readAccounts() throws IOException {
+        File file = appFile("accounts_data");
+        if (file == null) throw new IOException();
+        if (file.exists()) return readFile(file);
+        File parent = file.getParentFile();
+        if (parent.exists() && (!parent.isDirectory() || !parent.canRead())) throw new IOException();
+        return getString("accounts_data", null);
     }
 
     public synchronized String readAppData(String key) {

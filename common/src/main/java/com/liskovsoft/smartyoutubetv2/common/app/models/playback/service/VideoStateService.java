@@ -11,7 +11,11 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.ProfileChangeListener;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class VideoStateService implements ProfileChangeListener {
     @SuppressLint("StaticFieldLeak")
@@ -23,6 +27,7 @@ public class VideoStateService implements ProfileChangeListener {
     // As one video might correspond to multiple Video objects.
     //private final Map<String, State> mStates = Helpers.createLRUMap(MAX_PERSISTENT_STATE_SIZE);
     private final List<State> mStates;
+    private final int mStateLimit;
     private final AppPrefs mPrefs;
     private static final String DELIM = "&si;";
     private boolean mIsHistoryBroken;
@@ -38,8 +43,8 @@ public class VideoStateService implements ProfileChangeListener {
     private VideoStateService(Context context) {
         mPrefs = AppPrefs.instance(context);
         mPrefs.addListener(this);
-        mStates = Helpers.createSafeLRUList(
-                Utils.isEnoughRam() ? HIGH_RAM_STATE_MAX_SIZE : LOW_RAM_STATE_MAX_SIZE);
+        mStateLimit = Utils.isEnoughRam() ? HIGH_RAM_STATE_MAX_SIZE : LOW_RAM_STATE_MAX_SIZE;
+        mStates = Helpers.createSafeLRUList(mStateLimit);
         restoreState();
     }
 
@@ -97,6 +102,36 @@ public class VideoStateService implements ProfileChangeListener {
         persistState();
     }
 
+    /** Merge without treating a restore as local playback or reordering newer local resume points. */
+    public void mergeProgress(List<State> incoming, String activeId) {
+        Map<String, State> byId = new LinkedHashMap<>();
+        for (State state : mStates) byId.put(state.video.videoId, state);
+        boolean changed = false;
+        for (State remote : incoming) {
+            String id = remote.video.videoId;
+            State local = byId.get(id);
+            if (id.equals(activeId) || (local != null && local.updatedAtMs >= remote.updatedAtMs)) continue;
+            if (local != null) {
+                // Keep device-specific speed, metadata and account attribution local.
+                remote = new State(Video.from(local.video), remote.positionMs, remote.durationMs,
+                        local.speed, remote.updatedAtMs);
+                remote.markWatched(local.watchedBy, local.watchedAt);
+            }
+            remote.video.sync(remote);
+            byId.put(id, remote);
+            changed = true;
+        }
+        if (!changed) return;
+        List<State> ordered = new ArrayList<>(byId.values());
+        Collections.sort(ordered, (a, b) -> Long.compare(a.updatedAtMs, b.updatedAtMs));
+        // Crash recovery reads the last item. Never displace the active session.
+        State active = activeId == null ? null : byId.get(activeId);
+        if (active != null && ordered.remove(active)) ordered.add(active);
+        mStates.clear();
+        mStates.addAll(ordered.subList(Math.max(0, ordered.size() - mStateLimit), ordered.size()));
+        persistNow();
+    }
+
     public void setHistoryBroken(boolean isBroken) {
         mIsHistoryBroken = isBroken;
     }
@@ -145,6 +180,8 @@ public class VideoStateService implements ProfileChangeListener {
         public final long durationMs;
         public final float speed;
         public final long timestamp = System.currentTimeMillis();
+        // Persisted resume-point revision. Legacy records have unknown recency (zero).
+        public final long updatedAtMs;
         // Unlike timestamp, these survive restoration. Never infer a watch date from a resume point.
         private long watchedAt;
         private String watchedBy;
@@ -167,10 +204,15 @@ public class VideoStateService implements ProfileChangeListener {
         }
 
         public State(Video video, long positionMs, long durationMs, float speed) {
+            this(video, positionMs, durationMs, speed, System.currentTimeMillis());
+        }
+
+        public State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs) {
             this.video = video;
             this.positionMs = positionMs;
             this.durationMs = durationMs;
             this.speed = speed;
+            this.updatedAtMs = updatedAtMs;
         }
 
         public static State from(String spec) {
@@ -201,7 +243,7 @@ public class VideoStateService implements ProfileChangeListener {
                 video.percentWatched = (positionMs * 100f) / durationMs;
             }
 
-            State state = new State(video, positionMs, durationMs, speed);
+            State state = new State(video, positionMs, durationMs, speed, Helpers.parseLong(split, 6));
             if (split != null && split.length >= 6) state.markWatched(Helpers.parseStr(split, 5), Helpers.parseLong(split, 4));
             return state;
         }
@@ -209,9 +251,7 @@ public class VideoStateService implements ProfileChangeListener {
         @NonNull
         @Override
         public String toString() {
-            if (watchedAt > 0 && watchedBy != null)
-                return Helpers.merge(DELIM, video, positionMs, durationMs, speed, watchedAt, watchedBy);
-            return Helpers.merge(DELIM, video, positionMs, durationMs, speed);
+            return Helpers.merge(DELIM, video, positionMs, durationMs, speed, watchedAt, watchedBy, updatedAtMs);
         }
 
         @Override

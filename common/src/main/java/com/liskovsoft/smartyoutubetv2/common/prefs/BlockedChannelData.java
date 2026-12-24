@@ -169,6 +169,16 @@ public class BlockedChannelData implements ProfileChangeListener {
         persistState();
     }
 
+    /** Publish one change after a validated sync snapshot, including an empty list. */
+    public void replaceChannels(List<Pair<String, String>> channels) {
+        mChannels.clear();
+        for (Pair<String, String> item : channels) {
+            mChannels.add(new Channel(item.first, item.second));
+        }
+        persistNow();
+        notifyListeners();
+    }
+
     private synchronized void restoreState() {
         String data = mPrefs.getProfileData(BLOCKED_CHANNEL_DATA);
 

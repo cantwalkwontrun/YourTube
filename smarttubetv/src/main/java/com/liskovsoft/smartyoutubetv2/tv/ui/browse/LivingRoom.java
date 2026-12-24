@@ -35,7 +35,7 @@ final class LivingRoom {
         Object owner=MediaServiceManager.instance().getSelectedAccount();
         boolean scoped=prefs.prefs.isMultiProfilesEnabled();
         boolean settings=ui.presenter.isSettingsSection();
-        new YourTubeDialog.Builder(host).setTitle(title).setSelectedIndex(selected).setItems(names,(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(settings?SettingsIcons::attach:null).setTitle(title).setSelectedIndex(selected).setItems(names,(d,i)->{
             if (host.surface!=ui || owner!=MediaServiceManager.instance().getSelectedAccount() || scoped!=prefs.prefs.isMultiProfilesEnabled() ||
                     settings && (!ui.authorisedSettings() || !ui.presenter.isSettingsSection())) {
                 toast("Session changed. Reopen this menu.");

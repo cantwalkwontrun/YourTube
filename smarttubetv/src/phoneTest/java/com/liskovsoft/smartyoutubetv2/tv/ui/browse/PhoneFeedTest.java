@@ -22,6 +22,31 @@ public class PhoneFeedTest {
             }
         });
     }
+    @Test public void homePrefetchRequiresMeasuredViewportAndApproachingBottom(){
+        assertFalse(PhoneFeed.nearEnd(0,0,600));
+        assertFalse(PhoneFeed.nearEnd(600,600,0));
+        assertFalse(PhoneFeed.nearEnd(2000,1099,600));
+        assertTrue(PhoneFeed.nearEnd(2000,1100,600));
+        assertTrue(PhoneFeed.nearEnd(430,0,600));
+    }
+    @Test public void homeAppendsShortPagesAndTrimsOnlyCompleteRows(){
+        for(int columns=1;columns<=5;columns++){
+            int start=0,end=0;
+            for(int count:new int[]{17,40,41,66,80,103,177,329}){
+                while(end<count){
+                    int trim=PhoneFeed.trimHome(end-start,columns);
+                    assertEquals(0,trim%columns);
+                    if(trim>0)assertTrue(end-start-trim>=PhoneFeed.SIZE);
+                    start+=trim;
+                    int next=PhoneFeed.homeEnd(end,count);
+                    assertTrue(next>end && next<=count && next-end<=PhoneFeed.SIZE);
+                    end=next;
+                }
+                assertEquals(count,end);
+            }
+            assertEquals(40,PhoneFeed.homeEnd(0,end));
+        }
+    }
     @Test public void beyondOldLimitsAndBack(){
         PhoneFeed feed=new PhoneFeed();
         int count=167;

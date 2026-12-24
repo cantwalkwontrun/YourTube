@@ -520,7 +520,6 @@
     <string name="fullscreen_mode">Fuldskærmstilstand (uden systembjælker)</string>
     <string name="pinned_channel_rows">Vis fastgjorte kanaler som rækker</string>
     <string name="prefer_ipv4_desc">Kan løse problemer, når SmartTube slet ikke virker.\nBemærk: Kan forårsage frysninger og nedbrud (især på Android 8-enheder eller Dune HD).</string>
-    <string name="device_specific_backup">Sikkerhedskopiering kun for denne enhed</string>
     <string name="local_backup">Lokal sikkerhedskopiering</string>
     <string name="repeat_mode_reverse_list">Afspil playliste eller kanalvideoer i omvendt rækkefølge</string>
     <string name="player_global_focus_desc">Denne funktion påvirker, hvilken knap får fokus, når man navigerer mellem rækker af afspillerknapper.</string>

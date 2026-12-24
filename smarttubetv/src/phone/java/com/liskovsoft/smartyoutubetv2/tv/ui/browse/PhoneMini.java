@@ -30,6 +30,7 @@ final class PhoneMini extends FrameLayout {
     private float tapX,tapY;
     private float downX,downY,originX,originY;
     private int insetTop,insetBottom;
+    private float snapX=Float.NaN,snapY=Float.NaN;
     private final Runnable fade=()->{
         if(active!=null && active.getPlayWhenReady() && !drag && !pip)reveal(false);
     };
@@ -50,10 +51,10 @@ final class PhoneMini extends FrameLayout {
                             && Math.hypot(downX-tapX,downY-tapY)<=ViewConfiguration.get(context).getScaledDoubleTapSlop();
                     lastTap=-1;
                     // The first tap may have revealed a control beneath the second.
-                    if(secondTap)return true;
+                    if(secondTap || !revealed)return true;
                 }
                 if(event.getActionMasked()==MotionEvent.ACTION_MOVE && moved(event)){
-                    drag=true;
+                    claimDrag();
                     return true;
                 }
                 return false;
@@ -109,8 +110,12 @@ final class PhoneMini extends FrameLayout {
             postDelayed(fade,3000);
     }
     private void begin(MotionEvent event){
+        downX=event.getRawX();downY=event.getRawY();drag=false;
+    }
+    private void claimDrag(){
         panel.animate().cancel();
-        downX=event.getRawX();downY=event.getRawY();originX=panel.getX();originY=panel.getY();drag=false;
+        originX=panel.getX();originY=panel.getY();
+        drag=true;
     }
     private boolean moved(MotionEvent event){
         return Math.hypot(event.getRawX()-downX,event.getRawY()-downY)>ViewConfiguration.get(getContext()).getScaledTouchSlop();
@@ -145,7 +150,7 @@ final class PhoneMini extends FrameLayout {
             case MotionEvent.ACTION_DOWN:
                 begin(e);break;
             case MotionEvent.ACTION_MOVE:
-                if(moved(e))drag=true;
+                if(!drag && moved(e))claimDrag();
                 if(drag){
                     view.setX(Math.max(0,Math.min(getWidth()-view.getWidth(),originX+x-downX)));
                     view.setY(Math.max(insetTop,Math.min(getHeight()-insetBottom-view.getHeight(),originY+y-downY)));
@@ -170,6 +175,9 @@ final class PhoneMini extends FrameLayout {
     private void snap(boolean animate){
         float x=pip?0:left?dp(8):getWidth()-panel.getWidth()-dp(8);
         float y=pip?0:top?insetTop+dp(8):getHeight()-insetBottom-panel.getHeight()-dp(8);
+        // Layout passes from progress and metadata must not interrupt a corner snap.
+        if(!animate && x==snapX && y==snapY)return;
+        snapX=x;snapY=y;
         panel.animate().cancel();
         if(animate && YourTubeMotion.enabled(this))panel.animate().x(x).y(y).setDuration(180).start();
         else {panel.setX(x);panel.setY(y);}
@@ -244,12 +252,21 @@ final class PhoneMini extends FrameLayout {
     void pip(boolean enabled){
         pip=enabled;
         removeCallbacks(fade);
+        overlay.animate().cancel();
         overlay.setVisibility(enabled?GONE:VISIBLE);
         if(!enabled)reveal(true);
         progress.setVisibility(enabled?GONE:VISIBLE);
 
         panel.setClipToOutline(!enabled);
         requestLayout();
+    }
+    void dismissPip(){
+        PlaybackFragment old=active;
+        hide();
+        if(old!=null && old.isEngineInitialized()){
+            old.setPlayWhenReady(false);
+            old.onFinish();
+        }
     }
     void stop(){
         PlaybackFragment old=active;
@@ -262,6 +279,13 @@ final class PhoneMini extends FrameLayout {
         engine=null;active=null;
     }
     void hide(){
-        lastTap=-1;secondTap=false;releaseOutput();setVisibility(GONE);}
+        lastTap=-1;secondTap=drag=false;
+        panel.animate().cancel();
+        overlay.animate().cancel();
+        progress.animate().cancel();
+        snapX=snapY=Float.NaN;
+        releaseOutput();
+        setVisibility(GONE);
+    }
     @Override protected void onDetachedFromWindow(){releaseOutput();super.onDetachedFromWindow();}
 }

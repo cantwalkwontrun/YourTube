@@ -333,9 +333,11 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public void updateSection(VideoGroup group) {
-        // A metadata update must not dismiss a visible error or rebuild hidden rows.
-        if (surface!=null && mBrowsePresenter.isHomeSection() && group!=null &&
-                group.getAction()==VideoGroup.ACTION_SYNC) {
+        // Home is rendered by the surface. Building a second, transparent Leanback
+        // row tree here binds every thumbnail and measures every label twice.
+        if (surface != null && mBrowsePresenter.isHomeSection() && group != null) {
+            if (group.getAction() != VideoGroup.ACTION_SYNC && getMainFragment() instanceof ErrorDialogFragment)
+                restoreMainFragment();
             surface.update(group);
             return;
         }
@@ -545,6 +547,8 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public boolean isEmpty() {
+        // The presenter checks this before the grid has applied its delayed filter.
+        if (surface != null && mBrowsePresenter.isHomeSection()) return surface.homeEmpty();
         return mSectionFragmentFactory == null || mSectionFragmentFactory.isEmpty();
     }
 

@@ -5,6 +5,7 @@ import android.widget.EditText;
 import android.widget.Toast;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
 import com.liskovsoft.youtubeapi.block.SponsorBlockService;
 import java.util.*;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.*;
@@ -22,7 +23,7 @@ public final class ServiceSettings {
     }
     private void toast(String text){Toast.makeText(host,text,Toast.LENGTH_LONG).show();}
     private YourTubeDialog.Builder dialog(String title){
-        return new YourTubeDialog.Builder(host).setTitle(title).setNegativeButton("Close",null);
+        return new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(title).setNegativeButton("Close",null);
     }
     private void menu(){
         if(!active())return;

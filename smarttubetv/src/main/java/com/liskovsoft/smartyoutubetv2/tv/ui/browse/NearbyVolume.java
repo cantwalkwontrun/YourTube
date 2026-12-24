@@ -35,6 +35,20 @@ final class NearbyVolume {
         if(pending.size()<(repeats==0?4:1))pending.addLast(new Step(direction,now));
         return direction;
     }
+    interface Target {void remoteStep(int direction);}
+    private long lastRemote=-1;
+    private int lastDirection;
+    // VolumeProvider supplies relative steps without KeyEvent down/up or repeat counts.
+    synchronized void remote(int direction,long now,boolean hold){
+        if(direction!=1 && direction!=-1)return;
+        long gap=now-lastRemote;
+        boolean repeat=lastRemote>=0 && direction==lastDirection && gap>=0 && gap<250;
+        if(repeat && !hold){lastRemote=now;return;}
+        if(repeat && gap<110)return;
+        lastRemote=now;
+        lastDirection=direction;
+        if(pending.size()<4)pending.addLast(new Step(direction,now));
+    }
     synchronized boolean ready(){return !pending.isEmpty();}
     synchronized int poll(long now){
         while(!pending.isEmpty()){
@@ -43,5 +57,5 @@ final class NearbyVolume {
         }
         return 0;
     }
-    synchronized void clear(){pending.clear();}
+    synchronized void clear(){pending.clear();lastRemote=-1;}
 }

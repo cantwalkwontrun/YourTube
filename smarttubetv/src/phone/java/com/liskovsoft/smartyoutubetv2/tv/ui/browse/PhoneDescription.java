@@ -29,9 +29,14 @@ final class PhoneDescription {
     private final CompositeDisposable requests=new CompositeDisposable();
     private static final int MUTED=0xffaaaaaa, PANEL=0xff302519;
 
-    static void show(Activity host,View spacer,Video video,MediaItemMetadata cached,Runnable channel,Runnable subscribe,boolean subscribed){
-        if(host.isFinishing() || host.isDestroyed())return;
-        new PhoneDescription(host,video,channel,subscribe,subscribed).open(spacer,cached);
+    private ScrollView scroll;
+    private PhoneTranscript.Request transcript;
+    private MediaItemMetadata pending;
+    static Dialog show(Activity host,View spacer,Video video,MediaItemMetadata cached,Runnable channel,Runnable subscribe,boolean subscribed){
+        if(host.isFinishing() || host.isDestroyed())return null;
+        PhoneDescription sheet=new PhoneDescription(host,video,channel,subscribe,subscribed);
+        sheet.open(spacer,cached);
+        return sheet.dialog;
     }
 
     private PhoneDescription(Activity host,Video video,Runnable channel,Runnable subscribe,boolean subscribed){
@@ -50,12 +55,13 @@ final class PhoneDescription {
     private final class SheetDialog extends Dialog {
         private final int slop;
         private final float fling;
-        private float startX,startY;
+        private float startX,startY,offset;
         private boolean tracking,dragging,header,closing;
         private VelocityTracker velocity;
 
         SheetDialog(Activity activity){
             super(activity,android.R.style.Theme_Material_NoActionBar);
+            NearbyLink.routeVolumeKeys(this);
             ViewConfiguration config=ViewConfiguration.get(activity);
             slop=config.getScaledTouchSlop();
             fling=Math.max(dp(700),config.getScaledMinimumFlingVelocity());
@@ -66,9 +72,9 @@ final class PhoneDescription {
             int action=event.getActionMasked();
             float x=event.getX(),y=event.getY();
             if(action==MotionEvent.ACTION_DOWN){
-                root.animate().cancel();
+                offset=PhoneMotion.grab(root);
                 startX=x;
-                startY=y-root.getTranslationY();
+                startY=y;
                 header=y<root.getTop()+root.getChildAt(root.getChildCount()-1).getTop()+root.getTranslationY();
                 tracking=true;
                 dragging=false;
@@ -95,7 +101,7 @@ final class PhoneDescription {
                         startY+=slop;
                     }else if(dy<0)startY=y;
                 }
-                if(dragging)root.setTranslationY(Math.max(0,y-startY));
+                if(dragging)root.setTranslationY(Math.max(0,offset+y-startY));
             }
             if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
                 float speed=0;
@@ -110,9 +116,7 @@ final class PhoneDescription {
                         dismissOnRelease(root.getTranslationY(),root.getHeight(),speed,fling);
                 tracking=dragging=false;
                 if(consumed || root.getTranslationY()!=0){
-                    root.animate().translationY(closing?root.getHeight():0).setDuration(200)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                            .withEndAction(()->{if(closing && isShowing())dismiss();}).start();
+                    PhoneMotion.settle(root,closing?root.getHeight():0,200,closing?this::dismiss:null);
                 }
                 if(consumed)return true;
             }
@@ -186,35 +190,61 @@ final class PhoneDescription {
         View line=new View(host);
         line.setBackgroundColor(0xff353538);
         root.addView(line,-1,dp(1));
-        ScrollView scroll=new ScrollView(host);
+        scroll=new ScrollView(host);
         content.setPadding(dp(16),dp(14),dp(16),dp(24));
         scroll.addView(content,-1,-2);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         dialog.setContentView(root);
         Window window=dialog.getWindow();
+        if(!com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(root))window.setWindowAnimations(0);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         window.setGravity(Gravity.BOTTOM);
         View decor=host.getWindow().getDecorView();
-        int height=decor.getHeight();
-        if(spacer!=null && spacer.isShown()){
-            int[] pos=new int[2];
-            spacer.getLocationInWindow(pos);
-            int available=height-pos[1]-spacer.getHeight();
-            if(available>=dp(190))height=available;
-        }
-        dialog.setOnDismissListener(d->requests.dispose());
+        Runnable resize=()->{
+            if(!dialog.isShowing())return;
+            int height=decor.getHeight();
+            if(spacer!=null && spacer.isShown()){
+                int[] pos=new int[2];
+                spacer.getLocationInWindow(pos);
+                int available=height-pos[1]-spacer.getHeight();
+                if(available>=dp(190))height=available;
+            }
+            int desired=height>0?height:-1;
+            if(window.getAttributes().width!=-1 || window.getAttributes().height!=desired)
+                window.setLayout(-1,desired);
+        };
+        View.OnLayoutChangeListener listener=(v,l,t,r,b,ol,ot,or,ob)->resize.run();
+        dialog.setOnDismissListener(d->{
+            decor.removeOnLayoutChangeListener(listener);
+            if(spacer!=null)spacer.removeOnLayoutChangeListener(listener);
+            if(transcript!=null)transcript.cancel();
+            pending=null;
+            requests.dispose();
+        });
+        // The observer lives with this sheet. Do not move the reader while scrolled.
+        scroll.getViewTreeObserver().addOnScrollChangedListener(()->{
+            if(pending!=null && scroll.getScrollY()==0 && !expanded && dialog.isShowing() && transcript==null){
+                MediaItemMetadata data=pending;
+                pending=null;
+                render(data);
+            }
+        });
         render(cached);
         dialog.show();
-        window.setLayout(-1,height>0?height:-1);
+        decor.addOnLayoutChangeListener(listener);
+        if(spacer!=null)spacer.addOnLayoutChangeListener(listener);
+        resize.run();
         if((cached==null || TextUtils.isEmpty(cached.getDescription())) && !video.playDownload && !TextUtils.isEmpty(video.videoId)){
             requests.add(YouTubeServiceManager.instance().getMediaItemService().getMetadataObserve(video.videoId)
                     .take(1).subscribeOn(io.reactivex.schedulers.Schedulers.io())
                     .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                     .subscribe(data->{
-                        if(dialog.isShowing() && scroll.getScrollY()==0 && !expanded &&
-                                (data.getVideoId()==null || video.videoId.equals(data.getVideoId())))render(data);
+                        if(!dialog.isShowing() || transcript!=null ||
+                                data.getVideoId()!=null && !video.videoId.equals(data.getVideoId()))return;
+                        if(scroll.getScrollY()==0 && !expanded)render(data);
+                        else pending=data;
                     },error->{ /* Cached details stay usable offline. */ }));
         }
     }
@@ -325,6 +355,12 @@ final class PhoneDescription {
             body.addView(preview,-1,-2);
             TextView more=button("See more",()->{
                 expanded=!expanded;
+                if(!expanded && pending!=null && scroll.getScrollY()==0){
+                    MediaItemMetadata update=pending;
+                    pending=null;
+                    render(update);
+                    return;
+                }
                 copy.setMaxLines(expanded?Integer.MAX_VALUE:6);
                 fade.setVisibility(expanded?View.GONE:View.VISIBLE);
                 ((TextView)body.getChildAt(1)).setText(expanded?"See less":"See more");
@@ -349,7 +385,8 @@ final class PhoneDescription {
             block(text("Follow along using the transcript.",12,false));
             block(button("Show transcript",()->{
                 requests.dispose();
-                PhoneTranscript.show(host,dialog,root,heading,video.videoId,millis->{
+                pending=null;
+                transcript=PhoneTranscript.show(host,dialog,root,heading,video.videoId,millis->{
                     if(NearbyLink.casting()){
                         org.json.JSONObject current=NearbyLink.state().optJSONObject("current");
                         if(current!=null && video.videoId.equals(current.optString("id")))NearbyLink.command("seek",null,millis);
@@ -370,6 +407,7 @@ final class PhoneDescription {
             LinearLayout labels=layout(true);
             labels.setPadding(dp(10),0,dp(6),0);
             TextView name=text(video.getAuthor(),14,true);
+            VerifiedUploader.bind(name,video.isAuthorVerified || data!=null && data.isAuthorVerified());
             name.setPadding(0,0,0,0);
             labels.addView(name);
             String subscribers=data!=null && !TextUtils.isEmpty(data.getSubscriberCount())?data.getSubscriberCount():video.subscriberCount;

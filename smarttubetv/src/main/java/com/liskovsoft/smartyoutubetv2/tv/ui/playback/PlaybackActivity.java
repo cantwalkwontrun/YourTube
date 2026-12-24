@@ -132,6 +132,7 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink.start(this);
         if (cinema!=null && cinema.needsRefresh()) {
             cinema.close();
             ((android.view.ViewGroup)cinema.getParent()).removeView(cinema);
@@ -237,7 +238,10 @@ public class PlaybackActivity extends LeanbackActivity {
 
         // Retain only a real return to the Home grid. Stop, PiP, player-only
         // intents and other parent screens keep their own lifecycle.
-        if (isBackPressed() && !isEngineBlocked() && !isInPipMode() &&
+        boolean pipOnBack = getPlayerData().effectiveBackgroundMode()==PlayerData.BACKGROUND_MODE_PIP &&
+                getPlayerData().effectiveShortcut(getGeneralData())!=GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME &&
+                Helpers.isPictureInPictureSupported(this);
+        if (isBackPressed() && !pipOnBack && !isEngineBlocked() && !isInPipMode() &&
                 getViewManager().returnsTo(this,BrowseActivity.class) &&
                 !BrowsePresenter.instance(this).isSettingsSection() &&
                 mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized() &&
@@ -350,11 +354,18 @@ public class PlaybackActivity extends LeanbackActivity {
     public void onUserLeaveHint() {
         // Check that user not open dialog/search activity instead of really leaving the activity
         // Activity may be overlapped by the dialog, back is pressed or new view started
-        if (isBackPressed() || isFinishing() || getViewManager().isNewViewPending() || getGeneralData().getBackgroundPlaybackShortcut() == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK) {
+        // The pending marker lasts one second, even after the player itself has opened.
+        // Only a different destination should suppress mobile PiP on a quick app switch.
+        boolean navigating = getViewManager().isNewViewPending() &&
+                (cinema != null || !getViewManager().isViewPending(PlaybackView.class));
+        if (isBackPressed() || isFinishing() || navigating || getPlayerData().effectiveShortcut(getGeneralData()) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK) {
             return;
         }
 
-        if(studio==null && com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.leave(this))return;
+        if(cinema==null && getPlayerData().effectiveBackgroundMode()==PlayerData.BACKGROUND_MODE_PIP){
+            if(studio==null)com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.leave(this);
+            return;
+        }
         switch (getPlayerData().getBackgroundMode()) {
             case PlayerData.BACKGROUND_MODE_PLAY_BEHIND:
                 enterBackgroundPlayMode();
@@ -372,6 +383,7 @@ public class PlaybackActivity extends LeanbackActivity {
                 break;
             case PlayerData.BACKGROUND_MODE_SOUND:
                 if (doNotDestroy()) {
+                    if(cinema==null)mPlaybackFragment.soundOnly(true);
                     // Ensure to continue a playback
                     mPlaybackFragment.blockEngine(true);
                     getViewManager().blockTop(this);

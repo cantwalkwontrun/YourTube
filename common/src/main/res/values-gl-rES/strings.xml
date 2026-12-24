@@ -516,7 +516,6 @@
     <string name="pinned_channel_rows">Amosar a canle fixada como filas</string>
     <string name="prefer_ipv4_desc">Poderíase solucionar situacións nas que a aplicación non funciona.\nTen en conta. Pode causar bloqueos e fallos (especialmente en dispositivos Android 8 ou Dune HD)</string>
     <string name="long_press_for_options">PRESION LONGA PARA OPCIÓNS</string>
-    <string name="device_specific_backup">Copia de seguranza só para este dispositivo</string>
     <string name="local_backup">Copia de seguridade local</string>
     <string name="repeat_mode_reverse_list">Reproduce a lista de reprodución ou os vídeos da canle en orde inversa</string>
     <string name="player_global_focus_desc">Esta función afecta a que botón do reprodutor recibirá o foco ao navegar entre filas de botóns do reprodutor</string>

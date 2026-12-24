@@ -39,6 +39,7 @@ public class VideoLoaderController extends BasePlayerController {
     private Runnable mLoadNext;
     private long mLoadGeneration;
     private Runnable mMetadataSync;
+    private int metadataWaits;
     private final Runnable mRestartEngine = () -> {
         if (getPlayer() != null) {
             getPlayer().restartEngine(); // properly save position of the current track
@@ -67,7 +68,11 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
-        if (item.isRemote && !item.fromQueue) {
+        if (item.playDownload && mPlaylist.contains(item)) {
+            // The Downloads screen seeds the complete queue before opening a row.
+            // Re-adding a selected row would move it behind the remaining items.
+            item.fromQueue = false;
+        } else if (item.isRemote && !item.fromQueue) {
             mPlaylist.selectRemote(item);
         } else if (!item.fromQueue && !item.belongsToPlaybackQueue()) {
             mPlaylist.add(item);
@@ -169,7 +174,7 @@ public class VideoLoaderController extends BasePlayerController {
 
         if (next != null) {
             openVideoInt(next);
-        } else {
+        } else if (!current.playDownload) {
             waitMetadataSync(getVideo(), true);
         }
 
@@ -184,9 +189,26 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
-        if (getVideo()!=null && getVideo().playDownload) {
+        if (getVideo()!=null && (getVideo().playDownload || mPlaylist.inDownloads())) {
+            if (getPlayerTweaksData().isQueueRespectsPlaybackMode() &&
+                    (getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_ONE || getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_PAUSE || getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_CLOSE)) {
+                applyPlaybackMode(getPlaybackMode());
+                return;
+            }
+            Video next = mSuggestionsController.getNext();
+            if (next != null) {
+                openVideoInt(next);
+                return;
+            }
             getPlayer().setPlayWhenReady(false);
             getPlayer().finishReally();
+            return;
+        }
+        // A pending dialog must not delay the child-mode boundary or start a recommendation.
+        Video current = getVideo();
+        if (current != null && getGeneralData().isChildModeEnabled() && !current.hasNextPlaylist()
+                && mPlaylist.getNext() == null && !current.isRemote && !isEmbedPlayer()) {
+            stopPlayback();
             return;
         }
         // Stop the playback if the user is browsing options or reading comments
@@ -263,14 +285,13 @@ public class VideoLoaderController extends BasePlayerController {
 
     private Runnable endCallback(Video video, long toleranceMs, boolean afterDialog) {
         long generation = mLoadGeneration;
-        boolean remote = video != null && video.isRemote && getPlayer() != null;
-        long revision = remote ? getPlayer().transportRevision() : 0;
+        long revision = getPlayer()!=null ? getPlayer().transportRevision() : 0;
         long endPosition = getPlayer() != null ? getPlayer().getPositionMs() : 0;
         return () -> {
             if (generation != mLoadGeneration || video == null || getVideo() != video || getPlayer() == null) return;
             long duration = getPlayer().getDurationMs();
             long position = getPlayer().getPositionMs();
-            if (remote && (!getPlayer().getPlayWhenReady() || revision != getPlayer().transportRevision())) return;
+            if (!getPlayer().getPlayWhenReady() || revision != getPlayer().transportRevision()) return;
             if (duration <= 0 || position < 0 || position < endPosition || duration - position > toleranceMs) return;
             if (afterDialog) applyPlaybackMode(getPlaybackMode());
             else onPlayEnd(); // Recheck playback mode, open dialogs and any new phone edits.
@@ -295,7 +316,11 @@ public class VideoLoaderController extends BasePlayerController {
             openVideoInt(next);
         } else if (!current.isSynced) { // Maybe there's nothing left. E.g. when casting from phone
             // Wait in a loop while suggestions have been loaded...
-            if (showLoadingMsg) {
+            if (!current.isRemote && metadataWaits++>=6) {
+                getPlayer().setPlayWhenReady(false);
+                return;
+            }
+            if (showLoadingMsg && (current.isRemote || metadataWaits==1)) {
                 MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
             }
             // Short videos next fix (suggestions aren't loaded yet)
@@ -314,14 +339,17 @@ public class VideoLoaderController extends BasePlayerController {
         // Fix no progress on next video (the engine may still buffering a bit)
         //getPlayer().showProgressBar(true);
         disposeActions();
-        if (android.os.Build.VERSION.SDK_INT>=21 && video.playDownload && video.videoId!=null && video.videoId.matches("[a-zA-Z0-9_-]{11}")) {
-            java.io.File file=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.playable(getContext(),video);
+        if (video.playDownload) {
+            java.io.File file=VERSION.SDK_INT>=21 ?
+                    com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.playable(getContext(),video) : null;
             if(file!=null && file.isFile()) {
                 getPlayer().openUrlList(java.util.Collections.singletonList(android.net.Uri.fromFile(file).toString()));
                 getPlayer().showBackground(null);
                 getPlayer().showProgressBar(false);
                 return;
             }
+            getPlayer().setPlayWhenReady(false);
+            getPlayer().showProgressBar(false);
             android.widget.Toast.makeText(getContext(),"Download unavailable",android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
@@ -464,6 +492,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         mLoadGeneration++;
+        metadataWaits=0;
         MediaServiceManager.instance().disposeActions();
         RxHelper.disposeActions(mFormatInfoAction);
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync, mShowProgressBar);

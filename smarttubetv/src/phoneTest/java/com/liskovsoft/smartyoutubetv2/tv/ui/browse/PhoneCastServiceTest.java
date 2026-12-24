@@ -1,0 +1,145 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.app.Application;
+import android.app.Notification;
+import android.media.MediaMetadata;
+import android.media.session.PlaybackState;
+import android.media.AudioManager;
+import android.media.VolumeProvider;
+import android.os.Looper;
+import java.util.*;
+import org.json.JSONObject;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28,application=Application.class)
+public class PhoneCastServiceTest {
+    private final List<Integer> steps=new ArrayList<>();
+    private PhoneCastService.Route route;
+
+    @Before public void create(){
+        route=new PhoneCastService.Route(RuntimeEnvironment.getApplication(),steps::add);
+    }
+    @After public void close(){route.close();}
+
+    // Enter Android's actual session handler instead of calling the provider directly.
+    // Robolectric does not implement the system media controller's Binder transport.
+    private static void dispatch(android.media.session.MediaSession session,int direction)throws Exception{
+        android.media.session.MediaSessionManager.RemoteUserInfo caller=
+                new android.media.session.MediaSessionManager.RemoteUserInfo("android",123,1000);
+        java.lang.reflect.Method method=android.media.session.MediaSession.class.getDeclaredMethod(
+                "dispatchAdjustVolume",caller.getClass(),int.class);
+        method.setAccessible(true);
+        method.invoke(session,caller,direction);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test public void systemSessionDeliversStepsWhileNoWindowExists()throws Exception{
+        route.update(new JSONObject().put("moving",true));
+        dispatch(route.session,AudioManager.ADJUST_RAISE);
+        dispatch(route.session,AudioManager.ADJUST_LOWER);
+        assertEquals(Arrays.asList(1,-1),steps);
+        route.close();
+        dispatch(route.session,AudioManager.ADJUST_RAISE);
+        assertEquals(2,steps.size());
+    }
+
+    @Test public void volumeWithoutActivityUsesRelativeStepsOnly()throws Exception{
+        route.update(new JSONObject().put("moving",true));
+        assertTrue(route.session.isActive());
+        assertEquals(VolumeProvider.VOLUME_CONTROL_RELATIVE,route.provider.getVolumeControl());
+        route.provider.onAdjustVolume(AudioManager.ADJUST_RAISE);
+        route.provider.onAdjustVolume(AudioManager.ADJUST_LOWER);
+        route.provider.onAdjustVolume(AudioManager.ADJUST_MUTE);
+        route.provider.onAdjustVolume(AudioManager.ADJUST_SAME);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList(1,-1),steps);
+    }
+
+    @Test public void changingRouteInvalidatesOldProviderAndDisconnectStopsDelivery()throws Exception{
+        route.update(new JSONObject());
+        VolumeProvider old=route.provider;
+        route.update(new JSONObject().put("volumeMax",20).put("volumeLevel",13));
+        old.onAdjustVolume(1);
+        assertEquals(13,route.provider.getCurrentVolume());
+        assertEquals(20,route.provider.getMaxVolume());
+        route.update(new JSONObject().put("volumeMax",20).put("volumeLevel",14));
+        assertEquals(14,route.provider.getCurrentVolume());
+        route.close();
+        route.provider.onAdjustVolume(-1);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(steps.isEmpty());
+    }
+
+    @Test public void repeatAndExpiryMatchForegroundQueue(){
+        NearbyVolume volume=new NearbyVolume();
+        volume.remote(1,1000,false);
+        volume.remote(1,1100,false);
+        volume.remote(-1,1150,false);
+        assertEquals(1,volume.poll(1150));
+        assertEquals(-1,volume.poll(1150));
+        assertEquals(0,volume.poll(1150));
+        volume.remote(1,2000,true);
+        volume.remote(1,2050,true);
+        volume.remote(1,2120,true);
+        assertEquals(1,volume.poll(2120));
+        assertEquals(1,volume.poll(2120));
+        assertEquals(0,volume.poll(2120));
+        volume.remote(-1,3000,true);
+        assertEquals(0,volume.poll(3500));
+        volume.remote(-1,4000,true);
+        volume.clear();
+        assertFalse(volume.ready());
+    }
+
+    @Test public void cardDisplaysCurrentVideoAndFollowsSeeksAndPauses()throws Exception{
+        JSONObject video=new JSONObject().put("id","abcdefghijk").put("title","Video title").put("author","Channel");
+        JSONObject reply=new JSONObject().put("current",video).put("duration",90000).put("position",12000).put("moving",true);
+        route.update(reply);
+        Notification.Builder builder=new Notification.Builder(RuntimeEnvironment.getApplication(),"cast").setSmallIcon(android.R.drawable.ic_media_play);
+        route.decorate(builder);
+        Notification card=builder.build();
+        assertEquals("Video title",card.extras.getCharSequence(Notification.EXTRA_TITLE));
+        assertEquals("Channel",card.extras.getCharSequence(Notification.EXTRA_TEXT));
+        assertEquals(route.session.getSessionToken(),card.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION));
+        assertEquals(90000,route.metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        assertEquals(12000,route.playback.getPosition());
+        assertEquals(1f,route.playback.getPlaybackSpeed(),0f);
+        assertTrue((route.playback.getActions() & PlaybackState.ACTION_SEEK_TO)!=0);
+        MediaMetadata original=route.metadata;
+        route.update(reply.put("position",43000));
+        assertSame(original,route.metadata);
+        assertEquals(43000,route.playback.getPosition());
+        route.update(reply.put("moving",false));
+        assertEquals(PlaybackState.STATE_PAUSED,route.playback.getState());
+        assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
+        route.update(reply.put("playing",true));
+        assertEquals(PlaybackState.STATE_BUFFERING,route.playback.getState());
+        assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
+    }
+
+    @Test public void liveAndEmptyStatesClearPreviousTimeline()throws Exception{
+        route.update(new JSONObject().put("current",new JSONObject().put("id","first")).put("duration",15000).put("position",18000));
+        assertEquals(15000,route.playback.getPosition());
+        route.update(new JSONObject().put("current",new JSONObject().put("id","second").put("title","Live")).put("duration",-1));
+        assertEquals("Live",route.metadata.getString(MediaMetadata.METADATA_KEY_TITLE));
+        assertFalse(route.metadata.containsKey(MediaMetadata.METADATA_KEY_DURATION));
+        assertEquals(0,route.playback.getActions() & PlaybackState.ACTION_SEEK_TO);
+        assertEquals(PlaybackState.PLAYBACK_POSITION_UNKNOWN,route.playback.getPosition());
+        route.update(new JSONObject());
+        assertEquals("YourTube",route.metadata.getString(MediaMetadata.METADATA_KEY_TITLE));
+        assertEquals(0,route.playback.getActions());
+        assertEquals(PlaybackState.STATE_NONE,route.playback.getState());
+    }
+
+    @Test public void noSessionStartWithoutLiveCast(){
+        Application app=RuntimeEnvironment.getApplication();
+        PhoneCastService.attach(app);
+        assertNull(NearbyLink.volumeOwner());
+        assertNull(Shadows.shadowOf(app).getNextStartedService());
+    }
+}

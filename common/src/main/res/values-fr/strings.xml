@@ -511,7 +511,6 @@
     <string name="skip_shorts">Sauter les Shorts</string>
     <string name="save_playlist">Ajouter une playlist à la section Playlists</string>
     <string name="player_exit_shortcut">Quitter le lecteur</string>
-    <string name="device_specific_backup">Sauvegarde pour cet appareil uniquement</string>
     <string name="local_backup">Sauvegarde locale</string>
     <string name="long_press_for_options">APPUYEZ LONGUEMENT POUR OUVRIR LES OPTIONS</string>
     <string name="repeat_mode_reverse_list">Lire la playlist ou les vidéos de la chaîne dans l\'ordre inverse</string>

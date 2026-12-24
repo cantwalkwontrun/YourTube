@@ -1,0 +1,259 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.app.*;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
+import android.media.MediaMetadata;
+import android.media.VolumeProvider;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.RequestManager;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.*;
+import android.util.Log;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import org.json.JSONObject;
+
+/** Android owns the media-key choice outside our windows. No audio focus or local player. */
+public final class PhoneCastService extends Service {
+    private static final int ID=64022;
+    private static final String CHANNEL="yourtube.cast";
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static PhoneCastService running;
+    private static Route route;
+    private static boolean requested;
+    private static NearbyLink failedOwner;
+    private static final Runnable expire=()->NearbyLink.volumeChanged.run();
+
+    static void attach(Context context){
+        Context app=context.getApplicationContext();
+        NearbyLink.volumeChanged=()->sync(app);
+        failedOwner=null;
+        if(running==null && route!=null)requested=false;
+        sync(app);
+    }
+
+    // All session changes and command validation run on the NearbyLink main thread.
+    private static void sync(Context app){
+        NearbyLink owner=NearbyLink.volumeOwner();
+        if(failedOwner!=null && failedOwner==owner)return;
+        failedOwner=null;
+        if(route!=null && route.owner!=owner){
+            MAIN.removeCallbacks(expire);
+            route.close();
+            route=null;
+            requested=false;
+            if(running!=null)running.stop();
+        }
+        if(owner==null)return;
+        try{
+            if(route==null)route=new Route(app,owner);
+            route.update(NearbyLink.state());
+            if(route.target==null && route.id.matches("[a-zA-Z0-9_-]{11}"))route.loadArt(Glide.with(app));
+        }catch(RuntimeException unavailable){
+            // A platform media error must never tear down the Bluetooth transport.
+            failedOwner=owner;
+            if(route!=null)route.close();
+            route=null;
+            requested=false;
+            if(running!=null)running.stop();
+            Log.w("YourTubeCast","Remote volume unavailable",unavailable);
+            return;
+        }
+        MAIN.removeCallbacks(expire);
+        MAIN.postDelayed(expire,2501);
+        if(requested || running!=null)return;
+        requested=true;
+        Intent intent=new Intent(app,PhoneCastService.class);
+        try{
+            if(Build.VERSION.SDK_INT>=26)app.startForegroundService(intent);
+            else app.startService(intent);
+        }catch(IllegalStateException | SecurityException denied){
+            // Android may reject a reconnect in the background. Retry on UI resume only.
+            Log.w("YourTubeCast","Cast service unavailable",denied);
+        }
+    }
+
+    static final class Route {
+        final NearbyVolume.Target owner;
+        final MediaSession session;
+        VolumeProvider provider;
+        private RequestManager images;
+        private JSONObject snapshot;
+        private String id="", title="", author="";
+        private long duration;
+        private CustomTarget<Bitmap> target;
+        private Bitmap art;
+        MediaMetadata metadata;
+        PlaybackState playback;
+        private boolean closed;
+
+        Route(Context app,NearbyVolume.Target owner){
+            this.owner=owner;
+            session=new MediaSession(app,"YourTube TV");
+            // This handler also delivers remote volume adjustments without a window.
+            session.setCallback(new MediaSession.Callback(){
+                @Override public void onPlay(){send("play",0);}
+                @Override public void onPause(){send("pause",0);}
+                @Override public void onSeekTo(long ms){
+                    if(duration>0)send("seek",Math.max(0,Math.min(duration,ms)));
+                }
+            },MAIN);
+        }
+
+        private void send(String action,long value){
+            if(!closed && snapshot!=null && owner==NearbyLink.volumeOwner() &&
+                    NearbyQueue.sameOccurrence(snapshot,NearbyLink.state())){
+                NearbyLink.command(action,null,value);
+            }
+        }
+
+        void update(JSONObject reply){
+            if(closed)return;
+            // Older TVs expose only relative up/down steps, without a readable level.
+            int max=Math.max(1,reply.optInt("volumeMax",2));
+            int level=Math.max(0,Math.min(max,reply.optInt("volumeLevel",1)));
+            if(provider==null || provider.getMaxVolume()!=max){
+                provider=new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE,max,level){
+                    @Override public void onAdjustVolume(int direction){
+                        MAIN.post(()->{
+                            if(!closed && provider==this && (direction==1 || direction==-1))owner.remoteStep(direction);
+                        });
+                    }
+                };
+                session.setPlaybackToRemote(provider);
+            }else if(provider.getCurrentVolume()!=level)provider.setCurrentVolume(level);
+            snapshot=reply;
+            JSONObject video=reply.optJSONObject("current");
+            String key=video==null?"":video.optString("id");
+            String name=video==null?"":video.optString("title");
+            String channel=video==null?"":video.optString("author");
+            long length=key.isEmpty()?0:Math.max(0,reply.optLong("duration"));
+            boolean changed=!key.equals(id);
+            boolean refresh=changed || !name.equals(title) || !channel.equals(author) || length!=duration || metadata==null;
+            if(changed)clearArt();
+            id=key;
+            title=name;
+            author=channel;
+            duration=length;
+            if(refresh)publishMetadata();
+
+            int next=id.isEmpty()?PlaybackState.STATE_NONE:reply.optBoolean("moving")?PlaybackState.STATE_PLAYING:
+                    reply.optBoolean("playing")?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED;
+            long actions=id.isEmpty()?0:PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;
+            long position=PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+            if(duration>0){
+                actions|=PlaybackState.ACTION_SEEK_TO;
+                position=Math.max(0,Math.min(duration,reply.optLong("position")));
+            }
+            // Android extrapolates between TV updates. Correct seeks even when play/pause hasn't changed.
+            playback=new PlaybackState.Builder().setActions(actions)
+                    .setState(next,position,next==PlaybackState.STATE_PLAYING?1f:0f).build();
+            session.setPlaybackState(playback);
+            if(!session.isActive())session.setActive(true);
+        }
+
+        private void publishMetadata(){
+            MediaMetadata.Builder data=new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID,id)
+                    .putString(MediaMetadata.METADATA_KEY_TITLE,title.isEmpty()?"YourTube":title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST,author.isEmpty()?"Connected to TV":author);
+            if(duration>0)data.putLong(MediaMetadata.METADATA_KEY_DURATION,duration);
+            if(art!=null)data.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,art);
+            metadata=data.build();
+            session.setMetadata(metadata);
+            if(running!=null && route==this)running.refresh();
+        }
+
+        private void clearArt(){
+            if(target!=null)images.clear(target);
+            images=null;
+            target=null;
+            art=null;
+        }
+
+        private void loadArt(RequestManager images){
+            this.images=images;
+            target=new CustomTarget<Bitmap>(320,180){
+                @Override public void onLoadCleared(Drawable placeholder){}
+                @Override public void onResourceReady(Bitmap image,Transition<? super Bitmap> transition){
+                    if(closed || target!=this)return;
+                    art=image.copy(Bitmap.Config.ARGB_8888,false);
+                    publishMetadata();
+                }
+            };
+            images.asBitmap().load("https://i.ytimg.com/vi/"+id+"/mqdefault.jpg").centerCrop().into(target);
+        }
+
+        void decorate(Notification.Builder builder){
+            builder.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
+                    .setContentTitle(metadata.getString(MediaMetadata.METADATA_KEY_TITLE))
+                    .setContentText(metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                    .setLargeIcon(art);
+        }
+
+        void close(){
+            if(closed)return;
+            closed=true;
+            clearArt();
+            session.setActive(false);
+            session.release();
+        }
+    }
+
+    private Notification notification(){
+        Notification.Builder builder;
+        if(Build.VERSION.SDK_INT>=26){
+            NotificationManager manager=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL,"TV controls",NotificationManager.IMPORTANCE_LOW));
+            builder=new Notification.Builder(this,CHANNEL);
+        }else builder=new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.yt_pref_cast).setContentTitle("YourTube")
+                .setShowWhen(false).setOngoing(true).setOnlyAlertOnce(true);
+        if(route!=null)route.decorate(builder);
+        Intent open=getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if(open!=null)builder.setContentIntent(PendingIntent.getActivity(this,ID,open,
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0)));
+        return builder.build();
+    }
+
+    private void refresh(){
+        try{
+            ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(ID,notification());
+        }catch(SecurityException denied){
+            Log.w("YourTubeCast","Cast notification update unavailable",denied);
+        }
+    }
+
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        running=this;
+        try{
+            startForeground(ID,notification());
+        }catch(IllegalStateException | SecurityException denied){
+            Log.w("YourTubeCast","Cast notification unavailable",denied);
+            stop();
+            return START_NOT_STICKY;
+        }
+        // A disconnect can win the race with the service start.
+        if(route==null || route.owner!=NearbyLink.volumeOwner())stop();
+        return START_NOT_STICKY;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void stop(){
+        running=null;
+        stopForeground(true);
+        stopSelf();
+    }
+
+    @Override public void onDestroy(){
+        if(running==this)running=null;
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent){return null;}
+}

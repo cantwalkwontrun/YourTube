@@ -8,16 +8,67 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 final class PhoneMotion {
     private PhoneMotion() {}
 
+    // A drag can interrupt either the entrance fade or a previous return animation.
+    static float grab(View sheet){
+        sheet.animate().cancel();
+        sheet.setAlpha(1f);
+        return sheet.getTranslationY();
+    }
+
+    static void settle(View sheet,float target,long duration,Runnable done){
+        sheet.animate().cancel();
+        if(!YourTubeMotion.enabled(sheet)){
+            sheet.setTranslationY(target);
+            if(done!=null)done.run();
+            return;
+        }
+        sheet.animate().translationY(target).setDuration(duration)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .withEndAction(done).start();
+    }
+
+    static View.OnTouchListener dragSheet(View sheet,int threshold,long duration,Runnable dismiss){
+        return new View.OnTouchListener(){
+            float down,offset;
+            public boolean onTouch(View handle,MotionEvent event){
+                switch(event.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        down=event.getRawY();
+                        offset=grab(sheet);
+                        handle.getParent().requestDisallowInterceptTouchEvent(true);
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        sheet.setTranslationY(Math.max(0,offset+event.getRawY()-down));
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        if(Math.abs(event.getRawY()-down)<android.view.ViewConfiguration.get(handle.getContext()).getScaledTouchSlop())
+                            handle.performClick();
+                        else if(sheet.getTranslationY()>threshold){dismiss.run();return true;}
+                        settle(sheet,0,duration,null);
+                        break;
+                    case MotionEvent.ACTION_CANCEL:
+                        settle(sheet,0,duration,null);
+                        break;
+                }
+                return true;
+            }
+        };
+    }
+
     // Observer only. Android handles the click because this returns false.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private static final View.OnTouchListener PRESS=(view,event)->{
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
-            // Recheck on the next press even for menus already open when Reduce motion changed.
-            if(YourTubeMotion.enabled(view)!=(view.getStateListAnimator()!=null))
-                YourTubeMotion.responsive(view,true);
-        }
-        return false; // Leave clicks, scrolling, long presses and cancellation to Android.
-    };
+    private static View.OnTouchListener press(android.graphics.drawable.StateListDrawable highlight){
+        return (view,event)->{
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+                // The menu can stay open when Reduce motion changes.
+                boolean enabled=YourTubeMotion.enabled(view);
+                highlight.setExitFadeDuration(enabled?115:0);
+                if(!enabled)highlight.jumpToCurrentState();
+                if(enabled!=(view.getStateListAnimator()!=null))YourTubeMotion.responsive(view,true);
+            }
+            return false; // Leave clicks, scrolling, long presses and cancellation to Android.
+        };
+    }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     static void responsive(View view){
@@ -35,6 +86,6 @@ final class PhoneMotion {
             else view.setBackground(new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{base,highlight}));
         }
-        view.setOnTouchListener(PRESS);
+        view.setOnTouchListener(press(highlight));
     }
 }

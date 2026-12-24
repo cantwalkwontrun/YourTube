@@ -16,6 +16,9 @@ internal interface YouTubeDataApi {
     @GET("https://www.googleapis.com/youtube/v3/channels?part=snippet")
     fun getChannelMetadata(@Query("id") ids: String, @Query("key") key: String? = getKey()): Call<SnippetResponse?>
 
+    @GET("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,brandingSettings")
+    fun getChannelProfile(@Query("id") ids: String, @Query("key") key: String? = getKey()): Call<SnippetResponse?>
+
     @GET("https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails")
     fun getVideoMetadata(@Query("id") ids: String, @Query("key") key: String? = getKey()): Call<SnippetResponse?>
 

@@ -4,14 +4,56 @@ import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.drawable.Drawable;
 import android.widget.TextView;
+import android.text.TextUtils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.Locale;
+import com.liskovsoft.smartyoutubetv2.common.R.string;
 
-final class SettingsIcons {
+public final class SettingsIcons {
     private SettingsIcons(){}
-    static void attach(TextView label,String name,int size,int gap){
-        int icon=resolve(name.toLowerCase(Locale.ROOT));
-        if(icon==0)return;
+    public static int preference(android.content.Context context,CharSequence title){
+        if(android.text.TextUtils.isEmpty(title))return 0;
+        if(title instanceof android.text.Spanned && ((android.text.Spanned)title)
+                .getSpans(0,title.length(),android.text.style.ImageSpan.class).length!=0)return 0;
+        if("Nearby link".contentEquals(title))return R.drawable.yt_pref_cast;
+        if("SponsorBlock settings".contentEquals(title))return R.drawable.yt_sponsor;
+        int general=generalIcon(context,title);
+        if(general!=0)return general;
+        int action=MenuIcons.resolve(context,title);
+        if(action!=0)return action;
+        return resolve(title.toString().toLowerCase(Locale.ROOT).split("[·\n]",2)[0].trim());
+    }
+
+    static int generalIcon(android.content.Context context,CharSequence title){
+        if(TextUtils.isEmpty(title))return 0;
+        String name=title.toString();
+        if(name.equals(context.getString(string.header_history)))return R.drawable.yt_pref_history;
+        if(name.equals(context.getString(string.network_settings)))return R.drawable.yt_pref_language;
+        if(name.equals(context.getString(string.category_background_playback)))return R.drawable.yt_pref_background;
+        if(name.equals(context.getString(string.auto_history)))return R.drawable.yt_pref_user;
+        if(name.equals(context.getString(string.enable_history)))return R.drawable.yt_pref_history_on;
+        if(name.equals(context.getString(string.disable_history)))return R.drawable.yt_pref_history_off;
+        // AppDialogUtil appends the localized shortcut in parentheses.
+        if(name.startsWith(context.getString(string.option_background_playback_pip)+" ("))return R.drawable.yt_pref_mini;
+        if(name.startsWith(context.getString(string.option_background_playback_only_audio)+" ("))return R.drawable.yt_pref_volume;
+        if(name.startsWith(context.getString(string.option_background_playback_behind)+" ("))return R.drawable.yt_pref_background;
+        return 0;
+    }
+
+    public static int choiceIcon(android.content.Context context,CharSequence category,CharSequence title){
+        if(TextUtils.equals(category,context.getText(string.category_background_playback))
+                && TextUtils.equals(title,context.getText(string.option_background_playback_off)))
+            return R.drawable.yt_action_block;
+        return generalIcon(context,title);
+    }
+
+    public static void attach(TextView label,CharSequence name,int size,int gap){
+        int icon=preference(label.getContext(),name);
+        if(icon==0 || label.getCompoundDrawablesRelative()[0]!=null)return;
+        attachResource(label,icon,size,gap);
+    }
+
+    public static void attachResource(TextView label,int icon,int size,int gap){
         Drawable glyph=androidx.core.content.ContextCompat.getDrawable(label.getContext(),icon).mutate();
         if(icon==R.drawable.yt_dearrow){
             // Preserve ring contrast in the logo from https://dearrow.ajay.app/icons/icon-96x96.png
@@ -27,8 +69,22 @@ final class SettingsIcons {
         label.setCompoundDrawablePadding(gap);
     }
     static int resolve(String name){
-        if(name.contains("licences"))return R.drawable.yt_pref_info;
         if(name.equals("nearby link"))return R.drawable.yt_pref_cast;
+        if(name.contains("highlight"))return R.drawable.yt_pref_star;
+        if(name.contains("server") || name.contains("sync"))return R.drawable.yt_pref_exchange;
+        if(name.contains("draft") && !name.equals("service and drafts"))return R.drawable.yt_action_edit;
+        if(name.startsWith("copy "))return R.drawable.yt_action_copy;
+        if(name.contains("keyboard") || name.contains("typing"))return R.drawable.yt_pref_search;
+        if(name.contains("compact feed"))return R.drawable.yt_pref_grid;
+        if(name.contains("larger text") || name.contains("motion") || name.contains("brightness"))return R.drawable.yt_pref_display;
+        if(name.contains("discussion"))return R.drawable.yt_pref_chat;
+        if(name.contains("double-tap") || name.contains("hold to seek"))return R.drawable.yt_pref_progress;
+        if(name.contains("previous button"))return R.drawable.yt_action_back;
+        if(name.contains("compact controls"))return R.drawable.yt_pref_mini;
+        if(name.contains("metered") || name.contains("mobile data") || name.contains("install"))return R.drawable.yt_pref_download;
+        if(name.contains("password") || name.contains("pin code"))return R.drawable.yt_pref_lock;
+        if(name.contains("timeline marker"))return R.drawable.yt_pref_progress;
+        if(name.contains("licences"))return R.drawable.yt_pref_info;
         if(name.contains("voice search") || name.contains("microphone"))return R.drawable.yt_pref_mic;
         if(name.contains("nearby") || name.contains("bluetooth"))return R.drawable.yt_pref_bluetooth;
         if(name.contains("backup") || name.contains("restore") || name.contains("import") || name.contains("export") || name.equals("yourtube preferences"))return R.drawable.yt_pref_exchange;
@@ -67,8 +123,8 @@ final class SettingsIcons {
         if(name.contains("cast") || name.contains("pairing") || name.contains("remote control"))return R.drawable.yt_pref_cast;
         if(name.contains("live"))return R.drawable.yt_pref_live;
         if(name.contains("mixes") || name.contains("music"))return R.drawable.yt_pref_music;
-        if(name.contains("upcoming") || name.contains("date"))return R.drawable.yt_pref_calendar;
-        if(name.contains("download") || name.contains("update"))return R.drawable.yt_pref_download;
+        if(name.contains("upcoming") || name.contains("date") && !name.contains("update"))return R.drawable.yt_pref_calendar;
+        if(name.contains("backup") || name.contains("sync") || name.contains("download") || name.contains("update"))return R.drawable.yt_pref_download;
         if(name.contains("watched") || name.contains("views") || name.contains("visibility"))return R.drawable.yt_pref_eye;
         if(name.contains("password") || name.contains("parental") || name.contains("privacy") || name.contains("paid"))return R.drawable.yt_pref_lock;
         if(name.contains("featured") || name.contains("ai-labelled"))return R.drawable.yt_pref_star;
@@ -79,7 +135,6 @@ final class SettingsIcons {
         if(name.contains("about") || name.contains("diagnostic"))return R.drawable.yt_pref_info;
         if(name.contains("filter") || name.contains("hide shorts") || name.contains("hide videos") || name.contains("duration"))return R.drawable.yt_pref_filter;
         if(name.contains("play") || name.contains("films") || name.contains("video"))return R.drawable.yt_pref_play;
-        if(name.contains("settings"))return R.drawable.yt_settings;
-        return 0;
+        return R.drawable.yt_settings;
     }
 }

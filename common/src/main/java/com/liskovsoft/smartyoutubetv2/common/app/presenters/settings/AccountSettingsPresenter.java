@@ -118,23 +118,33 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         List<OptionItem> optionItems = new ArrayList<>();
 
+        AccountsData access = AccountsData.instance(getContext());
         int index = -1;
 
         for (Account account : accounts) {
             index++;
+            if (!access.canRemove(account)) continue;
             CharSequence icon = icons!=null && index<icons.size() ? Utils.icon(icons.get(index)) : null;
             optionItems.add(UiOptionItem.from(
                     accountLabel(account, icon), option ->
                         AppDialogUtil.showConfirmationDialog(
                                 getContext(), getContext().getString(R.string.dialog_remove_account) + " · " + displayName(account), () -> {
-                                    if (!removeAccount(account)) return;
-                                    settingsPresenter.closeDialog();
-                                    MessageHelpers.showMessage(getContext(), R.string.msg_done);
+                                    MediaServiceManager.changeAccount(() -> {
+                                        if (access.canRemove(account)) getSignInService().removeAccount(account);
+                                    }, () -> {
+                                        if (getSignInService().getAccounts().contains(account)) {
+                                            MessageHelpers.showLongMessage(getContext(), "Could not remove the account. Check available storage and retry.");
+                                            return;
+                                        }
+                                        BrowsePresenter.instance(getContext()).refresh(false);
+                                        settingsPresenter.closeDialog();
+                                        MessageHelpers.showMessage(getContext(), R.string.msg_done);
+                                    });
                                 })
             ));
         }
 
-        settingsPresenter.appendStringsCategory(getContext().getString(R.string.dialog_remove_account), optionItems);
+        if (!optionItems.isEmpty()) settingsPresenter.appendStringsCategory(getContext().getString(R.string.dialog_remove_account), optionItems);
     }
 
     private void appendSignInButton(AppDialogPresenter settingsPresenter) {
@@ -182,16 +192,6 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         String email = account.getEmail();
         if (TextUtils.isEmpty(email) || email.indexOf('@') <= 0) return name;
         return name + " (" + email.charAt(0) + "•••)";
-    }
-
-    private boolean removeAccount(Account account) {
-        getSignInService().removeAccount(account);
-        if (getSignInService().getAccounts().contains(account)) {
-            MessageHelpers.showLongMessage(getContext(), "Could not remove the account. Check available storage and retry.");
-            return false;
-        }
-        BrowsePresenter.instance(getContext()).refresh(false);
-        return true;
     }
 
     private boolean savePassword(String owner, String value) {
@@ -265,6 +265,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
                         if (!com.liskovsoft.smartyoutubetv2.common.utils.LocalPassword.isEncoded(password))
                             data.setAccountPassword(owner, newValue);
                         if (!data.acceptVerifiedAccount(owner)) return false;
+                        com.liskovsoft.smartyoutubetv2.common.app.presenters.SplashPresenter.instance(getContext()).onAccountUnlocked();
                         BrowsePresenter.instance(getContext()).updateSections();
                         //onSuccess.run();
                         return true;

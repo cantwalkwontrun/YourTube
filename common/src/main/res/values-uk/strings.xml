@@ -535,7 +535,6 @@
     <string name="preferred_dns">Бажаний DNS</string>
     <string name="prefer_ipv4_desc">Може виправити випадки, коли застосунок взагалі не працює.\nУвага. На деяких пристроях можливі падіння застосунку (особливо на Android 8 та пристроях Dune HD)</string>
     <string name="long_press_for_options">ТРИВАЛЕ НАТИСКАННЯ ДЛЯ ОПЦІЙ</string>
-    <string name="device_specific_backup">Резервне копіювання лише для цього пристрою</string>
     <string name="local_backup">Локальне резервне копіювання</string>
     <string name="repeat_mode_reverse_list">Відтворювати плейлист або відео з каналу у зворотньому порядку</string>
     <string name="player_global_focus_desc">Ця функція впливає на те, яка кнопка плеєру отримає фокус під час навігації між рядками його кнопок</string>

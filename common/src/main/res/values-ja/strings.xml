@@ -535,7 +535,6 @@
     <string name="pinned_channel_rows">固定されたチャンネルを行として表示</string>
     <string name="prefer_ipv4_desc">アプリが全く動作しない状態を修正できる可能性があります。\n注意: フリーズやクラッシュが発生する可能性があります (特に Android 8 のデバイスまたは Dune HD)</string>
     <string name="long_press_for_options">長押しで設定を開く</string>
-    <string name="device_specific_backup">このデバイスのみでバックアップ</string>
     <string name="local_backup">ローカルにバックアップ</string>
     <string name="repeat_mode_reverse_list">再生リストまたはチャンネルの動画を逆順に再生する</string>
     <string name="player_global_focus_desc">この機能はプレーヤーボタンの列間を遷移する際にどのプレーヤーボタンにフォーカスが当たるかに影響します。</string>

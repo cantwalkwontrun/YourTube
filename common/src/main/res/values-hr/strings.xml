@@ -540,7 +540,6 @@
     <string name="preferred_dns">Preferirani DNS</string>
     <string name="prefer_ipv4_desc">Može riješiti situacije kada aplikacija uopće ne radi.\nNapomena: može uzrokovati zastoje i rušenja (osobito na uređajima s Androidom 8 ili Dune HD)</string>
     <string name="long_press_for_options">DUGO PRITISNITE ZA OPCIJE</string>
-    <string name="device_specific_backup">Sigurnosna kopija samo za ovaj uređaj</string>
     <string name="local_backup">Lokalna sigurnosna kopija</string>
     <string name="repeat_mode_reverse_list">Reproduciraj videe s popisa ili kanala obrnutim redoslijedom</string>
     <string name="player_global_focus_desc">Ova značajka utječe na to koja će tipka playera dobiti fokus pri kretanju između redaka tipki playera</string>

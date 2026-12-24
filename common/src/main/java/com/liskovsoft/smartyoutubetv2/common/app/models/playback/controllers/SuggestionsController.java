@@ -377,6 +377,24 @@ public class SuggestionsController extends BasePlayerController {
         mShuffledNext = null;
     }
 
+    // Offline playback must never fall through to a recommendation or a streaming copy.
+    static Video offlineNeighbor(Video current, Video candidate) {
+        if (candidate == null || !candidate.playDownload || current.downloadOwner == null ||
+                !current.downloadOwner.equals(candidate.downloadOwner)) return null;
+        candidate.fromQueue = true;
+        return candidate;
+    }
+
+    private Video downloadsNeighbor(Video candidate) {
+        // Only explicitly queued streams can interrupt offline playback.
+        if (candidate != null && ((Playlist.instance().inDownloads() && (!candidate.playDownload || !getVideo().playDownload))
+                || (getVideo().insertedDownload && !candidate.playDownload))) {
+            candidate.fromQueue = true;
+            return candidate;
+        }
+        return offlineNeighbor(getVideo(), candidate);
+    }
+
     public Video getNext() {
         if (getPlayer() == null || getVideo() == null) {
             return null;
@@ -384,6 +402,7 @@ public class SuggestionsController extends BasePlayerController {
 
         Video result = null;
         Video next = Playlist.instance().getNext();
+        if (getVideo().playDownload || Playlist.instance().inDownloads()) return downloadsNeighbor(next);
 
         if (next != null) {
             next.fromQueue = true;
@@ -411,6 +430,7 @@ public class SuggestionsController extends BasePlayerController {
             return null;
         }
 
+        if (getVideo().playDownload || Playlist.instance().inDownloads()) return downloadsNeighbor(Playlist.instance().getPrevious());
         Video result = getPreviousFromGroup(getVideo());
 
         if (result == null) {

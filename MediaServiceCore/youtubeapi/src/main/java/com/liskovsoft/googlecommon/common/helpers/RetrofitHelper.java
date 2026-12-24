@@ -94,6 +94,14 @@ public class RetrofitHelper {
         return response.body();
     }
 
+    public static <T> T getOAuthToken(Call<T> request) {
+        Response<T> response = getResponse(request);
+        if (response == null) return null;
+        if (response.isSuccessful()) return response.body();
+        if (response.errorBody() != null) response.errorBody().close();
+        throw new IllegalStateException("OAuth authorization rejected");
+    }
+
     public static <T> T getWithErrors(Call<T> wrapper) {
         return getWithErrors(wrapper, true);
     }

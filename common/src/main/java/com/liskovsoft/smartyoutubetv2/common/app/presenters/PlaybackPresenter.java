@@ -256,7 +256,8 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
         mStoppedBeforeAttach = false;
         // VideoLoader consumes fromQueue during dispatch. Preserve cast ownership
         // for queue transitions without claiming unrelated local selections.
-        if (video != null && video.fromQueue && getVideo() != null && getVideo().isRemote) {
+        Playlist.instance().beforePlayback(video);
+        if (video != null && !video.playDownload && video.fromQueue && getVideo() != null && getVideo().isRemote) {
             video.isRemote = true;
         }
         process(listener -> listener.onNewVideo(video));

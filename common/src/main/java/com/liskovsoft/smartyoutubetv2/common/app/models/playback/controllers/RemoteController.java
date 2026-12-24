@@ -48,6 +48,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     private Disposable mSubtitlePost;
     private final SenderQueue mSenderQueue = new SenderQueue();
     private int mGeneration;
+    private Object mCastSession = new Object();
     private boolean mBinding;
     private long senderRejoinedAt = -1;
     private String pendingCaption;
@@ -162,8 +163,18 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return !mDisconnecting && (mConnected || mSenderPresent || mRetryAt!=0) && (mBinding || mRetryAt!=0);
     }
 
+    // A listener can be bound without a sender. Active sessions retain ownership across retries.
+    public boolean ownsReceiver() {
+        return mSenderPresent || mConnected || mDisconnecting || mSenderQueue.hasOrder();
+    }
+
     public boolean isCastConnected() {
         return (mSenderPresent || mConnected) && !mBinding && mRetryAt == 0;
+    }
+
+    // Dialogs can outlive both the receiver binding and the current playback target.
+    public Object castSession() {
+        return isCastConnected() && !mDisconnecting ? mCastSession : null;
     }
 
     public void pauseAndDisconnect() {
@@ -265,7 +276,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     private Disposable mActionDown;
     private Disposable mActionUp;
     private ContentObserver mVolumeObserver;
-    private long mVolumeSelfChangeMs;
+    private int mLastReportedVolume = -1;
 
     public RemoteController(Context context) {
         // Start receiving a commands as early as possible
@@ -324,6 +335,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onNewVideo(Video item) {
+        mCastSession = new Object();
         if (item != null) {
             pendingCaption = pendingCaptionVideo = null;
             Log.d(TAG, "Open video. Is remote connected: %s", mConnected);
@@ -426,6 +438,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
 
     @Override
     public void onFinish() {
+        mCastSession = new Object();
         if (mConnected && getVideo()!=null && getVideo().isRemote) traceCast("finish","");
         Utils.removeCallbacks(mRetryForeground);
         reportPaused();
@@ -519,6 +532,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             return;
         }
 
+        mLastReportedVolume = volume;
         RxHelper.disposeActions(mPostVolumeAction);
 
         mPostVolumeAction = RxHelper.execute(
@@ -739,6 +753,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
     }
 
     private void invalidateTransport() {
+        mCastSession = new Object();
         ++mGeneration;
         Utils.removeCallbacks(retryStatus);
         retryingStatus = false;
@@ -807,6 +822,8 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             reportPaused();
             return;
         }
+        if (type == Command.TYPE_CONNECTED || type == Command.TYPE_DISCONNECTED || type == Command.TYPE_STOP ||
+                type == Command.TYPE_OPEN_VIDEO) mCastSession = new Object();
         if (command.getType() == Command.TYPE_CONNECTED) senderRejoinedAt = SystemClock.elapsedRealtime();
         if (command.getType() == Command.TYPE_SEEK || command.getType() == Command.TYPE_PLAY ||
                 command.getType() == Command.TYPE_STOP || command.getType() == Command.TYPE_DISCONNECTED)
@@ -1037,14 +1054,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                     volume = Math.max(0, Math.min(100, Utils.getVolume(getContext(), getPlayer()) + command.getDelta()));
                 }
 
-                Utils.setVolume(getContext(), getPlayer(), volume);
-                mVolumeSelfChangeMs = System.currentTimeMillis();
+                Utils.setVolume(getContext(), getPlayer(), volume, command.hasDelta() ? command.getDelta() : 0);
 
-                if (command.hasDelta()) { // using phone volume sliders
-                    postVolumeChange(Utils.getVolume(getContext(), getPlayer()));
-                } else {
-                    postVolumeChange(volume);
-                }
+
+                postVolumeChange(Utils.getVolume(getContext(), getPlayer()));
                 break;
             case Command.TYPE_STOP:
                 if (getVideo() == null || getVideo().isRemote) {
@@ -1244,9 +1257,9 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         mVolumeObserver = new ContentObserver(Utils.sHandler) {
             @Override
             public void onChange(boolean selfChange) {
-                if (System.currentTimeMillis() - mVolumeSelfChangeMs > 1_000) {
-                    postVolumeChange(Utils.getVolume(getContext(), getPlayer()));
-                }
+                if (this != mVolumeObserver) return;
+                int volume = Utils.getVolume(getContext(), getPlayer());
+                if (volume != mLastReportedVolume) postVolumeChange(volume);
             }
         };
         Utils.registerAudioObserver(getContext(), mVolumeObserver);

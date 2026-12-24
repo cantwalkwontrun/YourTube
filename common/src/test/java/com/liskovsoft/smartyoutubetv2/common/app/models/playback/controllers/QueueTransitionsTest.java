@@ -205,6 +205,15 @@ public class QueueTransitionsTest {
         assertSame(first, loader.suggestions.getNext());
     }
 
+    @Test public void transportChangeCancelsPendingEnd() throws Exception {
+        queue.removeAllAfterCurrent();
+        Loader loader = new Loader();
+        Runnable callback = loader.waitForMetadata();
+        loader.revision++;
+        callback.run();
+        assertEquals(0, loader.ends);
+    }
+
     @Test public void releasedEngineCannotAdvanceSameVideoOnRestart() throws Exception {
         queue.removeAllAfterCurrent();
         Loader loader = new Loader();
@@ -218,8 +227,11 @@ public class QueueTransitionsTest {
         private Video current = start;
         private long position = 10000;
         private int ends;
+        private long revision;
         private final PlaybackView player = (PlaybackView) Proxy.newProxyInstance(
                 PlaybackView.class.getClassLoader(), new Class<?>[]{PlaybackView.class}, (proxy, method, args) -> {
+                    if ("transportRevision".equals(method.getName())) return revision;
+                    if ("getPlayWhenReady".equals(method.getName())) return true;
                     if ("getDurationMs".equals(method.getName())) return 10000L;
                     if ("getPositionMs".equals(method.getName())) return position;
                     return null;

@@ -516,7 +516,6 @@
     <string name="pinned_channel_rows">A rögzített csatorna megjelenítése soronként</string>
     <string name="prefer_ipv4_desc">Kijavíthatja azokat a helyzeteket, amikor az alkalmazás egyáltalán nem működik.\nMegjegyzés. Lefagyást és összeomlást okozhat (különösen Android 8 vagy Dune HD eszközökön)</string>
     <string name="long_press_for_options">HOSSZAN MEGNYOMVA: Opciók</string>
-    <string name="device_specific_backup">Biztonsági mentés csak ehhez az eszközhöz</string>
     <string name="local_backup">Helyi biztonsági mentés</string>
     <string name="repeat_mode_reverse_list">Játssza le a lejátszási listát vagy a csatornavideókat fordított sorrendben</string>
     <string name="unpin_group_from_sidebar">A csoport eltávolítása</string>

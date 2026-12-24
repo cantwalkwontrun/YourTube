@@ -57,9 +57,13 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
             return;
         }
 
+        List<Account> requested = mSignInService.getAccounts();
         GlideIconFetcher.fetchDrawables(getContext(),
-                Helpers.map(mSignInService.getAccounts(), Account::getAvatarImageUrl),
-                icons -> createAndShowDialog(mSignInService.getAccounts(), icons, force));
+                Helpers.map(requested, Account::getAvatarImageUrl),
+                icons -> {
+                    List<Account> current = mSignInService.getAccounts();
+                    createAndShowDialog(current, current == requested ? icons : null, force);
+                });
     }
 
     public void nextAccountOrDialog() {
@@ -89,7 +93,7 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
                 getContext().getString(R.string.dialog_account_none), optionItem -> {
                     selectAccount(null);
                     settingsPresenter.closeDialog();
-                }, true
+                }, mSignInService.getSelectedAccount() == null
         ));
 
         int index = -1;
@@ -132,15 +136,19 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
     }
 
     public void selectAccount(Account account) {
-        mSignInService.selectAccount(account);
-        if (!Helpers.equals(account, mSignInService.getSelectedAccount())) {
-            MessageHelpers.showLongMessage(getContext(),
-                    "Could not switch accounts. Check available storage and retry.");
-            return;
-        }
-        Utils.updateChannels(getContext());
-
-        MediaServiceManager.instance().applyHistoryState(GeneralData.instance(getContext()).getHistoryState());
+        selectAccount(account, () ->
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.SplashPresenter.instance(getContext()).onAccountUnlocked());
     }
 
+    public void selectAccount(Account account, Runnable success) {
+        MediaServiceManager.changeAccount(() -> mSignInService.selectAccount(account), () -> {
+            if (!Helpers.equals(account, mSignInService.getSelectedAccount())) {
+                MessageHelpers.showLongMessage(getContext(),
+                        "Could not switch accounts. Check available storage and retry.");
+                return;
+            }
+            Utils.updateChannels(getContext());
+            success.run();
+        });
+    }
 }

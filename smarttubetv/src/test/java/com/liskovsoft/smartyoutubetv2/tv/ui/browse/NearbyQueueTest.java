@@ -6,9 +6,53 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NearbyQueueTest {
+    @Test public void combinedFilterBudgetIncludesPhoneDelta() throws Exception {
+        char[] data=new char[42000];
+        java.util.Arrays.fill(data,'界');
+        JSONObject row=new JSONObject().put("name",new String(data));
+        JSONObject tv=new JSONObject().put("channels",new JSONObject().put("a",row));
+        JSONObject patch=new JSONObject().put("channels",new JSONObject().put("b",row));
+        assertTrue(NearbyQueue.fitsFilters(tv));
+        assertTrue(NearbyQueue.fitsFilters(patch));
+        JSONObject proposed=new JSONObject(tv.toString());
+        FilterExchange.apply(proposed,patch);
+        assertFalse(NearbyQueue.fitsFilters(proposed));
+        assertFalse(tv.getJSONObject("channels").has("b"));
+    }
+
+    @Test public void oversizedUtf8FiltersPreservePlaybackAndQueueReceipts() throws Exception {
+        char[] large=new char[95000];
+        java.util.Arrays.fill(large,'界');
+        JSONObject filters=new JSONObject().put("channels",new String(large));
+        NearbyQueue receipts=new NearbyQueue();
+        JSONObject reply=new JSONObject().put("sync",true).put("filters",filters)
+                .put("cmd",new JSONObject().put("action","pause"));
+        assertFalse(receipts.alreadyApplied("edit",reply));
+        receipts.remember("edit",reply);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        NearbyQueue.send(new DataOutputStream(bytes),reply);
+        JSONObject got=NearbyQueue.receive(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        assertFalse(got.getBoolean("sync"));
+        assertTrue(got.getBoolean("filtersTooLarge"));
+        assertEquals("edit",got.getString("ack"));
+        assertEquals("pause",got.getJSONObject("cmd").getString("action"));
+        assertTrue(receipts.alreadyApplied("edit",new JSONObject()));
+        assertEquals(large.length,filters.getString("channels").length());
+    }
+
+    @Test public void reconnectKeepsSessionRequestWithoutRelaunchingTv() throws Exception {
+        java.util.Queue<JSONObject> pending=new java.util.ArrayDeque<>();
+        pending.add(new JSONObject().put("action","connect").put("op","abc").put("showTv",true));
+        NearbyQueue.expirePlayback(pending);
+        JSONObject retry=pending.remove();
+        assertEquals("connect",retry.getString("action"));
+        assertEquals("abc",retry.getString("op"));
+        assertFalse(retry.has("showTv"));
+    }
+
     @Test public void reconnectDropsOpensBehindPendingEdits() throws Exception {
         java.util.Queue<JSONObject> pending=new java.util.concurrent.ArrayBlockingQueue<>(24);
-        for(String name:new String[]{"add","open","openRow","seek","editRow","first"})
+        for(String name:new String[]{"add","open","openRow","seek","clearQueue","editRow","first"})
             pending.add(new JSONObject().put("action",name));
         NearbyQueue.expirePlayback(pending);
         for(String name:new String[]{"add","editRow","first"})

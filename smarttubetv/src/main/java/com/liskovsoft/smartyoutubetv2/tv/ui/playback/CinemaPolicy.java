@@ -2,6 +2,10 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 /** Timeline and remote policy, independent of Android views. */
 final class CinemaPolicy {
+    static int horizontalStep(boolean right, boolean rtl, boolean seek) {
+        return right == (rtl && !seek) ? -1 : 1;
+    }
+
     private CinemaPolicy() {}
     static boolean ownsPreviewPause(long pausedAt, long current, boolean casting, boolean finishing) {
         return pausedAt == current && !casting && !finishing;

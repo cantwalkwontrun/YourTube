@@ -26,6 +26,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Checkable;
 import android.widget.TextView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.collection.ArraySet;
@@ -249,7 +250,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         @Override
         public void onBindViewHolder(ViewHolder holder, int position) {
             holder.getWidgetView().setChecked(mEntryValues[position].equals(mSelectedValue));
-            holder.getTitleView().setText(mEntries[position]);
+            holder.bindTitle(mEntries[position],mDialogTitle);
         }
 
         @Override
@@ -308,7 +309,7 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
         public void onBindViewHolder(ViewHolder holder, int position) {
             holder.getWidgetView().setChecked(
                     mSelections.contains(mEntryValues[position].toString()));
-            holder.getTitleView().setText(mEntries[position]);
+            holder.bindTitle(mEntries[position]);
         }
 
         @Override
@@ -370,6 +371,17 @@ public class LeanbackListPreferenceDialogFragment extends LeanbackPreferenceDial
 
         public Checkable getWidgetView() {
             return mWidgetView;
+        }
+
+        public void bindTitle(CharSequence title) { bindTitle(title,null); }
+
+        private void bindTitle(CharSequence title,CharSequence category) {
+            mTitleView.setText(title);
+            mTitleView.setCompoundDrawablesRelative(null,null,null,null);
+            float density=mTitleView.getResources().getDisplayMetrics().density;
+            int icon=SettingsIcons.choiceIcon(mTitleView.getContext(),category,title);
+            if(icon!=0)SettingsIcons.attachResource(mTitleView,icon,Math.round(22*density),Math.round(12*density));
+            else SettingsIcons.attach(mTitleView,title,Math.round(22*density),Math.round(12*density));
         }
 
         public TextView getTitleView() {

@@ -32,6 +32,37 @@ public class AccountPersistenceTest {
         }
     }
 
+    @org.junit.Before @org.junit.After public void resetAccountInstances() {
+        org.robolectric.util.ReflectionHelpers.setStaticField(YouTubeSignInService.class, "sInstance", null);
+        org.robolectric.util.ReflectionHelpers.setStaticField(YouTubeAccountManager.class, "sInstance", null);
+    }
+
+    private static YouTubeAccountManager freshManager() {
+        return org.robolectric.util.ReflectionHelpers.callConstructor(YouTubeAccountManager.class,
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(YouTubeSignInService.class, YouTubeSignInService.instance()));
+    }
+
+    @Test public void coldListFirstRestoresSelectionAndRespectsGuest() {
+        GlobalPreferences prefs = GlobalPreferences.instance(RuntimeEnvironment.getApplication());
+        YouTubeAccount a = YouTubeAccount.from(Helpers.mergeData(1, "Alpha", null, true, "synthetic-a"));
+        YouTubeAccount b = YouTubeAccount.from(Helpers.mergeData(2, "Bravo", null, false, "synthetic-b"));
+        assertTrue(prefs.setMediaServiceAccountData(Helpers.mergeArray(a, b)));
+        YouTubeSignInService service = YouTubeSignInService.instance();
+        assertEquals(2, service.getAccounts().size());
+        assertEquals(a, service.getSelectedAccount());
+        YouTubeAccountManager manager = freshManager();
+        assertTrue(manager.init());
+        manager.selectAccount(b);
+        manager = freshManager();
+        assertTrue(manager.init());
+        assertEquals(b, manager.getSelectedAccount());
+        manager.selectAccount(null);
+        manager = freshManager();
+        assertTrue(manager.init());
+        assertNull(manager.getSelectedAccount());
+        assertEquals(2, manager.getAccounts().size());
+    }
+
     @Test public void failedChangesKeepTheOriginalSelectionAndAllowRetry() {
         GlobalPreferences prefs = GlobalPreferences.instance(RuntimeEnvironment.getApplication());
         YouTubeAccountManager manager = YouTubeAccountManager.instance(YouTubeSignInService.instance());
@@ -53,11 +84,13 @@ public class AccountPersistenceTest {
         assertTrue(blocked.delete());
         manager.removeAccount(a);
         assertNull(manager.getSelectedAccount());
-        manager.init();
+        manager = freshManager();
+        assertTrue(manager.init());
         assertEquals(1, manager.getAccounts().size());
         assertEquals(b, manager.getAccounts().get(0));
         manager.removeAccount(b);
-        manager.init();
+        manager = freshManager();
+        assertTrue(manager.init());
         assertTrue(manager.getAccounts().isEmpty());
     }
 }

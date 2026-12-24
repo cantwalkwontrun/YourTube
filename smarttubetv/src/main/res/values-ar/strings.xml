@@ -1,0 +1,9 @@
+<resources>
+    <string name="header_icon">أيقونة العنوان</string>
+    <string name="playback_tag">PLAYBACK_TAG</string>
+    <string name="title_oops">عذرًا</string>
+    <string name="title_no_videos">لا توجد فيديوهات</string>
+    <string name="message_try_again">هل تريد إعادة المحاولة؟</string>
+    <string name="message_check_again">هل تريد التحقق مجددًا؟</string>
+    <string name="error_message_network_needed">يلزم الاتصال بالشبكة لإجراء ذلك.</string>
+</resources>

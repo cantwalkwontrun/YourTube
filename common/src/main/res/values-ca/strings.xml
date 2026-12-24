@@ -538,7 +538,6 @@
     <string name="preferred_dns">DNS preferit</string>
     <string name="prefer_ipv4_desc">Pot solucionar els casos en què l\'aplicació no funciona en absolut.\nNota: pot provocar bloquejos i tancaments inesperats (sobretot en dispositius amb Android 8 o Dune HD)</string>
     <string name="long_press_for_options">PREMEU LLARGAMENT PER A LES OPCIONS</string>
-    <string name="device_specific_backup">Còpia de seguretat només per a aquest dispositiu</string>
     <string name="local_backup">Còpia de seguretat local</string>
     <string name="repeat_mode_reverse_list">Reprodueix els vídeos de la llista o del canal en ordre invers</string>
     <string name="player_global_focus_desc">Aquesta funció afecta quin botó del reproductor rep el focus en navegar entre les files de botons del reproductor</string>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="yt_pair_scan">Scan QR code</string>
+    <string name="yt_pair_manual">Enter pairing text</string>
+    <string name="yt_pair_hint">Pairing text</string>
+    <string name="yt_pair_instructions">Scan the QR code on the other YourTube device.</string>
+    <string name="yt_pair_no_camera">Enter the pairing text from the other YourTube device.</string>
+    <string name="yt_pair_invalid">Invalid pairing text. Use the full code from YourTube.</string>
+    <string name="yt_pair_no_access">Camera access is off. Enter the pairing text instead.</string>
+    <string name="yt_pair_failed">Camera unavailable. Retry or enter the pairing text.</string>
+    <string name="yt_pair_preview">Centre the entire YourTube pairing code in the preview.</string>
+    <string name="yt_pair_show">Show pairing text</string>
+    <string name="yt_pair_show_qr">Show QR code</string>
+    <string name="yt_pair_expires">Expires in %1$d:%2$02d</string>
+    <string name="yt_signin_heading">Sign in to YouTube</string>
+</resources>

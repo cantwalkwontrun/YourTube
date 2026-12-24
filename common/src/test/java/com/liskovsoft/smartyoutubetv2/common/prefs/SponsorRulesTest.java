@@ -26,6 +26,20 @@ public class SponsorRulesTest {
     private JSONObject rule(JSONObject condition,int option)throws Exception{
         return new JSONObject().put("predicate",condition).put("skipOption",option);
     }
+    @Test public void metadataDependenciesAndClassificationDoNotEnableOrdinaryCategories() throws Exception {
+        SponsorRules rules=new SponsorRules(new JSONArray()
+                .put(rule(check("video.title","*=","review"),1))
+                .put(rule(check("channel.name","==","News"),1)).toString());
+        assertTrue(rules.needsTitle());
+        assertTrue(rules.needsAuthor());
+        assertEquals(2,rules.evaluate(segment("skip"),"UC",null,"Review",100000,0));
+        assertEquals(2,rules.evaluate(segment("skip"),"UC","News",null,100000,0));
+        java.util.Set<String> enabled=java.util.Collections.singleton("intro");
+        assertEquals(3,SponsorProfiles.lookupCategories(enabled,true).size());
+        assertEquals(enabled,SponsorProfiles.lookupCategories(enabled,false));
+        assertTrue(SponsorProfiles.previewable(segment("chapter")));
+        assertFalse(SponsorProfiles.previewable(segment("full")));
+    }
     @Test public void checksFirstMatchAndSeconds()throws Exception{
         JSONObject compound=new JSONObject().put("kind","operator").put("operator","and")
             .put("left",check("time.startPercent",">=",90)).put("right",check("time.duration",">=",10));

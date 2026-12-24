@@ -15,8 +15,11 @@ final class NearbyQueue {
     static void expirePlayback(java.util.Queue<JSONObject> commands){
         java.util.Iterator<JSONObject> pending=commands.iterator();
         while(pending.hasNext()){
-            String action=pending.next().optString("action");
-            if(transport(action) || "open".equals(action) || "openRow".equals(action))pending.remove();
+            JSONObject cmd=pending.next();
+            // A lost receipt may require a retry, but the launch gesture is no longer fresh.
+            cmd.remove("showTv");
+            String action=cmd.optString("action");
+            if(transport(action) || "open".equals(action) || "openRow".equals(action) || "clearQueue".equals(action))pending.remove();
         }
     }
 
@@ -47,9 +50,19 @@ final class NearbyQueue {
         lastError=reply.has("error")?reply.getString("error"):null;
     }
 
+    // Keep space in the control frame for playback state and command receipts.
+    static boolean fitsFilters(JSONObject filters) {
+        return filters.toString().getBytes(StandardCharsets.UTF_8).length<=240*1024;
+    }
+
     // Stream complete snapshots in bounded frames. Never publish a half-read tail.
     static void write(DataOutputStream out,JSONObject body) throws Exception {
         byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+        // Suspend sync for this frame without treating omitted rules as removals.
+        if(bytes.length>262144 && body.optBoolean("sync") && body.has("filters")) {
+            body.put("sync",false).put("filters",new JSONObject()).put("filtersTooLarge",true);
+            bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+        }
         if(bytes.length>262144) throw new IOException("Oversized frame");
         out.writeInt(bytes.length);
         out.write(bytes);

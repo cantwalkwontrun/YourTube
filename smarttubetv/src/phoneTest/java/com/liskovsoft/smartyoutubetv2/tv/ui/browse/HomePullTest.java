@@ -15,8 +15,8 @@ import static org.junit.Assert.*;
 public class HomePullTest {
     private ScrollView scroll;
     private HomePull pull;
-    private boolean home=true,loading;
-    private int requests,tab;
+    private boolean home=true,loading,offline;
+    private int requests,tab,offlineNotices;
 
     @Before public void setup(){
         Activity a=Robolectric.buildActivity(Activity.class).setup().get();
@@ -27,6 +27,10 @@ public class HomePullTest {
         pull=new HomePull(scroll,new HomePull.Home(){
             public boolean visible(){return home;}
             public boolean loading(){return loading;}
+            public boolean handleOfflinePull(){
+                if(offline)offlineNotices++;
+                return offline;
+            }
             public void reload(){requests++;}
             public int tab(){return tab;}
             public void selectTab(int target){tab=target;}
@@ -101,6 +105,77 @@ public class HomePullTest {
         assertEquals(0,requests);
         loading=false;drag();touch(MotionEvent.ACTION_UP,240);
         assertEquals(1,requests);
+    }
+    @Test public void offlineFeedbackWorksDuringCooldownAndWhileLoading(){
+        drag();touch(MotionEvent.ACTION_UP,240);
+        pull.reset();
+        offline=true;
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,offlineNotices);
+        assertEquals(View.GONE,pull.getChildAt(0).getVisibility());
+        loading=true;
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(2,offlineNotices);
+        assertEquals(1,requests);
+    }
+    @Test public void offlinePullDoesNotDelayRetryAfterReconnect(){
+        offline=true;
+        drag();touch(MotionEvent.ACTION_CANCEL,240);
+        drag();touch(MotionEvent.ACTION_UP,143);
+        assertEquals(0,offlineNotices);
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,offlineNotices);
+        assertEquals(0,requests);
+        offline=false;
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,requests);
+    }
+    @Test public void activeRefreshAllowsOfflineFeedbackWithoutInterruptingOnlineRefresh(){
+        drag();touch(MotionEvent.ACTION_UP,240);
+        loading=true;
+        drag();touch(MotionEvent.ACTION_UP,240);
+        offline=true;
+        drag();touch(MotionEvent.ACTION_CANCEL,240);
+        drag();touch(MotionEvent.ACTION_UP,143);
+        assertEquals(0,offlineNotices);
+        assertEquals(View.VISIBLE,pull.getChildAt(0).getVisibility());
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,offlineNotices);
+        assertEquals(1,requests);
+        assertEquals(View.GONE,pull.getChildAt(0).getVisibility());
+    }
+    @Test public void offlineDragCanStartAboveTranslatedContent(){
+        drag();touch(MotionEvent.ACTION_UP,240);
+        scroll.animate().cancel();
+        scroll.setTranslationY(48);
+        offline=true;
+        touch(MotionEvent.ACTION_DOWN,12);
+        touch(MotionEvent.ACTION_MOVE,42);
+        touch(MotionEvent.ACTION_MOVE,152);
+        touch(MotionEvent.ACTION_UP,152);
+        assertEquals(1,offlineNotices);
+        assertEquals(1,requests);
+    }
+    @Test public void finishingRefreshDoesNotCancelNextPull(){
+        drag();touch(MotionEvent.ACTION_UP,240);
+        drag();
+        pull.complete();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(400,java.util.concurrent.TimeUnit.MILLISECONDS);
+        offline=true;
+        touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,offlineNotices);
+        assertEquals(1,requests);
+    }
+    @Test public void verticalDragInterruptsTabSlideWithoutLeavingFeedShifted(){
+        scroll.setTranslationX(32);
+        drag();
+        assertEquals(0,scroll.getTranslationX(),0);
+        touch(MotionEvent.ACTION_CANCEL,240);
+    }
+    @Test public void horizontalSwipeInterruptsPullReturnWithoutLeavingGap(){
+        scroll.setTranslationY(32);
+        swipe(260,60,MotionEvent.ACTION_CANCEL);
+        assertEquals(0,scroll.getTranslationY(),0);
     }
     @Test public void onlyAtTopOfHome(){
         home=false;drag();touch(MotionEvent.ACTION_UP,240);

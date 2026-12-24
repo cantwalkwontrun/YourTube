@@ -15,7 +15,7 @@ internal object RetrofitOkHttpHelper {
     private val authSkipList = CopyOnWriteArrayList<Request>() // possible parallel access (ArrayIndexOutOfBoundsException on line 28)
 
     @JvmStatic
-    val authHeaders = mutableMapOf<String, String>()
+    val authHeaders = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     @JvmStatic
     val client: OkHttpClient by lazy { createClient() }
@@ -73,7 +73,9 @@ internal object RetrofitOkHttpHelper {
                 "com.localebro.okhttpprofiler.OkHttpProfilerInterceptor",
                 "okhttp3.logging.HttpLoggingInterceptor" -> interceptors[index] = okhttp3.Interceptor { chain ->
                     val request = chain.request()
-                    if (request.url().encodedPath().startsWith("/api/lounge/")) chain.proceed(request)
+                    if (request.url().encodedPath().startsWith("/api/lounge/") ||
+                        request.url().encodedPath().contains("oauth", ignoreCase = true) ||
+                        request.url().host().startsWith("oauth")) chain.proceed(request)
                     else interceptor.intercept(chain)
                 }
             }

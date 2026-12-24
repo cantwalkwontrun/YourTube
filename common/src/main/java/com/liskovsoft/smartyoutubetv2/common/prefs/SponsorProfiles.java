@@ -171,6 +171,20 @@ public final class SponsorProfiles {
         }
     }
 
+    public static boolean previewable(SponsorSegment segment) {
+        return segment.getEndMs()>segment.getStartMs() &&
+                ("chapter".equals(segment.getAction()) || seekable(segment));
+    }
+
+    public static Set<String> lookupCategories(Set<String> enabled, boolean manualFull) {
+        Set<String> result=new LinkedHashSet<>(enabled);
+        if (manualFull && !enabled.isEmpty()) {
+            result.add("sponsor");
+            result.add("selfpromo");
+        }
+        return result;
+    }
+
     public static boolean seekable(SponsorSegment segment) {
         String action=segment.getAction();
         return (action == null || action.isEmpty() || SponsorSegment.ACTION_SKIP.equals(action)

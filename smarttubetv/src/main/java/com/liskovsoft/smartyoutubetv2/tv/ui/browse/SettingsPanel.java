@@ -65,6 +65,7 @@ final class SettingsPanel {
         search.setCompoundDrawablePadding(ui.px(12));
         LinearLayout toolbar=ui.line(false);
         jump=ui.button(ui.host.getString(R.string.yt_jump),this::jumpToSection);
+        SettingsIcons.attach(jump,"Navigation",ui.px(20),ui.px(8));
         jump.setSingleLine(false);
         jump.setMaxLines(2);
         jump.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,ui.px(16)*options.font());
@@ -116,7 +117,9 @@ final class SettingsPanel {
     private void describe(String name,String help) {
         title.setText(name);
         explanation.setText(help);
-        YourTubeMotion.enter(explanation,ui.px(5));
+        // D-pad repeats can arrive before the previous lift has settled.
+        if(explanation.getAlpha()==1f && explanation.getTranslationY()==0)
+            YourTubeMotion.enter(explanation,ui.px(5));
     }
     boolean clearSearch() {
         if (query.isEmpty()) return false;
@@ -179,7 +182,9 @@ final class SettingsPanel {
         String group=section;
         String key=section+"/"+name;
         TextView text = ui.label(name,19,WHITE,true);
-        SettingsIcons.attach(text,name,ui.px(24),ui.px(13));
+        int icon=radioChecked!=null ? SettingsIcons.choiceIcon(ui.host,section,name) : 0;
+        if(icon!=0)SettingsIcons.attachResource(text,icon,ui.px(24),ui.px(13));
+        else SettingsIcons.attach(text,name,ui.px(24),ui.px(13));
         TextView status = ui.label(value,18,MUTED,true);
         // Keep short toggle values alongside their label. Longer values get their own
         // line when enlarged, and rows can grow instead of clipping translated text.
@@ -471,7 +476,7 @@ final class SettingsPanel {
         row("Hold OK menu","Customise  ›","Choose which shortcuts appear when you hold OK on Home. Move, hide or restore actions.",()->tools.customise(this::save),"play next add to end watch later long press shortcut sponsorblock reveal original");
 
         boolean logging=CastJournal.enabled(ui.host);
-        switchRow(logging,"Queue logging",logging?"On":"Off","Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
+        switchRow(logging,"Queue logging",CastJournal.status(),"Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
                 ()->{CastJournal.enable(ui.host,!CastJournal.enabled(ui.host));refresh();},
                 "diagnostics troubleshooting local cast queue log");
         row("Saved cast queue","Clear  ›","This TV remembers your cast queue and position without a time limit. Disconnecting clears them. Edit an active queue on your phone.",
@@ -504,6 +509,7 @@ final class SettingsPanel {
         String[] styles={"White dot","Red ring","Large ring"};
         choice("Playhead marker","Change the seek bar marker. Takes effect when the player opens.",options.knob,styles,i->options.knob=i);
         heading("Data");
+        row("Backup and sync","Devices and files  ›","Pair by QR code or schedule a settings backup.",()->SyncMenu.open(ui.host));
         inherited(drawable.settings_backup);
         String scope=options.prefs.isMultiProfilesEnabled()?"Changes affect this profile.":"Changes affect all profiles.";
         row("Channel import and export","JSON  ›","Transfer YouTube Master Suite channel filters. Preview a merge or replacement before saving. "+scope,()->new SuiteFiles(ui,this::refresh).menu(true));
@@ -513,7 +519,7 @@ final class SettingsPanel {
                 "Check GitHub daily when opening YourTube and download verified updates over Wi-Fi or Ethernet. Android may ask you to approve installation. Applies to all profiles.",
                 ()->RepoUpdates.enable(ui.host,!RepoUpdates.enabled(ui.host)));
         String ready=RepoUpdates.ready(ui.host);
-        row(ready.isEmpty()?"Check for updates":"Ready to install",ready.isEmpty()?"GitHub  ›":ready+"  ›",
+        row(ready.isEmpty()?"Check for updates":"Verify online and install",ready.isEmpty()?"GitHub  ›":ready+"  ›",
                 "Installed version "+com.liskovsoft.smartyoutubetv2.tv.BuildConfig.VERSION_NAME+". "+(ready.isEmpty()?"Check GitHub for a newer signed build.":"Review the verified update and install when ready."),
                 ()->RepoUpdates.check(ui.host,true));
         for (SettingsItem item:legacy) {
@@ -555,6 +561,7 @@ final class SettingsPanel {
     private void restoreFocus(boolean restore) {
         if (rows.getChildCount()==0) {
             TextView clear=ui.button("No matches · Clear search",this::clearSearch);
+            SettingsIcons.attach(clear,"Search",ui.px(22),ui.px(10));
             ui.filledFocus(clear,PANEL);
             rows.addView(clear,MATCH_PARENT,ui.px(60));
         }

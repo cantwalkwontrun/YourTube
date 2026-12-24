@@ -88,11 +88,13 @@ internal object FormatInfoWrapper {
     }
 
     @JvmStatic
-    fun getDownloadFormat(videoId: String): MediaItemFormatInfo? = synchronized(lock) {
+    @JvmOverloads
+    fun getDownloadFormat(videoId: String, alternate: Boolean = false): MediaItemFormatInfo? = synchronized(lock) {
         val owner = MediaServicePrefs.generation
         checkSigned()
         // A streaming-only cache entry is not a usable offline format.
-        val client = CLIENT_LIST.first { it != mActualClient && it.second == ProviderType.LEGACY }
+        val client = if (alternate) CLIENT_LIST.first { it.first == AppClient.VISIONOS }
+            else CLIENT_LIST.first { it != mActualClient && it.second == ProviderType.LEGACY }
         AppService.instance().resetClientPlaybackNonce()
         getProvider(client)(client.first, videoId, null)?.takeIf {
             owner == MediaServicePrefs.generation && it.videoId == videoId && !it.isLive

@@ -25,6 +25,7 @@ final class CardByline extends LinearLayout {
     }
 
     void bind(CardMetadata meta){
+        VerifiedUploader.bind(channel,meta!=null && meta.verified);
         full=meta==null?"":meta.bylineStats(false,false);
         compact=meta==null?"":meta.bylineStats(true,false);
         shortest=meta==null?"":meta.bylineStats(true,true);
@@ -39,7 +40,7 @@ final class CardByline extends LinearLayout {
         if(width>0 && MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
             int statPad=stats.getCompoundPaddingLeft()+stats.getCompoundPaddingRight();
             int channelPad=channel.getCompoundPaddingLeft()+channel.getCompoundPaddingRight();
-            int desired=(int)Math.ceil(channel.getPaint().measureText(channel.getText().toString()))+channelPad;
+            int desired=(int)Math.ceil(android.text.Layout.getDesiredWidth(channel.getText(),channel.getPaint()))+channelPad;
             int budget=Math.max(width*2/5,width-desired);
             String label=full;
             if(stats.getPaint().measureText(label)+statPad>budget)label=compact;

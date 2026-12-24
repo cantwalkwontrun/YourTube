@@ -538,7 +538,6 @@
     <string name="preferred_dns">Eelistatud DNS</string>
     <string name="prefer_ipv4_desc">Võib lahendada olukorrad, kus rakendus üldse ei tööta.\nMärkus. Võib põhjustada hangumisi ja kokkujooksmisi (eriti Android 8 seadmetes või Dune HD-l)</string>
     <string name="long_press_for_options">VALIKUTE JAOKS VAJUTA PIKALT</string>
-    <string name="device_specific_backup">Varundus ainult sellele seadmele</string>
     <string name="local_backup">Kohalik varundus</string>
     <string name="repeat_mode_reverse_list">Esita esitusloendi või kanali videod vastupidises järjekorras</string>
     <string name="player_global_focus_desc">See funktsioon mõjutab, milline mängija nupp saab fookuse mängija nupuridade vahel liikumisel</string>

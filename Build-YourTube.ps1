@@ -16,28 +16,35 @@ if ($gradle -notmatch '(?m)^\s*versionName\s+"([\w.-]+)"') { throw 'Missing Your
 $version = $Matches[1]
 if ($gradle -notmatch '(?m)^\s*versionCode\s+(\d+)\s*$') { throw 'Missing YourTube versionCode' }
 $code = $Matches[1]
-& .\gradlew.bat --console plain --max-workers=4 :smarttubetv:assembleStstableRelease *> build-yourtube.log
-Get-Content build-yourtube.log -Tail 14
-if ($LASTEXITCODE) { throw 'Gradle failed. See build-yourtube.log' }
-
-$unsigned = Join-Path $PWD 'smarttubetv/build/outputs/apk/ststable/release'
-$metadata = Get-Content "$unsigned/output-metadata.json" -Raw | ConvertFrom-Json
-if ($metadata.variantName -cne 'ststableRelease' -or $metadata.applicationId -cne 'app.yourtube.tv' -or $metadata.elements.Count -ne 2) {
-    throw 'Unexpected Gradle outputs'
-}
 $release = Join-Path $PWD 'releases'
 $stage = New-Item -ItemType Directory -Path "$release/.stage-$([guid]::NewGuid())" -Force
 $abis = [ordered]@{armv7='armeabi-v7a'; arm64='arm64-v8a'}
-$files = foreach ($arch in $abis.Keys) {
+$files = foreach ($target in 'tv','mobile') {
+    $mobile = $target -eq 'mobile'
+    [string[]]$options = if ($mobile) { @('-PyourtubeMobile') } else { @() }
+    $folder = if ($mobile) { 'mobile/' } else { '' }
+    $prefix = if ($mobile) { 'YourTubeMobile' } else { 'YourTube' }
+    $public = if ($mobile) { 'YourTube-Mobile' } else { 'YourTube' }
+& .\gradlew.bat @options --offline --console plain --max-workers=4 :smarttubetv:assembleStstableRelease *> build-yourtube.log
+Get-Content build-yourtube.log -Tail 14 | Out-Host
+if ($LASTEXITCODE) { throw 'Gradle failed. See build-yourtube.log' }
+
+$unsigned = Join-Path $PWD "smarttubetv/build/${folder}outputs/apk/ststable/release"
+$metadata = Get-Content "$unsigned/output-metadata.json" -Raw | ConvertFrom-Json
+if ($metadata.variantName -cne 'ststableRelease' -or $metadata.applicationId -cne "app.yourtube.$target" -or $metadata.elements.Count -ne 2) {
+    throw 'Unexpected Gradle outputs'
+}
+foreach ($arch in $abis.Keys) {
     $abi = $abis[$arch]
-    $name = "YourTube_stable_${version}_$abi.apk"
+    $name = "${prefix}_stable_${version}_$abi.apk"
     $entries = @($metadata.elements | Where-Object {
         $_.outputFile -ceq $name -and $_.versionName -ceq $version -and $_.versionCode -eq $code -and
         $_.filters.Count -eq 1 -and $_.filters[0].filterType -ceq 'ABI' -and $_.filters[0].value -ceq $abi
     })
     if ($entries.Count -ne 1) { throw "Unexpected $abi output metadata" }
-    $leaf = "YourTube-$version-$arch.apk"
+    $leaf = "$public-$arch.apk"
     [pscustomobject]@{
+        Target = $target
         Abi = $abi
         Source = Join-Path $unsigned $name
         Staged = Join-Path $stage.FullName $leaf
@@ -45,6 +52,8 @@ $files = foreach ($arch in $abis.Keys) {
         Backup = Join-Path $stage.FullName "$leaf.bak"
     }
 }
+}
+if ($files.Count -ne 4) {throw "Expected four APKs"}
 try {
     $env:YOURTUBE_SIGNING_PASS = [Net.NetworkCredential]::new('', (Get-Content $pw | ConvertTo-SecureString)).Password
     foreach ($file in $files) {
@@ -80,16 +89,26 @@ foreach ($file in $files) {
         $archive.Dispose()
     }
     $info = & "$bt\aapt.exe" dump badging $file.Staged
-    $expected = "package: name='app.yourtube.tv' versionCode='$code' versionName='$version'"
+    $launcher = if ($file.Target -eq "tv") {"^leanback-launchable-activity:"} else {"^launchable-activity:"}
+    $expected = "package: name='app.yourtube.$($file.Target)' versionCode='$code' versionName='$version'"
     if ($LASTEXITCODE -or !($info -cmatch ('^' + [regex]::Escape($expected))) -or
             $info -cnotcontains "application-label:'YourTube'" -or $info -cnotcontains "native-code: '$($file.Abi)'" -or
-            !($info -match '^leanback-launchable-activity:') -or ($info -match '^application-debuggable')) {
+            !($info -match $launcher) -or ($info -match '^application-debuggable')) {
         throw "APK metadata mismatch for $($file.Abi)"
     }
     $info | Select-String "^package:|^application-label:|^leanback-launchable-activity:|^native-code:"
 }
 
-# Do not touch either destination until both signed packages pass all checks.
+$sums = foreach ($file in $files) {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.Staged).Hash.ToLowerInvariant()
+    "$hash  $([IO.Path]::GetFileName($file.Destination))"
+}
+$sums | Set-Content "$($stage.FullName)/SHA256SUMS.txt" -Encoding ascii
+$files += [pscustomobject]@{
+    Staged = Join-Path $stage.FullName 'SHA256SUMS.txt'
+    Destination = Join-Path $release 'SHA256SUMS.txt'
+    Backup = Join-Path $stage.FullName 'SHA256SUMS.txt.bak'
+}
 $published = @()
 try {
     foreach ($file in $files) {
@@ -110,4 +129,4 @@ try {
 foreach ($file in $files) { [IO.File]::Delete($file.Backup) }
 [IO.Directory]::Delete($stage.FullName)
 $out = $files.Destination
-Get-FileHash $out | Select-Object -ExpandProperty Hash
+Get-Content "$release/SHA256SUMS.txt"

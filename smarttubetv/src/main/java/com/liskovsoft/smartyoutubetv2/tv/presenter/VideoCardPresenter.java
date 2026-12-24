@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 import android.app.Activity;
 import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata;
@@ -95,6 +96,15 @@ public class VideoCardPresenter extends LongClickPresenter {
         return new ViewHolder(cardView);
     }
 
+    // The focused card uses a light background. Its dark text color must
+    // take precedence over the normal channel and statistics colors.
+    private static final class BylineColor extends ForegroundColorSpan {
+        BylineColor(int color) { super(color); }
+        @Override public void updateDrawState(android.text.TextPaint paint) {
+            if (paint.getColor() == android.graphics.Color.WHITE) super.updateDrawState(paint);
+        }
+    }
+
     private void updateCardBackgroundColor(ComplexImageCardView view, boolean selected) {
         int backgroundColor = selected ? mSelectedBackgroundColor : mDefaultBackgroundColor;
         int textColor = selected ? mSelectedTextColor : mDefaultTextColor;
@@ -111,7 +121,7 @@ public class VideoCardPresenter extends LongClickPresenter {
 
         TextView titleText = view.findViewById(R.id.title_text);
         if (titleText != null) {
-            titleText.setTextColor(android.graphics.Color.WHITE);
+            titleText.setTextColor(textColor);
         }
         TextView contentText = view.findViewById(R.id.content_text);
         if (contentText != null) {
@@ -129,15 +139,15 @@ public class VideoCardPresenter extends LongClickPresenter {
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),video.videoId);
         Context context = cardView.getContext();
 
-        cardView.setTitleText(video.getTitle());
+        cardView.setTitleText(VerifiedUploader.mark(video.getTitle(), video.getTitle() == null ? 0 : video.getTitle().length(), video.isChannel() && video.isAuthorVerified));
         if (video.hasVideo()) {
             cardView.setTitleLinesNum(1);
             cardView.setContentLinesNum(2);
             CardMetadata meta = new CardMetadata(video);
             SpannableString details = new SpannableString(meta.description());
-            if (!meta.channel.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.CHANNEL),0,meta.channel.length(),33);
-            if (!meta.stats.isEmpty()) details.setSpan(new ForegroundColorSpan(CardMetadata.VIEWS),details.length()-meta.stats.length(),details.length(),33);
-            cardView.setContentText(details);
+            if (!meta.channel.isEmpty()) details.setSpan(new BylineColor(CardMetadata.CHANNEL),0,meta.channel.length(),33);
+            if (!meta.stats.isEmpty()) details.setSpan(new BylineColor(CardMetadata.VIEWS),details.length()-meta.stats.length(),details.length(),33);
+            cardView.setContentText(VerifiedUploader.mark(details,meta.channel.length(),meta.verified));
         } else {
             cardView.setTitleLinesNum(isCardMultilineTitleEnabled(context) ? 2 : 1);
             cardView.setContentLinesNum(isCardMultilineSubtitleEnabled(context) ? 2 : 1);

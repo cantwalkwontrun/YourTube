@@ -648,7 +648,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     /** Commit an already fetched manual refresh through the normal Home row processors. */
     public void replaceHomeRows(List<MediaGroup> rows) {
         if (!isHomeSection() || getView() == null || rows.isEmpty()) return;
-        updateVideoRows(mCurrentSection, Observable.just(rows));
+        // The refresh caller ranks the new source immediately on return.
+        applyVideoRows(mCurrentSection, Observable.just(rows), false);
         updateRefreshTime();
     }
 
@@ -716,7 +717,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private void updateVideoRows(BrowseSection section, Observable<List<MediaGroup>> groups, boolean authCheck) {
         Log.d(TAG, "loadRowsHeader: Start loading section: " + section.getTitle());
 
-        authCheck(authCheck, () -> updateVideoRows(section, groups));
+        authCheck(authCheck, () -> applyVideoRows(section, groups, section.getId() == MediaGroup.TYPE_HOME));
     }
 
     private void updateVideoGrid(BrowseSection section, Observable<MediaGroup> group, boolean authCheck) {
@@ -729,7 +730,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         authCheck(authCheck, () -> updateVideoGrid(section, group, column));
     }
 
-    private void updateVideoRows(BrowseSection section, Observable<List<MediaGroup>> groups) {
+    private void applyVideoRows(BrowseSection section, Observable<List<MediaGroup>> groups, boolean background) {
         Log.d(TAG, "updateRowsHeader: Start loading section: " + section.getTitle());
 
         disposeActions();
@@ -755,35 +756,30 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         long generation = homePages.generation();
         AtomicInteger groupIndex = new AtomicInteger(-1);
 
-        Disposable updateAction = groups
+        // Preserve shelf order, but keep lazy media getters and video conversion off
+        // the TV UI thread. Only the subscriber touches the presenter and its view.
+        Observable<MediaGroup> rows = groups.concatMapIterable(batch -> {
+            List<MediaGroup> copy = new ArrayList<>(batch);
+            copy.removeAll(java.util.Collections.singleton(null));
+            return copy;
+        });
+        if (background) rows = rows.observeOn(io.reactivex.schedulers.Schedulers.io(), true);
+        Observable<VideoGroup> converted = rows.filter(row -> !row.isEmpty()).map(row ->
+                VideoGroup.from(row, section, groupIndex.incrementAndGet()));
+        if (background) converted = converted.observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread(), true);
+        Disposable updateAction = converted
                 .subscribe(
-                        mediaGroups -> {
-                            if (!homePages.current(generation) || getView()==null || mediaGroups==null) return;
+                        videoGroup -> {
+                            if (!homePages.current(generation) || getView()==null) return;
                             getView().showProgressBar(false);
-
-                            // The upstream list can be immutable or shared with another subscriber.
-                            List<MediaGroup> rows = new ArrayList<>(mediaGroups);
-
-
-                            for (MediaGroup mediaGroup : rows) {
-                                if (!homePages.current(generation) || getView()==null) return;
-                                if (mediaGroup==null) continue;
-                                if (mediaGroup.isEmpty()) {
-                                    Log.e(TAG, "loadRowsHeader: MediaGroup is empty. Group Name: " + mediaGroup.getTitle());
-                                    continue;
-                                }
-
-                                VideoGroup videoGroup = VideoGroup.from(mediaGroup, section, groupIndex.incrementAndGet());
-
-                                if (TextUtils.isEmpty(videoGroup.getTitle())) {
-                                    videoGroup.setTitle(getContext().getString(R.string.suggestions));
-                                }
-
-                                getView().updateSection(videoGroup);
-                                mBrowseProcessor.process(videoGroup);
-
-                                continueGroupIfNeeded(videoGroup, false);
+                            if (TextUtils.isEmpty(videoGroup.getTitle())) {
+                                videoGroup.setTitle(getContext().getString(R.string.suggestions));
                             }
+
+                            getView().updateSection(videoGroup);
+                            mBrowseProcessor.process(videoGroup);
+
+                            continueGroupIfNeeded(videoGroup, false);
                         },
                         error -> {
                             if (!homePages.current(generation) || getView()==null) return;
@@ -1173,7 +1169,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initPasswordSection() {
         AccountsData accountsData = AccountsData.instance(getContext());
-        if (accountsData.getAccountPassword() == null || accountsData.isPasswordAccepted()) {
+        if (accountsData.isPasswordAccepted()) {
             return;
         }
 

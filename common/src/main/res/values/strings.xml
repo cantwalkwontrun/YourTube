@@ -540,7 +540,6 @@
     <string name="preferred_dns">Preferred DNS</string>
     <string name="prefer_ipv4_desc">Could fix situations when the app isn\'t working at all.\nNote. May cause hangs and crashes (especially on Android 8 devices or Dune HD)</string>
     <string name="long_press_for_options">LONG PRESS FOR OPTIONS</string>
-    <string name="device_specific_backup">Backup for this device only</string>
     <string name="local_backup">Local backup</string>
     <string name="repeat_mode_reverse_list">Play the playlist or channel videos in reverse order</string>
     <string name="player_global_focus_desc">This feature affects which player button will receive focus when navigating between player button rows</string>

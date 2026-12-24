@@ -48,6 +48,15 @@ public class YouTubeMediaItem implements MediaItem {
     private int mPercentWatched = -1;
     private int mStartTimeSeconds;
     private String mAuthor;
+    private boolean mAuthorVerified;
+
+    @Override
+    public boolean isAuthorVerified() { return mAuthorVerified; }
+
+    private static boolean hasVerifiedBadge(java.util.List<String> styles) {
+        return styles != null && (styles.contains("BADGE_STYLE_TYPE_VERIFIED") ||
+                styles.contains("BADGE_STYLE_TYPE_VERIFIED_ARTIST"));
+    }
     private String mVideoPreviewUrl;
     private int mPlaylistIndex;
     private String mReloadPageKey;
@@ -92,6 +101,7 @@ public class YouTubeMediaItem implements MediaItem {
 
     public static YouTubeMediaItem from(TileItem item) {
         YouTubeMediaItem video = new YouTubeMediaItem();
+        video.mAuthorVerified = item.getMetadata() != null && hasVerifiedBadge(item.getMetadata().getBadgeStyles());
 
         switch (item.getContentType() != null ? item.getContentType() : "") {
             case TileItem.CONTENT_TYPE_PLAYLIST:
@@ -167,6 +177,7 @@ public class YouTubeMediaItem implements MediaItem {
         video.mPercentWatched = item.getPercentWatched();
         video.mStartTimeSeconds = item.getStartTimeSeconds();
         video.mAuthor = Helpers.toString(item.getUserName());
+        video.mAuthorVerified = hasVerifiedBadge(item.getOwnerBadgeStyles());
         video.mVideoPreviewUrl = item.getRichThumbnailUrl();
         video.mIsLive = item.isLive();
         video.mIsUpcoming = item.isUpcoming();
@@ -207,6 +218,7 @@ public class YouTubeMediaItem implements MediaItem {
 
     public static YouTubeMediaItem from(ChannelItem item) {
         YouTubeMediaItem video = new YouTubeMediaItem();
+        video.mAuthorVerified = hasVerifiedBadge(item.getOwnerBadgeStyles());
 
         video.mMediaItemType = MediaItem.TYPE_CHANNEL;
         video.mTitle = item.getTitle();

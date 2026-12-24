@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
 import android.support.v4.media.MediaMetadataCompat;
@@ -135,6 +136,16 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private RowsSupportFragment mRowsSupportFragment;
     private boolean mIsUIAnimationsEnabled = false;
     private boolean mIsEngineBlocked;
+    private DefaultTrackSelector videoSelector;
+    private boolean videoSuspended;
+
+    public void soundOnly(boolean hidden) {
+        if (videoSelector == null || hidden == videoSuspended) return;
+        int video = com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorManager.RENDERER_INDEX_VIDEO;
+        if (hidden && videoSelector.getParameters().getRendererDisabled(video)) return;
+        videoSuspended = hidden;
+        videoSelector.setParameters(videoSelector.buildUponParameters().setRendererDisabled(video, hidden));
+    }
     private MediaSessionCompat mMediaSession;
     private Runnable closePhoneMedia;
     private MediaSessionConnector mMediaSessionConnector;
@@ -271,6 +282,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlaybackPresenter.onViewResumed();
 
         showHideWidgets(true); // PIP mode fix
+        soundOnly(false);
         blockEngine(false); // reset bg mode
         //ExoPlayerInitializer.enableAudioFocus(mPlayer, true); // Restore focus after PIP
     }
@@ -406,9 +418,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
     }
 
-    /**
-     * Internal method. Intended for enclosed Activity.
-     */
+    private Video interruptedDownload;
+    private long interruptedPosition;
+
     private void releaseUnlessLocked() {
         // onPause may precede the display turning off. Check at the actual release boundary.
         // Keep this out of explicit stop, task destruction and ordinary navigation.
@@ -416,6 +428,16 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                 com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.keepOnLock(getActivity())) {
             blockEngine(true);
             return;
+        }
+        // A short or private download may have no history checkpoint. Keep its exact
+        // local position only across a temporary stop of this fragment.
+        if (mPlayer != null && !isEngineBlocked() && getActivity() != null &&
+                !getActivity().isFinishing() && containsMedia()) {
+            Video video = getVideo();
+            if (video != null && video.playDownload && video == mPlaybackPresenter.getVideo()) {
+                interruptedDownload = video;
+                interruptedPosition = getPositionMs();
+            }
         }
         maybeReleasePlayer();
     }
@@ -446,6 +468,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         createPlayerObjects();
 
         mPlaybackPresenter.setView(this); // replaced by the embed player?
+        if (interruptedDownload != null) {
+            if (interruptedDownload == mPlaybackPresenter.getVideo() && interruptedDownload.pendingPosMs <= 0 &&
+                    interruptedPosition > 0) {
+                interruptedDownload.pendingPosMs = interruptedPosition;
+            }
+            interruptedDownload = null;
+        }
         mPlaybackPresenter.onEngineInitialized();
     }
 
@@ -501,6 +530,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // Fix access calls when player isn't initialized
         mExoPlayerController.release();
         mPlayer = null;
+        videoSelector = null;
+        videoSuspended = false;
         mSubtitleManager = null;
         if (mYouTubeOverlay != null) {
             mYouTubeOverlay
@@ -538,6 +569,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private void createPlayer() {
         // Use default or pass your bandwidthMeter here: bandwidthMeter = new DefaultBandwidthMeter.Builder(getContext()).build()
         DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
+        videoSelector = trackSelector;
         mExoPlayerController.setTrackSelector(trackSelector);
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());
@@ -927,6 +959,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private CharSequence createSubtitle(Video video) {
         CharSequence result = video.getSecondTitleFull();
+        String author = video.getAuthor();
+        if (video.isAuthorVerified && !TextUtils.isEmpty(author) && result != null && result.toString().startsWith(author)) {
+            result = VerifiedUploader.mark(result, author.length(), true);
+        }
 
         if (getContext() != null && video.isLive) {
             result = TextUtils.concat( result, " ", Video.TERTIARY_TEXT_DELIM, " ", Utils.color(getContext().getString(R.string.badge_live), ContextCompat.getColor(getContext(), R.color.red)));
@@ -951,7 +987,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         CharSequence result = null;
 
         if (video != null) {
-            result = YouTubeHelper.createInfo(video.getTitle(), video.getAuthor());
+            String author = video.getAuthor();
+            result = YouTubeHelper.createInfo(video.getTitle(), author);
+            if (video.isAuthorVerified && !TextUtils.isEmpty(author) && result != null && result.toString().endsWith(author)) {
+                result = VerifiedUploader.mark(result, result.length() - author.length(), result.length(), true);
+            }
         }
 
         return result;

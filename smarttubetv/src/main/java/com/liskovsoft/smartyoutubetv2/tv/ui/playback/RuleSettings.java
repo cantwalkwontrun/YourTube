@@ -5,6 +5,7 @@ import android.widget.*;
 import android.text.InputType;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
 import org.json.*;
 import java.util.*;
 
@@ -43,7 +44,7 @@ public final class RuleSettings {
     }
     private void showChoices(String title,String message,String[] labels,Runnable back,Choose pick,boolean compact){
         if(!active())return;
-        new YourTubeDialog.Builder(host).setTitle(title).setMessage(message).setBackAction(back).setCompactChoices(compact)
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(title).setMessage(message).setBackAction(back).setCompactChoices(compact)
             .setItems(labels,(dialog,i)->{
                 if(!active())return;
                 try{pick.select(i);}catch(JSONException e){toast("Could not save. Check the values.");home();}

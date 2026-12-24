@@ -511,7 +511,6 @@
     <string name="prefer_ipv4_desc">Podría solucionar situaciones en las que la aplicación no funciona en absoluto.\nNota. Puede causar cuelgues y bloqueos (especialmente en dispositivos Android 8 o Dune HD).</string>
     <string name="player_extra_long_speed_list">Lista de velocidad extra larga</string>
     <string name="remember_position_pinned">Recordar la última posición vista en las listas de reproducción fijadas</string>
-    <string name="device_specific_backup">Copia de seguridad sólo para este dispositivo</string>
     <string name="speech_engine">Motor de búsqueda por voz</string>
     <string name="long_press_for_options">PULSACIÓN LARGA PARA OPCIONES</string>
     <string name="local_backup">Copia de seguridad local</string>

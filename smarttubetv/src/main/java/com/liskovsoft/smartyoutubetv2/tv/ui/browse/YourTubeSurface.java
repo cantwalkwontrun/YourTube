@@ -24,6 +24,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.*;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import java.util.*;
 import static android.view.ViewGroup.LayoutParams.*;
 
@@ -175,6 +176,20 @@ final class YourTubeSurface extends LinearLayout {
         }
     }
     private final Runnable redraw = ()->{redrawPending=false;filter();};
+    private void scheduleHomeRedraw(boolean append) {
+        int delay = HomeLayoutPolicy.appendDelay(append, grid.getNumColumns(),
+                grid.getLastVisiblePosition(), cards.size());
+        // Additional shelves arrive continuously. Coalesce only offscreen additions.
+        // A sync or a user approaching the end must never wait behind that batch.
+        if (redrawPending) {
+            if (!offscreenBatch || delay > 90) return;
+            removeCallbacks(redraw);
+        }
+        redrawPending=true;
+        offscreenBatch=delay>90;
+        postDelayed(redraw,delay);
+    }
+    private boolean offscreenBatch;
     private final Runnable tick = this::updateCast;
     private boolean settings, paused, casting, backDown;
     private String selectedId;
@@ -533,7 +548,7 @@ final class YourTubeSurface extends LinearLayout {
             return true;
         }
         if (!settings && (e.getKeyCode()==KeyEvent.KEYCODE_VOICE_ASSIST || e.getKeyCode()==KeyEvent.KEYCODE_SEARCH)) {
-            if (e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0) host.voiceSearch();
+            if (!GeneralData.instance(host).isChildModeEnabled() && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0) host.voiceSearch();
             return true;
         }
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
@@ -652,6 +667,9 @@ final class YourTubeSurface extends LinearLayout {
         View target=inList ? panel.rows.findViewWithTag(previous.selected) : null;
         if (target==null || !target.requestFocus()) first.requestFocus();
     }
+    boolean homeEmpty() {
+        return grid==null || sectionId!=MediaGroup.TYPE_HOME || source.isEmpty();
+    }
     private boolean matchesHome(Video v,long now) {
         return !v.isUnplayable && options.accept(v,now);
     }
@@ -714,6 +732,7 @@ final class YourTubeSurface extends LinearLayout {
                 boolean visible=matchesHome(v,System.currentTimeMillis());
                 boolean included=visibleIds.contains(v.videoId);
                 if (visible==included) {
+                    cardRevision++;
                     if (visible) for(int i=0;i<grid.getChildCount();i++) {
                         View child=grid.getChildAt(i);
                         if(child instanceof Tile && child.getTag()==v)
@@ -723,6 +742,7 @@ final class YourTubeSurface extends LinearLayout {
                 }
             }
         }
+        boolean appended=false;
         if (group.getSize()>0) for (Video v : group.getVideos()) {
             if (v == null || TextUtils.isEmpty(v.videoId)) continue;
             if (v.isUnplayable && group.getAction()==VideoGroup.ACTION_SYNC) {
@@ -748,8 +768,10 @@ final class YourTubeSurface extends LinearLayout {
                 }
             }
             else if (!dismissals.contains(v.videoId,v.channelId) &&
-                    (group.getAction() != VideoGroup.ACTION_SYNC || source.containsKey(v.videoId)))
+                    (group.getAction() != VideoGroup.ACTION_SYNC || source.containsKey(v.videoId))) {
                 source.put(v.videoId, v);
+                appended=true;
+            }
         }
         if (paused) return;
         if (group.getAction()==VideoGroup.ACTION_REPLACE || group.getAction()==VideoGroup.ACTION_REMOVE ||
@@ -757,9 +779,11 @@ final class YourTubeSurface extends LinearLayout {
             // Never leave a removed or previous feed item actionable during the batch delay.
             removeCallbacks(redraw);
             redraw.run();
-        } else if (!redrawPending) {
-            redrawPending=true;
-            postDelayed(redraw,90);
+        } else {
+            boolean append=group.getAction()==VideoGroup.ACTION_APPEND;
+            // Keep the short-feed continuation path even for wholly filtered pages.
+            if (append && !appended && cards.size()>=2*Math.max(3,grid.getNumColumns())) return;
+            scheduleHomeRedraw(append);
         }
     }
     private void build(boolean prefs) { build(prefs,false); }
@@ -828,7 +852,7 @@ final class YourTubeSurface extends LinearLayout {
             TextView nav = button(item.getTitle(), () -> {
                 boolean refresh=active && canRefreshHome();
                 navigate(item.getId());
-                if(refresh && canRefreshHome())reloadHome();
+                if(refresh && canRefreshHome())reloadHome(true);
             });
             if (item.getResId() > 0) {
                 android.graphics.drawable.Drawable glyph = androidx.core.content.ContextCompat.getDrawable(host,item.getResId()).mutate();
@@ -871,8 +895,10 @@ final class YourTubeSurface extends LinearLayout {
             search.setCompoundDrawablePadding(px(8));
             LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(47),.5f);
             searchSize.rightMargin = px(8);
-            top.addView(search,searchSize);searchTarget=search;
-            if (showVoiceButton()) {
+            boolean searchable=!GeneralData.instance(host).isChildModeEnabled();
+            if(searchable){top.addView(search,searchSize);searchTarget=search;}
+            else searchTarget=null;
+            if (searchable && showVoiceButton()) {
                 ImageView mic=voiceButton=new ImageView(host);
                 mic.setImageResource(R.drawable.yt_pref_mic);
                 mic.setContentDescription("Voice search");
@@ -983,7 +1009,7 @@ final class YourTubeSurface extends LinearLayout {
         if(upSince>=0)return true;
         if(e.getRepeatCount()!=0 || !canRefreshHome() || grid.getSelectedItemPosition()<0 ||
             grid.getSelectedItemPosition()>=grid.getNumColumns() || grid.canScrollVertically(-1) ||
-            queue!=null && queue.isShown())return false;
+            panelMode==0 && queue!=null && queue.isShown())return false;
         upSince=e.getEventTime();postDelayed(pullTick,120);return true;
     }
     private void cancelReload() {
@@ -991,7 +1017,8 @@ final class YourTubeSurface extends LinearLayout {
         if (homeReload!=null) homeReload.dispose();
         homeReload=null;
     }
-    private void reloadHome() {
+    private void reloadHome() { reloadHome(false); }
+    private void reloadHome(boolean keepSelection) {
         if (homeReload!=null && !homeReload.isDisposed()) return;
         Account account=MediaServiceManager.instance().getSelectedAccount();
         String profile=AppPrefs.accountKey(account);
@@ -1021,7 +1048,7 @@ final class YourTubeSurface extends LinearLayout {
                 // A request can finish after the user has moved back into navigation.
                 View previousFocus=findFocus();
                 boolean returnToGrid=grid.hasFocus() || refreshEnd.hasFocus();
-                if(returnToGrid){selectedId=null;lastSelection=0;}
+                if(returnToGrid && !keepSelection){selectedId=null;lastSelection=0;}
                 presenter.replaceHomeRows(batch.groups);
                 if (grid!=target || !presenter.isHomeSection()) return;
                 List<Video> ordered=batch.rank(source.values(),previous,v->v.videoId);
@@ -1031,7 +1058,7 @@ final class YourTubeSurface extends LinearLayout {
                 redraw.run();
                 if(returnToGrid && !cards.isEmpty()){
                     grid.requestFocus();
-                    grid.setSelection(0);
+                    if(!keepSelection)grid.setSelection(0);
                 }else if(previousFocus!=null && previousFocus.isShown() && !previousFocus.hasFocus()){
                     previousFocus.requestFocus();
                 }
@@ -1039,16 +1066,11 @@ final class YourTubeSurface extends LinearLayout {
     }
     private boolean hasHomeResult(HomeRefresh batch) {
         long now=System.currentTimeMillis();
-        for (MediaGroup group:batch.groups) {
-            if (group.getMediaItems()==null) continue;
-            for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item:group.getMediaItems()) {
-                if (item==null || TextUtils.isEmpty(item.getVideoId())) continue;
-                Video video=Video.from(item);
-                video.homeShelfTitle=group.getTitle();
-                if (video.hasVideo() && matchesHome(video,now)) return true;
-            }
-        }
-        return false;
+        return batch.hasRecommendation((group,item)->{
+            Video video=Video.from(item);
+            video.homeShelfTitle=group.getTitle();
+            return video.hasVideo() && matchesHome(video,now);
+        });
     }
     private final Runnable refreshEdges=this::updateRefreshEdges;
 
@@ -1124,7 +1146,16 @@ final class YourTubeSurface extends LinearLayout {
         feed.addView(offline,new LayoutParams(MATCH_PARENT,0,1));
         feed.addView(empty, MATCH_PARENT, px(65));
 
-        grid = new GridView(host);
+        grid = new GridView(host) {
+            @Override protected void onMeasure(int width, int height) {
+                measuringGrid = true;
+                try {
+                    super.onMeasure(width, height);
+                } finally {
+                    measuringGrid = false;
+                }
+            }
+        };
         grid.setNumColumns(3);
         grid.setPadding(px(9),px(6),px(9),px(6));
         grid.setClipToPadding(false);
@@ -1142,7 +1173,7 @@ final class YourTubeSurface extends LinearLayout {
             if(event.getAction()!=KeyEvent.ACTION_DOWN)return false;
             if (key==KeyEvent.KEYCODE_DPAD_UP && voiceButton!=null && presenter.isHomeSection()
                     && grid.getSelectedItemPosition()<grid.getNumColumns()
-                    && (queue==null || !queue.isShown())) return voiceButton.requestFocus();
+                    && (panelMode!=0 || queue==null || !queue.isShown())) return voiceButton.requestFocus();
             if (key!=KeyEvent.KEYCODE_DPAD_DOWN) return false;
             int i=grid.getSelectedItemPosition();
             int target=HomeLayoutPolicy.down(i,grid.getNumColumns(),cards.size());
@@ -1161,7 +1192,10 @@ final class YourTubeSurface extends LinearLayout {
         grid.setHorizontalSpacing(px(10));
         grid.setVerticalSpacing(px(14));
         grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
-        grid.setAdapter(new Videos());
+        Videos adapter=new Videos();
+        grid.setAdapter(adapter);
+        if (presenter.isHomeSection() && waitingForHome)
+            android.os.Looper.myQueue().addIdleHandler(adapter::prepareTile);
         grid.setOnItemClickListener((a,v,i,id) -> {
             if (!currentCard(a,v,i)) return;
             Video selected=cards.get(i);
@@ -1192,6 +1226,12 @@ final class YourTubeSurface extends LinearLayout {
                 selectedId = v.videoId;
                 lastSelection = i;
                 if (refreshTop!=null) updateRefreshEdges();
+                if (!libraryPage() && redrawPending && offscreenBatch &&
+                        i + 2*Math.max(1,grid.getNumColumns()) >= cards.size()) {
+                    removeCallbacks(redraw);
+                    offscreenBatch=false;
+                    postOnAnimation(redraw);
+                }
                 presenter.onVideoItemSelected(v);
                 if ((cards.size()>=6 && i>=cards.size()-4 ||
                         refreshEnd!=null && HomeLayoutPolicy.down(i,grid.getNumColumns(),cards.size())==cards.size())
@@ -1254,6 +1294,7 @@ final class YourTubeSurface extends LinearLayout {
     }
     void filter() {
         if (paused || changingSection || grid==null || presenter.getCurrentSection()==null || sectionId!=presenter.getCurrentSection().getId()) return;
+        cardRevision++;
         boolean initial = (!previewSection && first==null && currentNav.hasFocus()) || empty.hasFocus() || grid.hasFocus();
         cards.clear();
         visibleIds.clear();
@@ -1265,11 +1306,15 @@ final class YourTubeSurface extends LinearLayout {
             }
         } else {
         homeChannels.clear();
+        // Use one history snapshot for this pass, never across playback or profile changes.
+        Map<String, VideoStateService.State> states = options.progressSnapshot();
         long now = System.currentTimeMillis();
         for (Video video : source.values()) {
-            if (!TextUtils.isEmpty(video.channelId) && !TextUtils.isEmpty(video.getAuthor()))
-                homeChannels.put(video.channelId,video.getAuthor());
-            if (!matchesHome(video,now)) continue;
+            if (!TextUtils.isEmpty(video.channelId)) {
+                String author=video.getAuthor();
+                if (!TextUtils.isEmpty(author)) homeChannels.put(video.channelId,author);
+            }
+            if (video.isUnplayable || !options.accept(video,now,states)) continue;
             if (video.videoId.equals(selectedId)) index = cards.size();
             cards.add(video);
             visibleIds.add(video.videoId);
@@ -1349,12 +1394,19 @@ final class YourTubeSurface extends LinearLayout {
             setPadding(px(5),px(5),px(5),px(5));
         }
         private void formatLine(TextView line,int count,int pad,boolean scroll){
+            TextUtils.TruncateAt mode=scroll && count==1?TextUtils.TruncateAt.MARQUEE:TextUtils.TruncateAt.END;
+            int height=line.getLineHeight()*count+px(pad);
+            if (line.getMaxLines()==count && line.getEllipsize()==mode && line.getLayoutParams().height==height) return;
             line.setSingleLine(count==1);
             line.setMaxLines(count);
-            line.setEllipsize(scroll && count==1?TextUtils.TruncateAt.MARQUEE:TextUtils.TruncateAt.END);
+            line.setEllipsize(mode);
             line.getLayoutParams().height=line.getLineHeight()*count+px(pad);
         }
+        private int boundRevision = -1;
+        private int boundWidth;
         void bind(Video v, int width) {
+            boundRevision = cardRevision;
+            boundWidth = width;
             setTag(v);
             MainUIData style=MainUIData.instance(host);
             boolean library=libraryPage();
@@ -1370,6 +1422,7 @@ final class YourTubeSurface extends LinearLayout {
             String replacement = da.isDeArrowEnabled() && da.isReplaceTitlesEnabled() ? v.deArrowTitle :
                     MainUIData.instance(host).isUnlocalizedTitlesEnabled() ? v.unlocalizedTitle : null;
             title.setText(TextUtils.isEmpty(replacement) ? v.title : replacement);
+            VerifiedUploader.bind(title,v.isChannel() && v.isAuthorVerified);
             CardMetadata meta = new CardMetadata(v);
             creator.bind(v.hasVideo()?v:null,meta.channel);
             channel.setText(v.hasVideo() ? meta.channel : v.getSecondTitle());
@@ -1384,13 +1437,30 @@ final class YourTubeSurface extends LinearLayout {
                     options.markers ? Math.round(progress) : 0));
         }
     }
+    private boolean measuringGrid;
+    private int cardRevision;
     private class Videos extends BaseAdapter {
+        private final ArrayDeque<Tile> prepared=new ArrayDeque<>();
+        // Use idle opportunities during the first network request. Never post
+        // extra frames or keep allocating after a section change or first result.
+        private boolean prepareTile() {
+            if (paused || !waitingForHome || changingSection || grid==null ||
+                    grid.getAdapter()!=this || !isAttachedToWindow()) return false;
+            prepared.addLast(new Tile());
+            return prepared.size()<6;
+        }
         public int getCount() { return cards.size(); }
         public Video getItem(int i) { return cards.get(i); }
         public long getItemId(int i) { return i; }
         public View getView(int i, View old, ViewGroup parent) {
-            Tile tile = old instanceof Tile ? (Tile) old : new Tile();
-            tile.bind(cards.get(i), Math.max(1,(grid.getColumnWidth()>0 ? grid.getColumnWidth() : px(280))-px(10)));
+            Tile tile = old instanceof Tile ? (Tile) old : prepared.pollFirst();
+            if (tile==null) tile=new Tile();
+            // GridView repeatedly measures position zero as artwork arrives.
+            int width=Math.max(1,(grid.getColumnWidth()>0 ? grid.getColumnWidth() : px(280))-px(10));
+            Video video=cards.get(i);
+            if (!measuringGrid || libraryPage() || tile.getTag()!=video ||
+                    tile.boundRevision!=cardRevision || tile.boundWidth!=width)
+                tile.bind(video,width);
             return tile;
         }
     }
@@ -1617,9 +1687,10 @@ final class HomeDismissals {
 
 final class HomeLayoutPolicy {
     private HomeLayoutPolicy() {}
+    private static final java.util.regex.Pattern MINUTES=java.util.regex.Pattern.compile("[0-9]{2,6}:[0-5][0-9]");
     static String runtimeBadge(String badge,long duration) {
         if (duration>0 && (badge==null || badge.trim().isEmpty())) return time(duration);
-        if(badge!=null && badge.matches("[0-9]{2,6}:[0-5][0-9]")){
+        if(badge!=null && MINUTES.matcher(badge).matches()){
             int minutes=Integer.parseInt(badge.substring(0,badge.length()-3));
             if(minutes>=60)return time(minutes*60000L+Long.parseLong(badge.substring(badge.length()-2))*1000L);
         }
@@ -1638,6 +1709,10 @@ final class HomeLayoutPolicy {
         return Math.min(3,Math.max(1,(int)(width/(270*Math.max(1f,font)))));
     }
     // size is the pagination sentinel. Invalid selection leaves key handling to Android.
+    static int appendDelay(boolean append,int columns,int lastVisible,int size) {
+        // Keep at least two more rows available while the next shelves accumulate.
+        return append && columns>0 && lastVisible>=0 && size-lastVisible-1>=2*columns ? 600 : 90;
+    }
     static int down(int index,int columns,int size) {
         if (index<0 || index>=size || columns<=0) return -1;
         if (index/columns==(size-1)/columns) return size;

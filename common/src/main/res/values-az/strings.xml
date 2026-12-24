@@ -538,7 +538,6 @@
     <string name="preferred_dns">Üstünlük Verilən DNS</string>
     <string name="prefer_ipv4_desc">Tətbiqin ümumiyyətlə işləmədiyi halları düzəldə bilər.\nQeyd. Donmalara və qəzalara səbəb ola bilər (xüsusilə Android 8 cihazlarında və ya Dune HD-də)</string>
     <string name="long_press_for_options">SEÇİMLƏR ÜÇÜN BASIB SAXLAYIN</string>
-    <string name="device_specific_backup">Yalnız bu cihaz üçün ehtiyat nüsxə</string>
     <string name="local_backup">Yerli ehtiyat nüsxə</string>
     <string name="repeat_mode_reverse_list">Pleylist və ya kanal videolarını əks sıra ilə oynat</string>
     <string name="player_global_focus_desc">Bu xüsusiyyət oynadıcı düymə sətirləri arasında naviqasiya edərkən hansı oynadıcı düyməsinin fokus alacağına təsir edir</string>

@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.TvVideoActions;
 import android.graphics.*;
@@ -363,6 +364,7 @@ final class CinemaControls extends FrameLayout {
             View v=actionViews.get(action);
             if (v!=null) v.requestFocus();
         } else if (mode==Mode.SEEK) timeline.requestFocus();
+        else if (mode==Mode.CAST) icon.requestFocus();
     }
 
     private String videoTitle(Video item,int i) {
@@ -391,7 +393,7 @@ final class CinemaControls extends FrameLayout {
                 .append(':').append(items.isEmpty() && tweaks.isSuggestionsDisabled());
         for (int i=start;i<Math.min(start+visible,items.size());i++) {
             Video item=items.get(i);
-            key.append(':').append(item.getAuthor()).append(':').append(item.getSecondTitle());
+            key.append(':').append(item.getAuthor()).append(':').append(item.isAuthorVerified).append(':').append(item.getSecondTitle());
             key.append(':').append(item.getTitle()).append(':').append(item.getCardImageUrl()).append(':').append(item.getDurationMs());
         }
         if (!key.toString().equals(renderedCards)) {
@@ -482,13 +484,15 @@ final class CinemaControls extends FrameLayout {
             card.addView(caption,MATCH_PARENT,px(48));
             com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata meta=
                     new com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata(v);
-            String byline=meta.channel.isEmpty()?meta.views:meta.views.isEmpty()?meta.channel:meta.channel+" • "+meta.views;
+            String byline=meta.channel.isEmpty()?meta.views:meta.views.isEmpty()?meta.channel:meta.channel+" ∙ "+meta.views;
             TextView detail=text(byline,15);
+            detail.setText(VerifiedUploader.mark(byline,meta.channel.length(),meta.verified));
             detail.setTypeface(Typeface.DEFAULT);
             detail.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata.CHANNEL);
             detail.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             card.addView(detail,MATCH_PARENT,px(23));
-            if(!byline.isEmpty())card.setContentDescription(card.getContentDescription()+", "+byline);
+            if(!byline.isEmpty())card.setContentDescription(card.getContentDescription()+", "+byline+
+                    (meta.verified && !meta.channel.isEmpty() ? ", "+getContext().getString(R.string.queue_verified_channel) : ""));
         }
     }
 
@@ -870,7 +874,11 @@ final class CinemaControls extends FrameLayout {
         activeKey=key;
         consumed.put(key,false);
         last=SystemClock.uptimeMillis();
-        if (side) horizontal(key==KEYCODE_DPAD_RIGHT?1:-1,e.getRepeatCount());
+        if (side) {
+            int step=CinemaPolicy.horizontalStep(key==KEYCODE_DPAD_RIGHT,
+                    getLayoutDirection()==LAYOUT_DIRECTION_RTL,mode==Mode.SEEK);
+            horizontal(step,e.getRepeatCount());
+        }
         if (key==KEYCODE_BACK) {
             if (moving!=null) moving=null;
             else if (mode==Mode.SEEK) finishSeek(false);
@@ -889,6 +897,7 @@ final class CinemaControls extends FrameLayout {
             else if (mode!=Mode.MAIN) mode=Mode.MAIN;
             else if (key==KEYCODE_DPAD_DOWN) mode=Mode.QUEUE;
             else if (player.getDurationMs()>0) {seekTo=player.getPositionMs();seek(0);}
+            else mode=Mode.CAST;
         }
         update();
         return true;

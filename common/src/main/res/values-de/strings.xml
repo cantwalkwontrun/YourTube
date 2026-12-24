@@ -531,7 +531,6 @@
     <string name="pinned_channel_rows">Angeheftete Kanäle als Reihen anzeigen</string>
     <string name="prefer_ipv4_desc">Könnte Situationen beheben, in denen die App überhaupt nicht funktioniert.\nHinweis: Kann Einfrieren und Abstürze verursachen (besonders auf Android 8 Geräten oder Dune HD)</string>
     <string name="long_press_for_options">LANGE DRÜCKEN FÜR OPTIONEN</string>
-    <string name="device_specific_backup">Sicherung nur für dieses Gerät</string>
     <string name="local_backup">Lokale Sicherung</string>
     <string name="repeat_mode_reverse_list">Wiedergabeliste oder Kanalvideos in umgekehrter Reihenfolge abspielen</string>
     <string name="player_global_focus_desc">Diese Funktion beeinflusst, welche Player-Taste den Fokus erhält, wenn Sie zwischen Player-Tastenreihen navigieren</string>

@@ -102,7 +102,7 @@ public class VideoStateController extends BasePlayerController {
             setPlayEnabled(true);
         }
 
-        getPlayerData().setTempVideoFormat(null);
+        if (!retry) getPlayerData().setTempVideoFormat(null);
 
         enableIncognitoIfNeeded(item);
 

@@ -8,10 +8,10 @@ import static org.junit.Assert.*;
 
 public class VideoDetailsParityTest {
     @Test public void formattedStatsAndMissingData() {
-        assertEquals("11K views • 1 like • 4 hours ago", TvVideoInfo.stats("11K views", "1", null, "4 hours ago"));
-        assertEquals("10,938 views • 572 likes • 20 Dec", TvVideoInfo.stats("10,938", "572", "20 Dec", "4h"));
+        assertEquals("11K views ∙ 1 like ∙ 4 hours ago", TvVideoInfo.stats("11K views", "1", null, "4 hours ago"));
+        assertEquals("10,938 views ∙ 572 likes ∙ 20 Dec", TvVideoInfo.stats("10,938", "572", "20 Dec", "4h"));
         assertEquals("", TvVideoInfo.stats(null, "", null, null));
-        assertEquals("Creator • 2K subscribers", TvVideoInfo.creator("Creator", "2K"));
+        assertEquals("Creator ∙ 2K subscribers", TvVideoInfo.creator("Creator", "2K"));
         assertEquals("Creator", TvVideoInfo.creator("Creator", null));
     }
 

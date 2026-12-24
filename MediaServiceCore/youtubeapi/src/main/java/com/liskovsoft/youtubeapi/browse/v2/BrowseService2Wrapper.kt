@@ -40,7 +40,7 @@ internal object BrowseService2Wrapper: BrowseService2() {
     }
 
     private fun getCachedChannels(subscribedChannels: MediaGroup?): MediaGroup? {
-        if (subscribedChannels == null || subscribedChannels.isEmpty) {
+        if (subscribedChannels == null) {
             val channelGroup = ChannelGroupServiceImpl.getSubscribedChannelGroup()
 
             return if (channelGroup.isEmpty) null else channelGroup.let {
@@ -121,6 +121,10 @@ internal object BrowseService2Wrapper: BrowseService2() {
                 }
             }
 
+            if (myPlaylists is com.liskovsoft.youtubeapi.common.models.impl.mediagroup.BaseMediaGroup) {
+                myPlaylists.setMediaItems(result)
+                return myPlaylists
+            }
             return YouTubeMediaGroup(myPlaylists?.type ?: MediaGroup.TYPE_USER_PLAYLISTS).apply {
                 mediaItems = result
             }

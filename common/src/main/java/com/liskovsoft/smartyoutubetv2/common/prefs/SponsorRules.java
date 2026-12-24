@@ -11,17 +11,31 @@ public final class SponsorRules {
     public static final String KEY="yourtube_sponsor_rules_v1", PRESETS="yourtube_sponsor_presets_v1";
     private final JSONArray rules;
     private final boolean channel;
+    private final boolean title, author;
+    private static boolean uses(JSONArray rows, String key) {
+        for(int i=0;i<rows.length();i++)
+            if(uses(rows.optJSONObject(i).optJSONObject("predicate"),key)) return true;
+        return false;
+    }
+    private static boolean uses(JSONObject p,String key) {
+        return p!=null && (key.equals(p.optString("attribute")) || uses(p.optJSONObject("left"),key) ||
+                uses(p.optJSONObject("right"),key));
+    }
+    public boolean needsTitle(){return title;}
+    public boolean needsAuthor(){return author;}
     public SponsorRules(Context context) {
         String data=AppPrefs.instance(context).getProfileData(KEY);
         JSONArray loaded;
         try { loaded=data==null?new JSONArray():parse(data); }
         catch(JSONException e){ loaded=new JSONArray(); }
         rules=loaded;
-        channel=loaded.toString().contains("\"channel.");
+        title=uses(rules,"video.title"); author=uses(rules,"channel.name");
+        channel=uses(rules,"channel.id");
     }
     SponsorRules(String data) throws JSONException {
         rules=parse(data);
-        channel=rules.toString().contains("\"channel.");
+        title=uses(rules,"video.title"); author=uses(rules,"channel.name");
+        channel=uses(rules,"channel.id");
     }
     public boolean needsChannel(){return channel;}
     public static boolean numeric(String key){return key.startsWith("time.") || key.equals("video.duration");}

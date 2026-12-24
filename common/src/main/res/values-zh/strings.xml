@@ -538,7 +538,6 @@
     <string name="player_audio_focus">音频聚焦（检测到其他播放器时暂停）</string>
     <string name="card_unlocalized_titles">未本地化的视频标题</string>
     <string name="disable_network_error_fixing_desc">如果你正在使用VPN，可能需要启用此选项。</string>
-    <string name="device_specific_backup">仅备份此设备</string>
     <string name="suggestions">建议</string>
     <string name="skip_shorts">跳过短视频</string>
     <string name="place_comments_left">将评论放左侧</string>

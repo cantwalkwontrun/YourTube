@@ -538,7 +538,6 @@
     <string name="preferred_dns">DNS ที่ต้องการ</string>
     <string name="prefer_ipv4_desc">อาจแก้ไขกรณีที่แอปไม่ทำงานเลย\nหมายเหตุ อาจทำให้ค้างและแอปปิดตัว (โดยเฉพาะบนอุปกรณ์ Android 8 หรือ Dune HD)</string>
     <string name="long_press_for_options">กดค้างเพื่อดูตัวเลือก</string>
-    <string name="device_specific_backup">สำรองข้อมูลเฉพาะอุปกรณ์นี้</string>
     <string name="local_backup">สำรองข้อมูลในเครื่อง</string>
     <string name="repeat_mode_reverse_list">เล่นวิดีโอของเพลย์ลิสต์หรือช่องแบบย้อนลำดับ</string>
     <string name="player_global_focus_desc">ฟีเจอร์นี้มีผลต่อปุ่มของเครื่องเล่นที่จะได้รับโฟกัสเมื่อเลื่อนระหว่างแถวปุ่มของเครื่องเล่น</string>

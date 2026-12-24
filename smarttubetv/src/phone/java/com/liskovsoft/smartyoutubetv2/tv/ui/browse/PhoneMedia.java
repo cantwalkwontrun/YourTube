@@ -29,31 +29,41 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     private static final String CHANNEL="yourtube.playback";
     private final Context app;
     private final MediaSessionCompat session;
+    private final MediaSession.Token token;
     private final MediaControllerCompat controls;
     private final NotificationManager notifications;
     private final PendingIntent open;
     private CustomTarget<Bitmap> target;
     private Bitmap art;
     private String artKey;
+    // Main-thread publication outlives the foreground service while paused.
+    private static long nextGeneration, publishedGeneration;
+    private final long generation=++nextGeneration;
     private boolean closed;
     private int retries;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
     private final BroadcastReceiver routeLoss=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(!closed && android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
-                    && session.isActive() && !NearbyLink.casting())controls.getTransportControls().pause();
+                    && session!=null && session.isActive() && !NearbyLink.casting())controls.getTransportControls().pause();
         }
     };
 
     PhoneMedia(Context context,MediaSessionCompat session){
+        this(context,session,(MediaSession.Token)session.getSessionToken().getToken());
+    }
+
+    PhoneMedia(Context context,MediaSessionCompat session,MediaSession.Token token){
+        this.token=token;
         app=context.getApplicationContext();
         this.session=session;
-        controls=session.getController();
+        controls=session==null?null:session.getController();
         notifications=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);
         if(Build.VERSION.SDK_INT>=26)notifications.createNotificationChannel(
             new NotificationChannel(CHANNEL,"Playback",NotificationManager.IMPORTANCE_LOW));
         open=PendingIntent.getActivity(app,ID,new Intent(app,PlaybackActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),pendingFlags());
+        if(session==null)return;
         session.setSessionActivity(open);
         IntentFilter routeFilter=new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if(Build.VERSION.SDK_INT>=33)app.registerReceiver(routeLoss,routeFilter,Context.RECEIVER_NOT_EXPORTED);
@@ -68,11 +78,11 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         if(closed)return;
         closed=true;
         PhonePlaybackService.end(this,null);
-        app.unregisterReceiver(routeLoss);
+        if(session!=null)app.unregisterReceiver(routeLoss);
         main.removeCallbacksAndMessages(null);
-        controls.unregisterCallback(this);
+        if(controls!=null)controls.unregisterCallback(this);
         if(target!=null)Glide.with(app).clear(target);
-        notifications.cancel(ID);
+        if(generation==publishedGeneration)notifications.cancel(ID);
     }
     private void loadArt(String id,String url){
         String key=id+"|"+url;
@@ -103,25 +113,31 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     }
     private PendingIntent command(int action){
         Intent intent=new Intent(app,PhoneMediaButton.class)
-            .putExtra("token",(MediaSession.Token)session.getSessionToken().getToken()).putExtra("action",action);
+            .putExtra("token",token).putExtra("action",action);
         return PendingIntent.getBroadcast(app,action,intent,pendingFlags());
     }
-    @android.annotation.SuppressLint("MissingPermission")
     private void update(){
-        if(closed)return;
-        MediaMetadataCompat metadata=controls.getMetadata();
-        PlaybackStateCompat state=controls.getPlaybackState();
-        if(!session.isActive() || metadata==null || state==null ||
+        if(closed || generation<publishedGeneration)return;
+        publish(session.isActive(),controls.getMetadata(),controls.getPlaybackState());
+    }
+    @android.annotation.SuppressLint("MissingPermission")
+    void publish(boolean active,MediaMetadataCompat metadata,PlaybackStateCompat state){
+        if(closed || generation<publishedGeneration)return;
+        if(!active || metadata==null || state==null ||
                 state.getState()==PlaybackStateCompat.STATE_NONE || state.getState()==PlaybackStateCompat.STATE_STOPPED){
             PhonePlaybackService.end(this,null);
-            notifications.cancel(ID);
+            if(generation==publishedGeneration)notifications.cancel(ID);
             return;
+        }
+        if(generation>publishedGeneration){
+            publishedGeneration=generation;
+            PhonePlaybackService.replacePublisher(this);
         }
         String id=metadata.getString(METADATA_KEY_MEDIA_ID);
         String url=metadata.getString(METADATA_KEY_ALBUM_ART_URI);
         if(TextUtils.isEmpty(url) && id!=null && id.matches("[a-zA-Z0-9_-]{11}"))
             url="https://i.ytimg.com/vi/"+id+"/hqdefault.jpg";
-        loadArt(id,url);
+        if(session!=null)loadArt(id,url);
         if(art!=null && metadata.getBitmap(METADATA_KEY_ALBUM_ART)==null){
             session.setMetadata(new MediaMetadataCompat.Builder(metadata)
                 .putBitmap(METADATA_KEY_ALBUM_ART,art).putBitmap(METADATA_KEY_DISPLAY_ICON,art).build());
@@ -138,7 +154,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
             .addAction(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,
                 playing?"Pause":"Play",command(playing?1:2))
             .addAction(android.R.drawable.ic_media_next,"Next",command(3))
-            .setStyle(new Notification.MediaStyle().setMediaSession((MediaSession.Token)session.getSessionToken().getToken())
+            .setStyle(new Notification.MediaStyle().setMediaSession(token)
                 .setShowActionsInCompactView(0,1,2));
         Notification notification=builder.build();
         if(playing)PhonePlaybackService.playing(app,this,notification);

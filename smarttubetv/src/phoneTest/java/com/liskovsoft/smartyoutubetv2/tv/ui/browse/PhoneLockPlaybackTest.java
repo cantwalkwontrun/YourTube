@@ -1,9 +1,19 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.*;
+import android.graphics.drawable.DrawableContainer;
+import android.view.MotionEvent;
+import android.view.View;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 import android.content.Context;
 import android.content.Intent;
 import android.os.PowerManager;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import android.support.v4.media.MediaMetadataCompat;
+import android.media.session.MediaSession;
+import android.support.v4.media.session.PlaybackStateCompat;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -14,6 +24,68 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class PhoneLockPlaybackTest {
+    @Test public void existingHighlightStopsFadingOnNextPressAfterReducingMotion(){
+        Application app=RuntimeEnvironment.getApplication();
+        AppPrefs prefs=AppPrefs.instance(app);
+        String saved=prefs.getProfileData(YourTubeAppearance.KEY);
+        MotionEvent down=MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,1,1,0);
+        try{
+            View row=new View(app);
+            PhoneMotion.responsive(row);
+            DrawableContainer highlight=(DrawableContainer)row.getForeground();
+            highlight.setExitFadeDuration(115);
+            prefs.setProfileData(YourTubeAppearance.KEY,"{\"reduceMotion\":true}");
+            row.dispatchTouchEvent(down);
+            assertEquals(0,((DrawableContainer.DrawableContainerState)highlight.getConstantState()).getExitFadeDuration());
+            assertNull(row.getStateListAnimator());
+        }finally{
+            down.recycle();
+            prefs.setProfileData(YourTubeAppearance.KEY,saved);
+        }
+    }
+
+    @Test public void miniPipDismissalSurvivesEitherCallbackOrderButNotExpansion(){
+        PhoneScreen.MiniPipSession pip=new PhoneScreen.MiniPipSession();
+        pip.changed(true);
+        pip.changed(false);
+        assertTrue(pip.stopped());
+        assertFalse(pip.stopped());
+        pip.changed(true);
+        assertTrue(pip.stopped());
+        pip.changed(false);
+        assertFalse(pip.stopped());
+        pip.changed(true);
+        pip.changed(false);
+        pip.resumed();
+        assertFalse(pip.stopped());
+    }
+
+    @Test public void homePipDistinguishesFirstRunFromDisabledAndReplacesBackOnly(){
+        Application app=RuntimeEnvironment.getApplication();
+        AppPrefs prefs=AppPrefs.instance(app);
+        PlayerData player=PlayerData.instance(app);
+        GeneralData general=GeneralData.instance(app);
+        String key="mobile.v1.noPip",saved=prefs.getProfileData(key);
+        int mode=player.getBackgroundMode(),shortcut=general.getBackgroundPlaybackShortcut();
+        try{
+            player.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);
+            prefs.setProfileData(key,"0");
+            assertEquals(PlayerData.BACKGROUND_MODE_PIP,player.effectiveBackgroundMode());
+            player.setHomePip(general,true);
+            player.setHomePip(general,false);
+            assertEquals(PlayerData.BACKGROUND_MODE_DEFAULT,player.effectiveBackgroundMode());
+            player.setBackgroundMode(PlayerData.BACKGROUND_MODE_SOUND);
+            general.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK);
+            player.setHomePip(general,true);
+            assertEquals(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME,player.effectiveShortcut(general));
+            assertEquals(PlayerData.BACKGROUND_MODE_PIP,player.effectiveBackgroundMode());
+        }finally{
+            prefs.setProfileData(key,saved);
+            player.setBackgroundMode(mode);
+            general.setBackgroundPlaybackShortcut(shortcut);
+        }
+    }
+
     @Test public void lockIsDistinctFromHomeAndExplicitExit(){
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         PowerManager power=(PowerManager)host.getSystemService(Context.POWER_SERVICE);
@@ -25,6 +97,46 @@ public class PhoneLockPlaybackTest {
         assertFalse(PhoneScreen.keepOnLock(host));
         assertFalse(PhoneScreen.keepOnLock(null));
     }
+    // Robolectric 4.6 stubs the system session service. Supply two distinct binder tokens.
+    private MediaSession.Token token(){
+        android.os.Parcel parcel=android.os.Parcel.obtain();
+        try{
+            parcel.writeStrongBinder(new android.os.Binder());
+            parcel.setDataPosition(0);
+            return MediaSession.Token.CREATOR.createFromParcel(parcel);
+        }finally{parcel.recycle();}
+    }
+
+    @Test public void lateUpdateAndCloseCannotRemoveNewPausedSession(){
+        Application app=RuntimeEnvironment.getApplication();
+        NotificationManager manager=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);
+        MediaSession.Token first=token(),second=token();
+        assertNotEquals(first,second);
+        PhoneMedia a=new PhoneMedia(app,null,first),b=new PhoneMedia(app,null,second);
+        try{
+            MediaMetadataCompat metadata=new MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE,"Playback").build();
+            PlaybackStateCompat playing=new PlaybackStateCompat.Builder()
+                    .setState(PlaybackStateCompat.STATE_PLAYING,1000,1f).build();
+            PlaybackStateCompat paused=new PlaybackStateCompat.Builder()
+                    .setState(PlaybackStateCompat.STATE_PAUSED,1000,0f).build();
+            a.publish(true,metadata,playing);
+            b.publish(true,metadata,playing);
+            b.publish(true,metadata,paused);
+            a.publish(true,metadata,paused);
+            a.close();
+            Notification notice=shadowOf(manager).getNotification(PhoneMedia.ID);
+            assertNotNull(notice);
+            assertEquals("Play",notice.actions[1].title);
+            Intent play=shadowOf(notice.actions[1].actionIntent).getSavedIntent();
+            assertEquals(second,play.getParcelableExtra("token"));
+            b.close();
+            assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+        }finally{
+            a.close();b.close();
+        }
+    }
+
     @Test public void serviceRetainsCpuUntilCurrentSessionPauses(){
         Application app=RuntimeEnvironment.getApplication();
         Object first=new Object(),second=new Object();

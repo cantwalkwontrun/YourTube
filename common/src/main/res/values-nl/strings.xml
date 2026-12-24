@@ -517,7 +517,6 @@
     <string name="fullscreen_mode">Volledig scherm (zonder systeembalken)</string>
     <string name="pinned_channel_rows">Toon vastgezette kanalen als rijen</string>
     <string name="long_press_for_options">LANG DRUKKEN VOOR OPTIES</string>
-    <string name="device_specific_backup">Alleen back-up voor dit apparaat</string>
     <string name="local_backup">Lokale back-up</string>
     <string name="repeat_mode_reverse_list">Speel de afspeellijst of kanaalvideo\'s in omgekeerde volgorde af</string>
     <string name="player_global_focus_desc">Deze functie heeft invloed op welke spelerknop de focus krijgt bij het navigeren</string>

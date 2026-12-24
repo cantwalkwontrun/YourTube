@@ -508,7 +508,6 @@
     <string name="pinned_channel_rows">Tampilkan channel tersemat sebagai baris</string>
     <string name="prefer_ipv4_desc">Dapat memperbaiki situasi ketika aplikasi tidak berfungsi sama sekali.\nCatatan. Dapat menyebabkan hang dan crash (terutama pada perangkat Android 8 atau Dune HD)</string>
     <string name="long_press_for_options">TEKAN LAMA UNTUK MEMBUKA OPSI</string>
-    <string name="device_specific_backup">Cadangkan hanya untuk perangkat ini</string>
     <string name="local_backup">Cadangan lokal</string>
     <string name="repeat_mode_reverse_list">Putar video playlist atau channel dalam urutan terbalik</string>
     <string name="player_global_focus_desc">Fitur ini memengaruhi tombol pemutar mana yang akan menerima fokus ketika menavigasi di antara barisan tombol pemutar</string>

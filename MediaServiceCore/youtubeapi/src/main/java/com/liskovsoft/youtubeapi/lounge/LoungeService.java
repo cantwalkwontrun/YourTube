@@ -315,27 +315,35 @@ public class LoungeService {
     }
 
     private void notifySessionReady(Stream stream, CommandList initial, OnCommand callback) {
+        deliverSnapshot(stream, initial.getCommands(), item -> {
+            if (CommandItem.TYPE_G_SESSION_ID.equals(item.getType()) || updateData(stream, item))
+                callback.onCommand(item);
+        });
+    }
+
+    static void deliverSnapshot(Stream stream, Iterable<CommandItem> items, OnCommand callback) {
         CommandItem ready = null;
         CommandItem presence = null;
-        CommandItem queue = null;
-        for (CommandItem item : initial.getCommands()) {
+        java.util.List<CommandItem> updates = new java.util.ArrayList<>();
+        for (CommandItem item : items) {
             if (item == null) continue;
             String type = item.getType();
             if (CommandItem.TYPE_G_SESSION_ID.equals(type)) ready = item;
             if (CommandItem.TYPE_REMOTE_CONNECTED.equals(type) || CommandItem.TYPE_REMOTE_DISCONNECTED.equals(type)) {
                 if (!stream.acceptPresence(item)) continue;
                 presence = item;
-                queue = null;
+                updates.clear();
             }
-            if (CommandItem.TYPE_UPDATE_PLAYLIST.equals(type)) queue = item;
-            if (CommandItem.TYPE_SET_PLAYLIST.equals(type) || CommandItem.TYPE_STOP_VIDEO.equals(type)) queue = null;
+            if (CommandItem.TYPE_UPDATE_PLAYLIST.equals(type)) updates.add(item);
+            if (CommandItem.TYPE_SET_PLAYLIST.equals(type) || CommandItem.TYPE_STOP_VIDEO.equals(type)) updates.clear();
         }
         // Never replay buffered play, pause, seek, setPlaylist or stop commands.
         // A disconnect in a bind snapshot must not trigger app exit.
-        if (presence != null && updateData(stream, presence)) callback.onCommand(presence);
-        if (queue != null && (presence == null || CommandItem.TYPE_REMOTE_CONNECTED.equals(presence.getType()))) {
-            if (!updateData(stream, queue)) return;
-            callback.onCommand(queue);
+        if (presence != null) callback.onCommand(presence);
+        if (presence == null || CommandItem.TYPE_REMOTE_CONNECTED.equals(presence.getType())) {
+            for (CommandItem update : updates) {
+                callback.onCommand(update);
+            }
         }
         if (ready != null) callback.onCommand(ready);
     }
@@ -551,6 +559,12 @@ public class LoungeService {
             if (!replace && !CommandItem.TYPE_UPDATE_PLAYLIST.equals(type)) return;
             PlaylistParams data = info.getPlaylistParams();
             if (data == null || (replace && !data.hasValidVideoId())) return;
+            String[] order = data.getVideoIds();
+            if (!replace && order != null && (order.length == 0 ||
+                    (order.length == 1 && "".equals(order[0])))) {
+                clear();
+                return;
+            }
             String incoming = data.getPlaylistId();
             boolean named = incoming != null && !incoming.isEmpty();
             if (replace || (named && !incoming.equals(list))) clear();

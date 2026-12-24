@@ -18,6 +18,7 @@ public final class SimpleMediaItem implements MediaItem {
     private int mType;
     private String mBackgroundImageUrl;
     private String mAuthor;
+    private boolean mAuthorVerified;
     private int mPercentWatched;
     private int mStartTimeSeconds;
     private String mBadgeText;
@@ -60,6 +61,7 @@ public final class SimpleMediaItem implements MediaItem {
         mediaItem.mPlaylistIndex = index >= 0 ? index : requestedIndex;
         mediaItem.mParams = metadata.getParams();
         mediaItem.mChannelId = metadata.getChannelId();
+        mediaItem.mAuthorVerified = metadata.isAuthorVerified();
 
         return mediaItem;
     }
@@ -77,6 +79,7 @@ public final class SimpleMediaItem implements MediaItem {
         mediaItem.mBackgroundImageUrl = video.bgImageUrl;
         mediaItem.mCardImageUrl = video.cardImageUrl;
         mediaItem.mAuthor = video.author;
+        mediaItem.mAuthorVerified = video.isAuthorVerified;
         mediaItem.mPercentWatched = (int) video.percentWatched;
         mediaItem.mStartTimeSeconds = video.startTimeSeconds;
         mediaItem.mBadgeText = video.badge;
@@ -144,6 +147,9 @@ public final class SimpleMediaItem implements MediaItem {
     public String getAuthor() {
         return mAuthor;
     }
+
+    @Override
+    public boolean isAuthorVerified() { return mAuthorVerified; }
 
     @Override
     public String getFeedbackToken() {

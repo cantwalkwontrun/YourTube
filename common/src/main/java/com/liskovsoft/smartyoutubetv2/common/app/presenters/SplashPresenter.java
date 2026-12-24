@@ -21,7 +21,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.BootDialogPr
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SplashView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
-import com.liskovsoft.smartyoutubetv2.common.misc.GDriveBackupWorker;
+import com.liskovsoft.leanbackassistant.utils.SafeWorkManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.LocalDriveBackupWorker;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.StreamReminderService;
@@ -45,6 +45,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     private static SplashPresenter sInstance;
     private static boolean sRunOnce;
     private boolean mRunPerInstance;
+    private long startupSelection;
     private final List<IntentProcessor> mIntentChain = new ArrayList<>();
     private String mBridgePackageName;
     private final Runnable mRunAppInitTasks = this::runAppInitTasks;
@@ -84,16 +85,39 @@ public class SplashPresenter extends BasePresenter<SplashView> {
 
         Utils.cancelFinishTheApp(getContext());
 
-        runOnceTasks();
-        runPerInstanceTasks();
-        runPerViewTasks();
+        initGlobalPrefs();
+        SplashView owner = getView();
+        Intent intent = owner.getNewIntent();
+        com.liskovsoft.youtubeapi.service.YouTubeSignInService service =
+                com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance();
+        RxHelper.runAsyncUser(service::restoreLocalAccounts, () -> {
+            if (owner != getView() || intent != owner.getNewIntent()) return;
+            if (!service.accountsReady() || !AccountsData.instance(getContext()).retryRead()) {
+                MessageHelpers.showLongMessage(getContext(),
+                        "Cannot read accounts or PINs. Check storage and reopen the app to retry, or restore a known good backup.");
+                owner.finishView();
+                return;
+            }
+            AppPrefs.instance(getContext()).reconcileStartupProfile();
+            String name = intent != null ? IntentExtractor.extractAccountName(intent) : null;
+            if (name != null) {
+                for (Account account : service.getAccounts()) {
+                    if (name.equals(account.getName()) && !account.isSelected()) {
+                        AccountSelectionPresenter.instance(getContext()).selectAccount(account, () -> {
+                            if (owner == getView() && intent == owner.getNewIntent()) runPerViewTasks();
+                        });
+                        return;
+                    }
+                }
+            }
+            runPerViewTasks();
+        });
     }
 
     private void runOnceTasks() {
         if (!sRunOnce) {
             sRunOnce = true;
             RxHelper.setupGlobalErrorHandler();
-            initGlobalPrefs();
             initProxy();
             // A paired sender may still be ticking after process death. Bind in
             // parallel with history restoration, after network policy is in place.
@@ -109,6 +133,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     private void runPerInstanceTasks() {
         if (!mRunPerInstance) {
             mRunPerInstance = true;
+            startupSelection = com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().selectionRevision();
             initIntentChain();
             Utils.post(mWarmUpCacheTask);
             Utils.postDelayed(mRunAppInitTasks, APP_INIT_DELAY_MS);
@@ -116,12 +141,10 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     }
 
     private void runPerViewTasks() {
-        Utils.postDelayed(mCheckForUpdatesTask, UPDATES_CHECK_DELAY_MS);
-        Utils.updateRemoteControlService(getContext());
-
         checkMasterPassword(() -> {
             checkAccountPassword();
             if (AccountsData.instance(getContext()).isPasswordAccepted()) {
+                onAccountUnlocked();
                 applyNewIntent(getView().getNewIntent());
             } else {
                 getViewManager().startDefaultView();
@@ -130,10 +153,23 @@ public class SplashPresenter extends BasePresenter<SplashView> {
         });
     }
 
+    public void onAccountUnlocked() {
+        if (!AccountsData.instance(getContext()).isPasswordAccepted()) return;
+        runOnceTasks();
+        runPerInstanceTasks();
+        Utils.postDelayed(mCheckForUpdatesTask, UPDATES_CHECK_DELAY_MS);
+        Utils.updateRemoteControlService(getContext());
+    }
+
     private void runAppInitTasks() {
-        enableHistoryIfNeeded();
+        if (!AccountsData.instance(getContext()).isPasswordAccepted()) return;
+        if (startupSelection == 0 && com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().selectionRevision() == 0)
+            enableHistoryIfNeeded();
         Utils.updateChannels(getContext());
-        GDriveBackupWorker.schedule(getContext());
+        // Retire any pre-upgrade Drive job before it can access account backups.
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            SafeWorkManager.getInstance(getContext()).cancelUniqueWork("GDriveBackupWorker");
+        }
         LocalDriveBackupWorker.schedule(getContext());
     }
 
@@ -201,22 +237,6 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     }
 
     private void initIntentChain() {
-        mIntentChain.add(intent -> {
-            String accountName = IntentExtractor.extractAccountName(intent);
-
-            if (accountName != null) {
-                List<Account> accounts = getSignInService().getAccounts();
-                for (Account account : accounts) {
-                    if (Helpers.equals(account.getName(), accountName)) {
-                        AccountSelectionPresenter.instance(getContext()).selectAccount(account);
-                        break;
-                    }
-                }
-            }
-
-            return false;
-        });
-
         mIntentChain.add(intent -> {
             String searchText = IntentExtractor.extractSearchText(intent);
 
@@ -334,6 +354,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     }
 
     public void applyNewIntent(Intent intent) {
+        if (!AccountsData.instance(getContext()).isPasswordAccepted()) return;
         if (intent != null) {
             String oldBridgeName = mBridgePackageName;
             mBridgePackageName = intent.getStringExtra("bridge_package_name");

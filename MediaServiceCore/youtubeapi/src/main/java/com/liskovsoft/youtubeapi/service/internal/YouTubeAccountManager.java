@@ -26,7 +26,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class YouTubeAccountManager {
     private static final String TAG = YouTubeAccountManager.class.getSimpleName();
     private static YouTubeAccountManager sInstance;
-    private boolean mStorageSynced;
+    private volatile boolean mStorageSynced;
+    private volatile long selectionRevision;
+    public long selectionRevision() { return selectionRevision; }
+    private enum State { PENDING, GUEST, RESTORED, FAILED }
+    private volatile State state = State.PENDING;
+
+    public boolean ready() {
+        return state == State.RESTORED || state == State.GUEST;
+    }
     private final YouTubeSignInService mSignInService;
     private final WeakHashSet<OnAccountChange> mListeners = new WeakHashSet<>();
     /**
@@ -107,7 +115,7 @@ public class YouTubeAccountManager {
     }
 
     private boolean persistRefreshToken(AccessToken token) {
-        if (token.getRefreshToken() == null || token.getAccessToken() == null || token.getTokenType() == null) return false;
+        if (!ready() || token.getRefreshToken() == null || token.getAccessToken() == null || token.getTokenType() == null) return false;
 
         // Fetch the candidate accounts without selecting or storing a temporary account.
         List<AccountInt> accounts = getAuthService().getAccounts(token.getTokenType() + " " + token.getAccessToken());
@@ -140,7 +148,7 @@ public class YouTubeAccountManager {
     }
 
     public void selectAccount(Account newAccount) {
-        if (Helpers.equals(newAccount, getSelectedAccount()) || (newAccount != null && !mAccounts.contains(newAccount))) return;
+        if (!ready() || Helpers.equals(newAccount, getSelectedAccount()) || (newAccount != null && !mAccounts.contains(newAccount))) return;
 
         AccountList next = copyAccounts();
         for (Account account : next) {
@@ -152,7 +160,7 @@ public class YouTubeAccountManager {
     public void removeAccount(Account account) {
         AccountList next = new AccountList();
         next.addAll(mAccounts);
-        if (account != null && next.remove(account) && persistAccounts(next)) onAccountChanged();
+        if (ready() && account != null && next.remove(account) && persistAccounts(next)) onAccountChanged();
     }
 
     public synchronized Account getSelectedAccount() {
@@ -168,13 +176,17 @@ public class YouTubeAccountManager {
     private boolean persistAccounts(AccountList next) {
         if (!setAccountManagerData(Helpers.mergeArray(next.toArray()))) return false;
         mAccounts = next;
+        state = getSelectedAccount() == null ? State.GUEST : State.RESTORED;
         return true;
     }
 
     private void restoreAccounts() {
         String data = getAccountManagerData();
 
-        if (data != null) publishAccounts(Helpers.splitArray(data));
+        if (data != null) {
+            if (data.isEmpty()) throw new IllegalStateException("Empty account store");
+            publishAccounts(Helpers.splitArray(data));
+        }
     }
 
     // Keep storage I/O outside the lock. Readers arriving during decode wait
@@ -182,7 +194,11 @@ public class YouTubeAccountManager {
     private synchronized void publishAccounts(String[] split) {
         AccountList restored = new AccountList();
         for (String spec : split) {
-            restored.add(YouTubeAccount.from(spec));
+            YouTubeAccount account = YouTubeAccount.from(spec);
+            String flag = Helpers.parseStr(Helpers.splitData(spec), 3);
+            if (account == null || account.getRefreshToken().isEmpty() ||
+                    !("true".equals(flag) || "false".equals(flag))) throw new IllegalStateException("Invalid account record");
+            restored.add(account);
         }
         YouTubeAccount.preserveUniqueScopes(restored);
         mAccounts = restored;
@@ -210,8 +226,18 @@ public class YouTubeAccountManager {
         return GlobalPreferences.sInstance.getMediaServiceAccountData();
     }
 
-    public void init() {
-        restoreAccounts();
+    public synchronized boolean init() {
+        if (ready()) return true;
+        if (GlobalPreferences.sInstance == null) return false;
+        try {
+            restoreAccounts();
+            state = getSelectedAccount() == null ? State.GUEST : State.RESTORED;
+            return true;
+        } catch (RuntimeException failure) {
+            state = State.FAILED;
+            Log.e(TAG, "Local account recovery failed");
+            return false;
+        }
     }
 
     public void addOnAccountChange(OnAccountChange listener) {
@@ -225,6 +251,8 @@ public class YouTubeAccountManager {
     }
 
     private void onAccountChanged() {
+        selectionRevision++;
+        mStorageSynced = false;
         mSignInService.invalidateCache();
         AppService.instance().invalidateCache(); // regenerate visitor data
         FormatInfoWrapper.resetClient();
@@ -235,41 +263,35 @@ public class YouTubeAccountManager {
     /**
      * Sync avatars, names and emails
      */
-    public void syncStorage() {
-        if (mStorageSynced)
-            return;
-
-        List<Account> storedAccounts = getAccounts();
-
-        if (storedAccounts != null && !storedAccounts.isEmpty()) {
-            List<AccountInt> newAccounts = getAuthService().getAccounts();
-
-            Account selectedAccount = getSelectedAccount();
-
-            if (newAccounts != null) {
-                AccountList next = new AccountList();
-                next.addAll(storedAccounts);
-                for (AccountInt newAccount : newAccounts) {
-                    YouTubeAccount account = YouTubeAccount.from(newAccount);
-                    account.setSelected(account.equals(selectedAccount));
-                    if (next.contains(account)) next.add(account);
-                }
-                if (!persistAccounts(next)) return;
+    public void syncStorage(List<Account> snapshot, Account selected, String authorization) {
+        if (mStorageSynced || authorization == null || selected == null) return;
+        List<AccountInt> updates = getAuthService().getAccounts(authorization);
+        synchronized (mSignInService) {
+            // Every durable mutation publishes a fresh list, even A -> B -> A.
+            if (updates == null || snapshot != mAccounts || selected != getSelectedAccount()) return;
+            AccountList next = new AccountList();
+            next.addAll(snapshot);
+            for (AccountInt update : updates) {
+                YouTubeAccount account = YouTubeAccount.from(update);
+                account.setSelected(account.equals(selected));
+                if (next.contains(account)) next.add(account);
             }
+            if (persistAccounts(next)) mStorageSynced = true;
         }
-
-        mStorageSynced = true;
     }
 
     private void notifyListeners() {
         Account account = getSelectedAccount();
+        long revision = selectionRevision;
 
         // Fix sign in bug
         mListeners.forEach(listener -> {
             if (listener instanceof MediaServicePrefs) {
                 listener.onAccountChanged(account);
             } else {
-                RxHelper.runUser(() -> listener.onAccountChanged(account));
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    if (revision == selectionRevision) listener.onAccountChanged(getSelectedAccount());
+                });
             }
         });
     }

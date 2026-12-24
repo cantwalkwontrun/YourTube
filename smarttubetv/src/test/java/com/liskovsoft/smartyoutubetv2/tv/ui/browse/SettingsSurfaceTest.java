@@ -84,7 +84,7 @@ public class SettingsSurfaceTest {
         panel=(SettingsPanel)field.get(surface);
         assertTrue(panel.active());
     }
-    @Test public void offlineHomeShowsHippoAndClearsItWhenVideosReturn() throws Exception {
+    @Test public void offlineHomeShowsConnectionMessageAndClearsItWhenVideosReturn() throws Exception {
         BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
         Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
         current.setAccessible(true);
@@ -100,8 +100,7 @@ public class SettingsSurfaceTest {
         field.setAccessible(true);
         android.widget.LinearLayout offline=(android.widget.LinearLayout)field.get(surface);
         assertTrue(offline.isShown());
-        assertNotNull(((android.widget.ImageView)offline.getChildAt(0)).getDrawable());
-        assertEquals("My tummy is buffering.",((android.widget.TextView)offline.getChildAt(1)).getText());
+        assertEquals("Offline",((android.widget.TextView)offline.getChildAt(0)).getText());
         com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup loaded=
             com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(Collections.singletonList(
             com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("sample")),home);
@@ -109,6 +108,40 @@ public class SettingsSurfaceTest {
         surface.update(loaded);
         layout(surface);
         assertFalse(offline.isShown());
+    }
+
+    @Test public void homeUsesSurfaceWithoutBuildingHiddenAdapterRows() throws Exception {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        Field current=BrowsePresenter.class.getDeclaredField("mCurrentSection");
+        current.setAccessible(true);
+        current.set(surface.presenter,home);
+        BrowseFragment fragment=new BrowseFragment();
+        org.robolectric.util.ReflectionHelpers.setField(fragment,"surface",surface);
+        org.robolectric.util.ReflectionHelpers.setField(fragment,"mBrowsePresenter",surface.presenter);
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup empty=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(home);
+        empty.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_REPLACE);
+        fragment.updateSection(empty);
+        assertTrue(fragment.isEmpty());
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video item=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("sample");
+        item.title="Initial";
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup batch=
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(Collections.singletonList(item),home);
+        batch.setAction(com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.ACTION_APPEND);
+        fragment.updateSection(batch);
+        // Presenter checks synchronously, before the posted redraw and filtering.
+        assertFalse(fragment.isEmpty());
+        surface.filter();
+        layout(surface);
+        assertEquals(1,surface.cards.size());
+        android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        View recycled=grid.getAdapter().getView(0,null,grid);
+        item.title="Changed";
+        grid.getAdapter().getView(0,recycled,grid);
+        assertTrue(recycled.getContentDescription().toString().contains("Changed"));
+        fragment.updateSection(empty);
+        assertTrue(fragment.isEmpty());
     }
 
     @Test public void homeRefreshIsReachableAtBothEdges() throws Exception {

@@ -43,7 +43,18 @@ final class PhonePages {
         Position position;
         com.liskovsoft.mediaserviceinterfaces.data.MediaGroup historyCursor;
         int channelOffset;
+        PhoneChannelHeader.Data channel;
         final PhoneFeed feed=new PhoneFeed();
+        long subscriptionRevision = -1;
+        void refreshSubscriptions(long revision) {
+            if (subscriptionRevision == revision) return;
+            subscriptionRevision = revision;
+            items.clear();
+            feed.reset();
+            feed.fetchedAt = 0;
+            position = null;
+            channelOffset = 0;
+        }
         boolean searched;
         Page(int number,String query){this.number=number;this.query=query;}
         boolean tab(){return PhoneTabs.ALL.contains(number) && query.isEmpty();}
@@ -71,7 +82,11 @@ final class PhonePages {
             if(current.number==number && (number==HistorySearch.PAGE || number==PLAYLIST_RESULTS ||
                     (number==0 && !current.query.isEmpty())))return current=next;
             // Bound nested channel/search history while keeping the originating tab.
-            if(parents.size()>=12)parents.pop();
+            if(parents.size()>=12){
+                Page origin=parents.removeLast();
+                parents.removeLast();
+                parents.addLast(origin);
+            }
             parents.push(current);
         }
         return current=next;

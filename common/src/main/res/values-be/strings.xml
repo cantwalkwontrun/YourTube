@@ -538,7 +538,6 @@
     <string name="preferred_dns">Прыярытэтны DNS</string>
     <string name="prefer_ipv4_desc">Можа дапамагчы ў выпадках, калі праграма наогул не працуе.\nЗаўвага. Можа выклікаць завісанні і збоі (асабліва на Android 8 і Dune HD)</string>
     <string name="long_press_for_options">Доўгае націсканне адкрывае параметры</string>
-    <string name="device_specific_backup">Рэзервовая копія толькі для гэтай прылады</string>
     <string name="local_backup">Лакальная рэзервовая копія</string>
     <string name="repeat_mode_reverse_list">Прайграваць відэа з плэй-ліста або канала ў адваротным парадку</string>
     <string name="player_global_focus_desc">Гэтая функцыя ўплывае на тое, кнопка якога прайгравальніка атрымае фокус пры перамяшчэнні паміж радкамі кнопак прайгравальніка</string>

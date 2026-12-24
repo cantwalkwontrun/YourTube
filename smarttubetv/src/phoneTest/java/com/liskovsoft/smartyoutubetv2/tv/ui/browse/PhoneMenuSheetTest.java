@@ -1,0 +1,100 @@
+package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+
+import android.app.Activity;
+import android.app.Application;
+import org.robolectric.shadows.ShadowValueAnimator;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=28,application=Application.class,qualifiers="w360dp-h740dp-port-mdpi")
+public class PhoneMenuSheetTest {
+    private PhoneMenuSheet sheet;
+    private LinearLayout list;
+    private int clicks, dismissals;
+    private long time;
+
+    private void layout(int count) {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        ShadowValueAnimator.setDurationScale(0f);
+        sheet = new PhoneMenuSheet(host, () -> dismissals++);
+        list = new LinearLayout(host);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(12, 16, 12, 16);
+        for (int i = 0; i < count; i++) {
+            View item = new View(host);
+            item.setOnClickListener(v -> clicks++);
+            list.addView(item, -1, 64);
+        }
+        sheet.addView(list);
+        host.setContentView(sheet);
+        sheet.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.AT_MOST));
+        sheet.layout(0, 0, 360, sheet.getMeasuredHeight());
+    }
+
+    private void send(int action, int y) {
+        MotionEvent event = MotionEvent.obtain(0, time += 20, action, 160, y, 0);
+        sheet.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    @Test public void dragFromActionCancelsItsClick() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 180);
+        send(MotionEvent.ACTION_MOVE, 260);
+        assertTrue(list.getTranslationY() > 0);
+        send(MotionEvent.ACTION_UP, 260);
+        assertEquals(1, dismissals);
+        assertEquals(0, clicks);
+    }
+
+    @Test public void paddingAlsoDrags() {
+        layout(2);
+        send(MotionEvent.ACTION_DOWN, 5);
+        send(MotionEvent.ACTION_MOVE, 80);
+        send(MotionEvent.ACTION_UP, 80);
+        assertEquals(1, dismissals);
+    }
+
+    @Test public void shortAndCancelledDragsReturnAndTapStillWorks() {
+        layout(3);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_MOVE, 66);
+        send(MotionEvent.ACTION_UP, 66);
+        assertEquals(0f, list.getTranslationY(), 0f);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_MOVE, 140);
+        send(MotionEvent.ACTION_CANCEL, 140);
+        assertEquals(0f, list.getTranslationY(), 0f);
+        assertEquals(0, dismissals);
+        assertEquals(0, clicks);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_UP, 40);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, clicks);
+    }
+
+    @Test public void longMenuScrollsBeforeDragTakesOver() {
+        layout(16);
+        sheet.scrollTo(0, 120);
+        send(MotionEvent.ACTION_DOWN, 30);
+        send(MotionEvent.ACTION_MOVE, 60);
+        send(MotionEvent.ACTION_MOVE, 130);
+        assertTrue(sheet.getScrollY() < 120);
+        assertEquals(0f, list.getTranslationY(), 0f);
+        send(MotionEvent.ACTION_MOVE, 205);
+        assertEquals(0, sheet.getScrollY());
+        send(MotionEvent.ACTION_MOVE, 285);
+        send(MotionEvent.ACTION_UP, 285);
+        assertEquals(1, dismissals);
+        assertEquals(0, clicks);
+    }
+}

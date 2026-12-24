@@ -22,24 +22,33 @@ public class YouTubeSignInService implements SignInService {
     private static final long TOKEN_REFRESH_PERIOD_MS = 60 * 60 * 1_000; // NOTE: auth token max lifetime is 60 min
     private static YouTubeSignInService sInstance;
     private final YouTubeAccountManager mAccountManager;
-    private String mCachedAuthorizationHeader;
+    private volatile String mCachedAuthorizationHeader;
+    private final Object refreshLock = new Object();
+    private volatile long revision;
+
+
+    public boolean restoreLocalAccounts() { return mAccountManager.init(); }
+
+    public long selectionRevision() { return mAccountManager.selectionRevision(); }
+
+    public boolean accountsReady() { return mAccountManager.ready(); }
     private long mCacheUpdateTime;
 
     private YouTubeSignInService() {
         mAccountManager = YouTubeAccountManager.instance(this);
 
         GlobalPreferences.setOnInit(() -> {
-            mAccountManager.init();
+            if (!restoreLocalAccounts()) return;
             try {
                 updateAuthHeadersIfNeeded();
             } catch (Exception e) {
                 // Host not found
-                e.printStackTrace();
+                Log.e(TAG, "OAuth refresh unavailable");
             }
         });
     }
 
-    public static YouTubeSignInService instance() {
+    public static synchronized YouTubeSignInService instance() {
         if (sInstance == null) {
             sInstance = new YouTubeSignInService();
         }
@@ -56,44 +65,71 @@ public class YouTubeSignInService implements SignInService {
         updateAuthHeadersIfNeeded();
     }
 
-    private synchronized void updateAuthHeadersIfNeeded() {
-        if (mCachedAuthorizationHeader != null && Helpers.equals(mCachedAuthorizationHeader, RetrofitOkHttpHelper.getAuthHeaders().get("Authorization"))
-                && System.currentTimeMillis() - mCacheUpdateTime < TOKEN_REFRESH_PERIOD_MS) {
-            return;
+    private void updateAuthHeadersIfNeeded() {
+        if (!restoreLocalAccounts()) return;
+        synchronized (refreshLock) {
+            Account selected;
+            List<Account> snapshot;
+            long owner;
+            synchronized (this) {
+                if (mCachedAuthorizationHeader != null && Helpers.equals(mCachedAuthorizationHeader,
+                        RetrofitOkHttpHelper.getAuthHeaders().get("Authorization"))
+                        && System.currentTimeMillis() - mCacheUpdateTime < TOKEN_REFRESH_PERIOD_MS) return;
+                selected = getSelectedAccount();
+                snapshot = getAccounts();
+                owner = revision;
+            }
+            String header = selected == null ? null : createAuthorizationHeader(((YouTubeAccount) selected).getRefreshToken());
+            synchronized (this) {
+                if (revision != owner || selected != getSelectedAccount()) return;
+                mCachedAuthorizationHeader = header;
+                syncWithRetrofit();
+                mCacheUpdateTime = System.currentTimeMillis();
+            }
+            mAccountManager.syncStorage(snapshot, selected, header);
         }
-
-        updateAuthHeaders();
-
-        mCacheUpdateTime = System.currentTimeMillis();
     }
 
-    private void updateAuthHeaders() {
-        Account account = mAccountManager.getSelectedAccount();
-        String refreshToken = account != null ? ((YouTubeAccount) account).getRefreshToken() : null;
-        // get or create authorization on fly
-        mCachedAuthorizationHeader = createAuthorizationHeader(refreshToken);
-        syncWithRetrofit();
-        mAccountManager.syncStorage();
+    public Map<String, String> headersFor(Account owner) {
+        long expected;
+        synchronized (this) {
+            if (owner == null || owner != getSelectedAccount()) return null;
+            expected = revision;
+        }
+        checkAuth();
+        synchronized (this) {
+            if (expected != revision || mCachedAuthorizationHeader == null) return null;
+            Map<String, String> headers = new java.util.HashMap<>();
+            headers.put("Authorization", mCachedAuthorizationHeader);
+            String page = ((YouTubeAccount) owner).getPageIdToken();
+            if (page != null) headers.put("X-Goog-Pageid", page);
+            return headers;
+        }
     }
 
     @Override
     public boolean isSigned() {
         // Condition created for the case when a device in offline mode.
-        return mAccountManager.getSelectedAccount() != null;
+        return getSelectedAccount() != null;
     }
 
     @Override
     public List<Account> getAccounts() {
+        // The account picker may be the first reader after process recreation.
+        if (!accountsReady() && GlobalPreferences.isInitialized()) restoreLocalAccounts();
         return mAccountManager.getAccounts();
     }
 
     @Nullable
     @Override
     public Account getSelectedAccount() {
+        if (!accountsReady() && GlobalPreferences.isInitialized()) restoreLocalAccounts();
         return mAccountManager.getSelectedAccount();
     }
 
-    public void invalidateCache() {
+    public synchronized void invalidateCache() {
+        revision++;
+        RetrofitOkHttpHelper.getAuthHeaders().clear();
         mCachedAuthorizationHeader = null;
         mCacheUpdateTime = 0;
     }

@@ -53,6 +53,39 @@ public class AccountsDataTest {
         assertNull(new AccountsData(prefs).passwordFor(second));
     }
 
+    @Test public void failedReadKeepsPinAndBlocksStartupWritesUntilRetry() {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        AccountsData clean = new AccountsData(prefs);
+        assertTrue(clean.available());
+        assertTrue(clean.savePassword(profile(1), "2345"));
+        File file = new File(app.getFilesDir(), "app_prefs/accounts_data");
+        File saved = new File(file.getPath() + ".saved");
+        assertTrue(file.renameTo(saved));
+        assertTrue(file.mkdir());
+        AccountsData broken = new AccountsData(prefs);
+        assertFalse(broken.available());
+        assertFalse(broken.isPasswordAccepted());
+        assertTrue(file.delete());
+        assertTrue(saved.renameTo(file));
+        assertFalse(broken.selectAccountOnBoot(true));
+        assertFalse(broken.savePassword(profile(1), null));
+        assertTrue(broken.retryRead());
+        assertTrue(LocalPassword.matches(broken.passwordFor(profile(1)), "2345"));
+    }
+
+    @Test public void malformedPinRecordsDoNotBecomeAnEmptyMap() {
+        AppPrefs prefs = AppPrefs.instance(RuntimeEnvironment.getApplication());
+        for (String bad : new String[]{"", "truncated", Helpers.mergeData(true, null, null, "invalid"),
+                Helpers.mergeData(false, null, null, Helpers.mergeObj("owner", "yt-pin-v1:bad"))}) {
+            assertTrue(prefs.writeAppData("accounts_data", bad));
+            AccountsData data = new AccountsData(prefs);
+            assertFalse(data.available());
+            assertFalse(data.selectAccountOnBoot(true));
+            assertEquals(bad, prefs.readAppData("accounts_data"));
+        }
+    }
+
     @Test public void missingAvatarsCompleteOnceInOrder() {
         int[] calls = {0};
         GlideIconFetcher.fetchDrawables(RuntimeEnvironment.getApplication(), java.util.Arrays.asList(null, ""), result -> {

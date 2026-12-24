@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
+
 import android.app.Activity;
 import android.text.TextUtils;
 import android.widget.EditText;
@@ -91,7 +93,7 @@ public final class SponsorPanel {
         Menu(Runnable parent) {this.parent=parent;}
         void show(String title,String message) {
             if (host.isFinishing() || host.isDestroyed()) return;
-            new YourTubeDialog.Builder(host).setTitle(title).setMessage(message)
+            new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(title).setMessage(message)
                 .setInitialFocus(positions.containsKey(title)?positions.get(title):0)
                 .setItems(labels.toArray(new CharSequence[0]),(d,i)->{
                     if (player!=null ? !same() : !editable()) return;
@@ -123,7 +125,7 @@ public final class SponsorPanel {
             menu.add("SponsorBlock settings",()->{if (editable()) SponsorBlockSettingsPresenter.instance(host).show(this::changed);});
         }
         boolean waiting=rules.enabled() && !video.isLive && !video.isUpcoming && controller.waitingForChannel();
-        if (waiting && edit) menu.add("Use defaults until this channel loads…",()->
+        if (waiting && edit) menu.add("Use defaults until video details load…",()->
             new YourTubeDialog.Builder(host).setTitle("Use defaults for this playback?")
                 .setMessage("This will request segments for this video and apply global rules, even if the channel is excluded. Channel rules take over when its details load.")
                 .setBackAction(this::main).setNegativeButton("Cancel",(d,i)->main())
@@ -131,9 +133,9 @@ public final class SponsorPanel {
         if (rules.enabled() && !waiting && !video.isLive && !video.isUpcoming)
             menu.add("Refresh segments",()->{if(same()) {changed();toast("Refreshing SponsorBlock");}});
         String status=video.isLive || video.isUpcoming?"Unavailable for live video":!defaults.isSponsorBlockEnabled()?"Off in settings":!rules.enabled()?"Off for this channel":
-                waiting?"Waiting for channel details":controller.isFetching()?"Checking for segments…":controller.didLookupFail()?"Segments unavailable. Try refreshing.":
+                waiting?"Waiting for video details":controller.isFetching()?"Checking for segments…":controller.didLookupFail()?"Segments unavailable. Try refreshing.":
                 rules.markersOnly()?"Markers only":"On";
-        menu.show("SponsorBlock   ·   "+status,"Community data from https://sponsor.ajay.app");
+        menu.show("SponsorBlock   ·   "+status,controller.segmentSource());
     }
 
     private void segments() {
@@ -146,7 +148,7 @@ public final class SponsorPanel {
         }
         if (menu.actions.isEmpty() && controller.waitingForChannel()) {
             menu.add("Back to SponsorBlock",this::main);
-            menu.show("Community segments","Waiting for channel details before requesting segments.");
+            menu.show("Community segments","Waiting for video details before applying rules.");
             return;
         }
         if (menu.actions.isEmpty()) menu.add("Refresh segments",()->{if(same()) changed();});
@@ -160,7 +162,7 @@ public final class SponsorPanel {
         if (!"full".equals(item.getAction())) {
             menu.add("Play from start of section",()->{
                 if (!same()) return;
-                if (SponsorProfiles.seekable(item)) controller.preview(item.getStartMs(),item.getEndMs());
+                if (SponsorProfiles.previewable(item)) controller.preview(item.getStartMs(),item.getEndMs());
                 else {controller.endPreview();player.seekPrecisely(item.getStartMs());}
                 player.setPlayWhenReady(true);
             });
@@ -236,7 +238,7 @@ public final class SponsorPanel {
 
     private interface Pick {void choose(int i);}
     private void choose(String title,String[] labels,int selected,Pick pick) {
-        new YourTubeDialog.Builder(host).setTitle(title).setSelectedIndex(selected).setItems(labels,(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(title).setSelectedIndex(selected).setItems(labels,(d,i)->{
             if (profileActive()) pick.choose(i);
         }).setBackAction(pickerParent).setNegativeButton("Cancel",(d,i)->pickerParent.run()).show();
     }

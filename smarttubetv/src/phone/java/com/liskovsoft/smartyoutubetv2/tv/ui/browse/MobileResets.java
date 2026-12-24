@@ -16,7 +16,7 @@ import java.util.List;
 
 /** Reset controls only. Never clear a preference file or replace channel and account records. */
 final class MobileResets {
-    private static final List<String> PAGES=Arrays.asList("Home filters","Bottom navigation","Video menu",
+    private static final List<String> PAGES=Arrays.asList("Home filters","Bottom navigation","Downloads","Video menu",
         "Appearance and accessibility","Search and voice","Gestures and miniplayer","Playback speed",
         "Video quality and audio","Captions","Queue and autoplay","Comments and live chat","SponsorBlock",
         "DeArrow","App updates","Watch on TV","History, network and background play");
@@ -71,6 +71,7 @@ final class MobileResets {
                         case "Home filters":
                             feed(prefs,"homeRules","films","views","watched","fresh","percent","shorts","live","upcoming");break;
                         case "Bottom navigation":mobile(prefs,"tabs",new PhoneTabs("").save());break;
+                        case "Downloads":mobile(prefs,"downloadQuality","0");mobile(prefs,"downloadData","0");break;
                         case "Video menu":
                             mobile(prefs,"order","");
                             for(String action:PhoneScreen.ACTIONS){
@@ -90,6 +91,21 @@ final class MobileResets {
                             player.setVideoFlipEnabled(false);player.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);break;
                         case "Playback speed":player.setSpeed(1f);break;
                         case "Video quality and audio":
+                            PlayerTweaksData video=PlayerTweaksData.instance(host);
+                            video.setHlsStreamsForced(false);
+                            video.setDashUrlStreamsForced(false);
+                            video.setLiveEdgeEnabled(false);
+                            video.setLoopShortsEnabled(true);
+                            video.setAudioFocusEnabled(true);
+                            video.setPlayerAutoVolumeEnabled(true);
+                            video.setAudioTimeStretchingEnabled(true);
+                            video.setSectionPlaylistEnabled(com.liskovsoft.smartyoutubetv2.common.utils.Utils.isEnoughRam());
+                            video.setChapterNotificationEnabled(false);
+                            video.setSuggestionsDisabled(false);
+                            video.setRememberPositionOfLiveVideosEnabled(true);
+                            video.setRememberPositionOfShortVideosEnabled(false);
+                            SearchData.instance(host).setTempBackgroundModeEnabled(false);
+                            GeneralData.instance(host).setPlayerExitShortcut(GeneralData.EXIT_SINGLE_BACK);
                             player.setFormat(player.getDefaultVideoFormat());player.setTempVideoFormat(null);
                             player.setFormat(player.getDefaultAudioFormat());player.setVideoBufferType(PlayerEngine.BUFFER_MEDIUM);
                             player.setResizeMode(PlayerEngine.RESIZE_MODE_DEFAULT);player.setAspectRatio(PlayerEngine.ASPECT_RATIO_DEFAULT);
@@ -123,6 +139,7 @@ final class MobileResets {
                         case "App updates":RepoUpdates.enable(host,true);break;
                         case "Watch on TV":off(prefs,"localVolumeKeys","singleVolumeStep");break;
                         case "History, network and background play":
+                            off(prefs,"noPip");
                             player.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);
                             PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
                             tweaks.setNetworkErrorFixingDisabled(false);tweaks.setPreferredDnsType(PlayerTweaksData.DNS_TYPE_IPV4);

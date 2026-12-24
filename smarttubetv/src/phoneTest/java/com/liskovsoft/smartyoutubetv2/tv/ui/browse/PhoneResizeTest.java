@@ -58,13 +58,37 @@ public class PhoneResizeTest {
         assertEquals(channel.getTop()+channel.getBaseline(),stats.getTop()+stats.getBaseline());
         assertTrue(channel.getRight()<=stats.getLeft());
         assertTrue(stats.getRight()<=190);
-        assertTrue(stats.getText().toString().contains("▷14K • 5"));
+        assertTrue(stats.getText().toString().contains("∙ 14K views ∙ 5"));
         assertEquals(1,stats.getLineCount());
         line.bind(new CardMetadata("Creator",null,null));
         measure(line,190);
         assertEquals(View.GONE,stats.getVisibility());
         assertTrue(channel.getWidth()>=189);
     }
+    @Test public void homeReflowsAroundVisibleVideoWithoutReplacingCards() throws Exception {
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);page.setInt(screen,0);
+        for(int i=0;i<24;i++){
+            View item=new View(host);
+            item.setTag("video"+i);
+            item.setMinimumHeight(270);
+            feed.addView(item,new PhoneFeedLayout.Card());
+        }
+        ScrollView scroll=(ScrollView)field("scroll");
+        View anchor=feed.getChildAt(6);
+        boolean initial=true;
+        for(int width:new int[]{400,800,1280,400}){
+            screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));
+            screen.layout(0,0,width,800);
+            if(initial){scroll.scrollTo(0,anchor.getTop()+27);initial=false;}
+            int columns=width==400?1:width==800?2:3;
+            assertEquals(width/columns,feed.getChildAt(0).getWidth());
+            assertEquals(270,feed.getChildAt(columns).getTop());
+            assertEquals(27,scroll.getScrollY()-anchor.getTop());
+        }
+    }
+
     @Test public void homeAspectAfterResize()throws Exception{
         Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
         card.setAccessible(true);card.invoke(screen,sample(1),false);

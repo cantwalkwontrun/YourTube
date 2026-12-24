@@ -91,6 +91,10 @@ public class MainApplication extends MultiDexApplication implements Configuratio
                 com.liskovsoft.smartyoutubetv2.tv.ui.browse.MenuIcons::attach);
         // A live stream with only a SABR URL is asked its head over it, before the player exists (e.g. a prefetch)
         ExoMediaSourceFactory.installSabrLiveHead();
+        // The remote-control service can restart without a visible activity.
+        if ("app.yourtube.tv".equals(getPackageName())) {
+            com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink.start(this);
+        }
     }
 
     /**

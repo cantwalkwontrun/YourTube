@@ -46,6 +46,19 @@ $client = javap -p -classpath SharedModules/sharedutils/build/intermediates/java
 if ($LASTEXITCODE -or !($client -match 'setupBuilder') -or ($client -match 'configureToIgnoreCertificate')) {
     throw 'Shared client certificate policy check failed'
 }
+$phone = $tasks[0..8] + @('-PyourtubeMobile',':smarttubetv:testStstableReleaseUnitTest',':smarttubetv:lintStstableRelease')
+& .\gradlew.bat @phone *> build/yourtube-mobile-checks.log
+if ($LASTEXITCODE) { throw 'Check build/yourtube-mobile-checks.log' }
+$results = 'smarttubetv/build/mobile/test-results/testStstableReleaseUnitTest'
+if (!(Test-Path "$results/TEST-*PhoneDownloadsTest.xml")) { throw 'Missing mobile tests' }
+$total = 0
+foreach ($file in Get-ChildItem "$results/TEST-*.xml") {
+    $suite = ([xml](Get-Content -Raw -LiteralPath $file.FullName)).testsuite
+    if ([int]$suite.failures -or [int]$suite.errors -or [int]$suite.skipped) { throw "Review $($file.Name)" }
+    $total += [int]$suite.tests
+}
+if (!$total) {throw 'No mobile test results'}
+Write-Host "Mobile passed $total tests"
 foreach ($script in 'Test-YourTube','Test-Precision','Test-AppPrefs','Test-Search','Test-SponsorProfiles','Test-SponsorJson') {
     & pwsh -NoProfile -File "./$script.ps1" *> "build/$script.log"
     if ($LASTEXITCODE) { throw "Check build/$script.log for the failure." }

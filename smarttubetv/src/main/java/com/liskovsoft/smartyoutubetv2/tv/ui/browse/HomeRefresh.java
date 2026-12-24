@@ -11,10 +11,12 @@ import io.reactivex.Observable;
 /** A manual Home reload. Keep original groups for playback, metadata and paging. */
 final class HomeRefresh {
     final List<MediaGroup> groups;
+    private final List<MediaGroup> recommendations;
     private final Set<String> subscriptionOnly = new HashSet<>();
 
     HomeRefresh(List<MediaGroup> recommendations, List<MediaGroup> subscriptions) {
         groups = new ArrayList<>(recommendations);
+        this.recommendations = new ArrayList<>(recommendations);
         for (MediaGroup group : subscriptions) {
             ids(group, subscriptionOnly);
             groups.add(group);
@@ -22,6 +24,19 @@ final class HomeRefresh {
         Set<String> home = new HashSet<>();
         for (MediaGroup group : recommendations) ids(group, home);
         subscriptionOnly.removeAll(home);
+    }
+
+    interface Match { boolean accepts(MediaGroup shelf, MediaItem item); }
+
+    boolean hasRecommendation(Match filter) {
+        for (MediaGroup shelf : recommendations) {
+            if (shelf == null || shelf.getMediaItems() == null) continue;
+            for (MediaItem item : shelf.getMediaItems()) {
+                if (item != null && item.getVideoId() != null && !item.getVideoId().isEmpty()
+                        && filter.accepts(shelf, item)) return true;
+            }
+        }
+        return false;
     }
 
     private static void ids(MediaGroup group, Set<String> out) {
@@ -75,7 +90,9 @@ final class HomeRefresh {
                     .map(Collections::singletonList).onErrorReturnItem(Collections.emptyList())
                     .defaultIfEmpty(Collections.emptyList())
                 : Observable.just(Collections.emptyList());
-            return Observable.zip(home, subscriptions, HomeRefresh::new);
+            // An empty or failed recommendations request must not replace Home with just uploads.
+            return Observable.zip(home, subscriptions, (groups,uploads) ->
+                    new HomeRefresh(groups, groups.isEmpty()?Collections.emptyList():uploads));
         });
     }
 

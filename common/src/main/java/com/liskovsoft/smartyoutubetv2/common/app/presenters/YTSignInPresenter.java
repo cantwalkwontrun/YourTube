@@ -68,7 +68,7 @@ public class YTSignInPresenter extends SignInPresenter {
                         userCode ->
                                 getView().showCode(userCode, SIGN_IN_URL, QR_SIGN_IN_URL + userCode.replace(" ", "-")),
                         error -> {
-                            Log.e(TAG, "Sign in error: %s", error.getMessage());
+                            Log.e(TAG, "OAuth sign-in failed");
                             if (getView() != null) {
                                 getView().showFailure(error);
                             }

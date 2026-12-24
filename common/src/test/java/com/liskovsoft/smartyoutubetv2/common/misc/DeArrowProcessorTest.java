@@ -9,6 +9,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DeArrowProcessorTest {
+    @Test public void sourceTitleIgnoresDisplayOverridesAndUsesLateMetadata() throws Exception {
+        Video video=Video.from("id");
+        video.title="Browse";
+        video.deArrowTitle="Community";
+        assertEquals("Browse",video.getSourceTitle());
+        java.lang.reflect.Field field=Video.class.getDeclaredField("metadataTitle");
+        field.setAccessible(true);
+        field.set(video,"Source");
+        assertEquals("Source",video.getSourceTitle());
+        assertEquals("Community",video.getTitleFull());
+    }
+
     private final DeArrowData result = new DeArrowData() {
         public String getVideoId() { return "id"; }
         public String getTitle() { return "new title"; }

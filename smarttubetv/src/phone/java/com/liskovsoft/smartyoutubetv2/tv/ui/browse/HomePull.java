@@ -16,6 +16,7 @@ final class HomePull extends FrameLayout {
     interface Home {
         boolean visible();
         boolean loading();
+        default boolean handleOfflinePull(){return false;}
         void reload();
         default int tab(){return -1;}
         default int tabCount(){return 4;}
@@ -45,7 +46,7 @@ final class HomePull extends FrameLayout {
     private boolean swiping;
     private boolean eligible,dragging,refreshing;
     private long started;
-    private final Runnable hide=this::reset;
+    private final Runnable hide=this::finishRefresh;
 
     HomePull(ScrollView scroll,Home home){this(scroll,home,SESSION);}
     HomePull(ScrollView scroll,Home home,Cooldown cooldown){
@@ -75,7 +76,7 @@ final class HomePull extends FrameLayout {
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                eligible=home.visible() && !refreshing && !scroll.canScrollVertically(-1);
+                eligible=home.visible() && !scroll.canScrollVertically(-1);
                 x=event.getX();y=event.getY();
                 float edge=threshold/4;
                 startTab=x>edge && x<getWidth()-edge && !refreshing?home.tab():-1;
@@ -87,6 +88,7 @@ final class HomePull extends FrameLayout {
                         eligible=false;
                         swiping=true;
                         scroll.animate().cancel();
+                        scroll.setTranslationY(0);
                         return true;
                     }
                     if(Math.abs(dy)>slop)startTab=-1;
@@ -96,7 +98,8 @@ final class HomePull extends FrameLayout {
                     eligible=false;
                 }else if(dy>slop){
                     dragging=true;
-                    scroll.animate().cancel();
+                    if(!refreshing)scroll.animate().cancel();
+                    scroll.setTranslationX(0);
                     return true;
                 }
                 break;
@@ -131,9 +134,16 @@ final class HomePull extends FrameLayout {
             }else scroll.setTranslationX(0);
             return true;
         }
+        // The spinner exposes a strip above the translated ScrollView with no touch target.
+        if(!dragging && eligible){
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
+            onInterceptTouchEvent(e);
+            return true;
+        }
         if(!dragging)return super.onTouchEvent(e);
         float distance=Math.max(0,e.getY()-y);
         if(e.getActionMasked()==MotionEvent.ACTION_MOVE && e.getPointerCount()==1){
+            if(refreshing)return true;
             float progress=Math.min(1f,distance/threshold);
             float offset=Math.min(distance*.5f,threshold*.85f);
             scroll.setTranslationY(offset);
@@ -145,8 +155,13 @@ final class HomePull extends FrameLayout {
             return true;
         }
         dragging=eligible=false;
-        if(e.getActionMasked()==MotionEvent.ACTION_UP && distance>=threshold && home.visible()
-                && !home.loading() && cooldown.start(SystemClock.elapsedRealtime())){
+        boolean released=e.getActionMasked()==MotionEvent.ACTION_UP && distance>=threshold && home.visible();
+        if(released && home.handleOfflinePull()){
+            reset();
+            return true;
+        }
+        if(refreshing)return true;
+        if(released && !home.loading() && cooldown.start(SystemClock.elapsedRealtime())){
             started=SystemClock.elapsedRealtime();
             refreshing=true;
             arrow.setVisibility(VISIBLE);
@@ -175,16 +190,25 @@ final class HomePull extends FrameLayout {
     }
 
     void reset(){
-        removeCallbacks(hide);
-        refreshing=dragging=eligible=swiping=false;
+        dragging=eligible=swiping=false;
         startTab=-1;
         scroll.setTranslationX(0);
+        finishRefresh();
+    }
+
+    // A second drag can already be in progress when the previous refresh finishes.
+    private void finishRefresh(){
+        removeCallbacks(hide);
+        refreshing=false;
         spin.cancel();
         arrow.animate().cancel();
         arrow.setVisibility(GONE);
         arrow.setRotation(0);
         arrow.setContentDescription("Pull to refresh Home");
-        settle(0);
+        if(dragging){
+            scroll.animate().cancel();
+            scroll.setTranslationY(0);
+        }else settle(0);
     }
 
     @Override protected void onDetachedFromWindow(){

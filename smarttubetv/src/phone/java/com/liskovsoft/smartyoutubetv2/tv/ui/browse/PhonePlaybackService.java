@@ -27,6 +27,12 @@ public final class PhonePlaybackService extends Service {
         }
     };
 
+    static void replacePublisher(Object session){
+        // A new session can publish its first notification already paused.
+        if(owner!=null && owner!=session)end(owner,null);
+        if(pendingPauseOwner!=null && pendingPauseOwner!=session)end(pendingPauseOwner,null);
+    }
+
     static void playing(Context app,Object session,Notification notification){
         pendingPauseOwner=null;
         removeOnStop=false;
@@ -50,7 +56,10 @@ public final class PhonePlaybackService extends Service {
     }
 
     static void end(Object session,Notification paused){
-        if(owner!=session && (owner!=null || session!=pendingPauseOwner || paused!=null))return;
+        // A replacement can publish a paused session before Android delivers
+        // the previous foreground start. Use its notification for that start.
+        boolean replacing=paused!=null && owner==null && running==null && latest!=null;
+        if(!replacing && owner!=session && (owner!=null || session!=pendingPauseOwner || paused!=null))return;
         pendingPauseOwner=paused!=null && running==null ? session : null;
         removeOnStop=paused==null;
         if(paused!=null)latest=paused;

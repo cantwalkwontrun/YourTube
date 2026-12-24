@@ -487,7 +487,6 @@
     <string name="about_sponsorblock">Về SponsorBlock</string>
     <string name="about_dearrow">Về DeArrow</string>
     <string name="long_press_for_options">NHẤN GIỮ ĐỂ MỞ CÁC TÙY CHỌN</string>
-    <string name="device_specific_backup">Chỉ sao lưu cho thiết bị này</string>
     <string name="local_backup">Sao lưu cục bộ</string>
     <string name="new_subscriptions_group">Thêm nhóm</string>
     <string name="rename_group">Đổi tên nhóm đăng ký</string>

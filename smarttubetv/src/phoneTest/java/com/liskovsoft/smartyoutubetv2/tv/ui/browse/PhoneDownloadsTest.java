@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+import java.util.HashSet;
 import org.json.JSONObject;
 import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import org.junit.Rule;
@@ -9,6 +12,71 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class PhoneDownloadsTest {
+    @Test public void audioLanguageAndOriginalTakePriorityOverItag(){
+        int english=PhoneDownloads.audioRank("de","en (original)","en.4","140");
+        assertTrue(PhoneDownloads.audioRank("de","de-DE (dubbed)","de-DE.10","139")>english);
+        assertTrue(PhoneDownloads.audioRank("de",null,"de.10","139")>english);
+        assertTrue(PhoneDownloads.audioRank("de","de (descriptive)","de.2","140")<english);
+        assertTrue(PhoneDownloads.audioRank("", "fr (original)",null,"139")>
+                PhoneDownloads.audioRank("", "de (dubbed-auto)",null,"140"));
+        assertTrue(PhoneDownloads.audioRank(null,null,null,"140")>
+                PhoneDownloads.audioRank(null,null,null,"139"));
+    }
+
+    @Test public void recoveredRequestsKeepQuality()throws Exception{
+        File dir=temp.newFolder("pending");
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video v=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("a1234567890");
+        PhoneDownloads.persist(dir,v,"A",720,true);
+        File part=new File(dir,"a1234567890.part");
+        assertTrue(part.createNewFile());
+        PhoneDownloads.reconcile(dir,"A");
+        assertFalse(part.exists());
+        assertEquals(1,PhoneDownloads.requests(dir).size());
+        File saved=PhoneDownloads.requests(dir).get(0);
+        JSONObject request=new JSONObject(new String(java.nio.file.Files.readAllBytes(saved.toPath()),"UTF-8"));
+        assertEquals("A",request.getString("scope"));
+        assertEquals(720,request.getInt("height"));
+        assertTrue(request.getBoolean("exact"));
+        assertTrue(PhoneDownloads.requests(temp.newFolder("guest")).isEmpty());
+    }
+    @Test public void adaptiveBudgetReservesBothTracksOutputAndMuxMargin()throws Exception{
+        long mb=1024L*1024;
+        try{PhoneDownloads.checkAdaptiveSpace(266*mb,100*mb);fail();}
+        catch(PhoneDownloads.StorageFull expected){}
+        PhoneDownloads.checkAdaptiveSpace(268*mb,100*mb);
+        try{PhoneDownloads.checkAdaptiveSpace(1073*mb,500*mb);fail();}
+        catch(PhoneDownloads.StorageFull expected){}
+        PhoneDownloads.checkAdaptiveSpace(1074*mb,500*mb);
+    }
+    @Test public void meteredLimitIsStrictEvenForMissingQuality(){
+        assertTrue(DownloadNetwork.allowed(0,1080));
+        assertTrue(DownloadNetwork.allowed(360,360));
+        assertFalse(DownloadNetwork.allowed(360,720));
+        assertFalse(DownloadNetwork.allowed(360,0));
+        assertFalse(DownloadNetwork.allowed(-1,144));
+    }
+    @Test public void fallbackCountsDistinctEligibleQualities(){
+        HashSet<Integer> found=new HashSet<>(Arrays.asList(720,720));
+        assertTrue(PhoneDownloads.discoverMore(found,360,0));
+        assertTrue(PhoneDownloads.discoverMore(found,0,360));
+        found.add(360);
+        assertFalse(PhoneDownloads.discoverMore(found,0,360));
+        assertFalse(PhoneDownloads.discoverMore(found,0,0));
+    }
+    @Test public void portraitUsesProviderResolutionOrShortSide(){
+        assertEquals(720,PhoneDownloads.quality("720p60",720,1280));
+        assertEquals(720,PhoneDownloads.quality("720p",1280,720));
+        assertEquals(720,PhoneDownloads.quality(null,720,1280));
+        assertEquals(360,PhoneDownloads.quality("360p",720,1280));
+        assertEquals(0,PhoneDownloads.quality(null,-1,-1));
+    }
+    @Test public void muxPreservesReserveAndContainerMargin() throws Exception {
+        long mb=1024L*1024;
+        DownloadMux.checkSpace(80*mb,10*mb,10*mb);
+        try{DownloadMux.checkSpace(70*mb,5*mb,10*mb);fail();}
+        catch(PhoneDownloads.StorageFull expected){}
+    }
     @Rule public final TemporaryFolder temp=new TemporaryFolder();
 
     @Test public void chapterIdentitySurvivesOfflineIndexRoundTrip() throws Exception {
@@ -27,6 +95,17 @@ public class PhoneDownloadsTest {
         assertEquals("chapter",restored.getCategory());
         assertEquals("chapter",restored.getAction());
         assertEquals(60000,restored.getVideoDurationMs());
+    }
+
+    @Test public void transferProgressWaitsForFileCommitAndHandlesUnknownSizes(){
+        assertEquals(-2,PhoneDownloads.transferPercent(123,-1));
+        assertEquals(-2,PhoneDownloads.transferPercent(123,0));
+        assertEquals(0,PhoneDownloads.transferPercent(0,256));
+        assertEquals(37,PhoneDownloads.transferPercent(3,8));
+        assertEquals(99,PhoneDownloads.transferPercent(256,256));
+        assertEquals(99,PhoneDownloads.transferPercent(Long.MAX_VALUE,Long.MAX_VALUE));
+        assertEquals(-3,PhoneDownloads.percent(null));
+        assertTrue(PhoneDownloads.pending().isEmpty());
     }
 
     @Test public void unknownLengthTransferCannotSpendReserve(){
@@ -54,5 +133,87 @@ public class PhoneDownloadsTest {
         PhoneDownloads.reconcile(dir,"test");
         for(File f:saved)assertTrue(f.exists());
         for(File f:abandoned)assertFalse(f.exists());
+    }
+
+    private static void saved(File dir,String id,String owner) throws Exception {
+        File video=new File(dir,id+".mp4");
+        assertTrue(video.createNewFile());
+        assertTrue(video.setLastModified(1700000000000L));
+        try(FileOutputStream output=new FileOutputStream(new File(dir,id+".json"))){
+            output.write(new JSONObject().put("scope",owner).toString().getBytes("UTF-8"));
+        }
+    }
+
+    @Test public void movesPersistInBothDirectionsAndNewDownloadsComeFirst() throws Exception {
+        String a="aaaaaaaaaaa",b="bbbbbbbbbbb",c="ccccccccccc",d="ddddddddddd";
+        File dir=temp.newFolder("downloads");
+        for(String id:Arrays.asList(a,b,c))saved(dir,id,"test");
+        PhoneDownloads.reorder(dir,a,c);
+        assertEquals(Arrays.asList(b,c,a),PhoneDownloads.orderedIds(dir));
+        PhoneDownloads.reorder(dir,c,b);
+        saved(dir,d,"test");
+        PhoneDownloads.reconcile(dir,"test");
+        assertEquals(Arrays.asList(d,c,b,a),PhoneDownloads.orderedIds(dir));
+        try{
+            PhoneDownloads.reorder(dir,b,"missing0000");
+            fail("stale target");
+        }catch(java.io.IOException expected){
+            assertEquals(Arrays.asList(d,c,b,a),PhoneDownloads.orderedIds(dir));
+        }
+    }
+
+    @Test public void batchDeleteProtectsOtherProfilesAndKeepsUnselectedOrder() throws Exception {
+        String a="aaaaaaaaaaa",b="bbbbbbbbbbb",c="ccccccccccc",d="ddddddddddd";
+        File dir=temp.newFolder("downloads"), other=temp.newFolder("other");
+        saved(dir,a,"test");
+        saved(dir,b,"test_yt_scope");
+        saved(dir,c,"test");
+        saved(dir,d,"other");
+        saved(other,a,"other");
+        PhoneDownloads.reorder(dir,d,a);
+        assertEquals(2,PhoneDownloads.deleteFiles(dir,"test",new HashSet<>(Arrays.asList(a,b,d,"../other/"+a))));
+        assertEquals(Arrays.asList(d,c),PhoneDownloads.orderedIds(dir));
+        assertEquals(Arrays.asList(a),PhoneDownloads.orderedIds(other));
+        assertFalse(new File(dir,a+".json").exists());
+        assertFalse(new File(dir,b+".mp4").exists());
+        saved(dir,b,"test");
+        assertEquals(Arrays.asList(b,d,c),PhoneDownloads.orderedIds(dir));
+    }
+
+    @Test public void oldIndexesNeedNoMetadataAndSavedDatesStayRelative() throws Exception {
+        JSONObject data=new JSONObject();
+        assertEquals("",PhoneDownloads.downloadStats(data,1700000000000L));
+        data.put("views","10K views").put("published",1700000000000L);
+        assertEquals("10K views ∙ 2 hours ago",PhoneDownloads.downloadStats(data,1700007200000L));
+    }
+    @Test public void backfillsLegacyCardWithoutOverwritingOfflineData() throws Exception {
+        JSONObject data=new JSONObject().put("scope","test").put("title","Original").put("segments",new org.json.JSONArray());
+        assertTrue(PhoneDownloads.needsDetails(data));
+        assertTrue(PhoneDownloads.mergeDetails(data,"aaaaaaaaaaa",65000,null));
+        assertEquals(65000,data.getLong("duration"));
+        Class<com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata> type=
+                com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata.class;
+        com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata metadata=type.cast(
+                java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},(p,m,args)->{
+                    switch(m.getName()){
+                        case "getVideoId":return "aaaaaaaaaaa";
+                        case "getChannelId":return "UC1";
+                        case "getAuthor":return "Creator";
+                        case "isAuthorVerified":return true;
+                        case "getViewCount":return "300";
+                        case "getPublishedDate":return "2025-07-01";
+                        default:return null;
+                    }
+                }));
+        assertFalse(PhoneDownloads.mergeDetails(data,"bbbbbbbbbbb",0,metadata));
+        assertFalse(PhoneDownloads.mergeDetails(data.put("channel","UC2"),"aaaaaaaaaaa",0,metadata));
+        assertTrue(PhoneDownloads.mergeDetails(data.put("channel","UC1"),"aaaaaaaaaaa",0,metadata));
+        assertFalse(PhoneDownloads.needsDetails(data));
+        assertEquals("Creator",data.getString("author"));
+        assertEquals("300 views",data.getString("views"));
+        assertTrue(data.getBoolean("verified"));
+        assertEquals("Original",data.getString("title"));
+        assertEquals(0,data.getJSONArray("segments").length());
+        assertFalse(PhoneDownloads.mergeDetails(data,"aaaaaaaaaaa",100,metadata));
     }
 }

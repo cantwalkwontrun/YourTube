@@ -71,6 +71,11 @@ public class MotherActivity extends FragmentActivity {
         //}
         super.onCreate(savedInstanceState);
 
+        // Keep hardware buttons on media even before playback starts or while paused.
+        if ("app.yourtube.mobile".equals(getPackageName())) {
+            setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        }
+
         Log.d(TAG, "Starting %s...", this.getClass().getSimpleName());
 
         mIsOculusQuestFixEnabled = PlayerTweaksData.instance(this).isOculusQuestFixEnabled();

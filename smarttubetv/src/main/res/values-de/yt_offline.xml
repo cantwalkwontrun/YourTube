@@ -1,5 +1,5 @@
 <resources>
-    <string name="yt_offline_tummy">Mein Bauch lädt noch.</string>
+    <string name="yt_offline_title">Offline</string>
     <string name="yt_offline_help">YouTube ist nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.</string>
     <string name="yt_offline_retry">Erneut versuchen</string>
 </resources>

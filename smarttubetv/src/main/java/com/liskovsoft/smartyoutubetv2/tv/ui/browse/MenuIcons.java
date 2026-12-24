@@ -19,7 +19,10 @@ public final class MenuIcons {
         {R.drawable.yt_action_later, string.add_video_to_watch_later},
         {R.drawable.yt_action_refresh, string.check_for_updates, string.refresh_section, string.play_from_start},
         {R.drawable.yt_action_remove, string.clear_history, string.remove_from_history, string.remove_from_playback_queue, string.remove_from_subscriptions, string.remove_playlist},
-        {R.drawable.yt_pref_user, string.dialog_account_list},
+        {R.drawable.yt_pref_user, string.dialog_account_list, string.settings_accounts, string.select_account_on_boot, string.multi_profiles},
+        {R.drawable.yt_person_plus, string.dialog_add_account},
+        {R.drawable.yt_person_minus, string.dialog_remove_account},
+        {R.drawable.yt_pref_lock, string.protect_account_with_password},
         {R.drawable.yt_action_block, string.dialog_block_channel, string.not_interested, string.not_recommend_channel},
         {R.drawable.yt_action_check, string.dialog_unblock_channel},
         {R.drawable.yt_action_watch, string.mark_all_channels_watched, string.mark_as_watched, string.mark_channel_as_watched},
@@ -63,6 +66,10 @@ public final class MenuIcons {
         if(key.endsWith("\u203a"))key=key.substring(0,key.length()-1).trim();
         String name=key.toLowerCase(Locale.ROOT);
         switch(name){
+            case "sign in":case "sign in to youtube":return R.drawable.yt_person_plus;
+            case "sign out":return R.drawable.yt_person_minus;
+            case "switch account":return R.drawable.yt_pref_user;
+            case "unlock account":return R.drawable.yt_pref_lock;
             case "choose a channel":case "channel profiles and statistics":return R.drawable.yt_pref_channels;
             case "contributor account":case "this channel":return R.drawable.yt_pref_user;
             case "view contribution statistics":return R.drawable.yt_pref_info;
@@ -86,7 +93,9 @@ public final class MenuIcons {
             case "play next":case "jump to end":return R.drawable.yt_action_next;
             case "add to end":case "add to playlist":case "add to queue":case "add to playback queue":
             case "add/remove from playlist":return R.drawable.yt_action_append;
-            case "watch later":case "add to watch later":return R.drawable.yt_action_later;
+            case "select downloads":return R.drawable.yt_action_check;
+            case "refresh offline sponsorblock segments":return R.drawable.yt_sponsor;
+            case "save to watch later":case "watch later":case "add to watch later":return R.drawable.yt_action_later;
             case "filter channel uploads":case "channel rule":return R.drawable.yt_pref_filter;
             case "go to channel":case "open channel":case "open channel uploads":return R.drawable.yt_pref_channels;
             case "sponsorblock for this channel":case "sponsorblock channel profile":

@@ -42,6 +42,25 @@ Use **Jump to section** to go straight to a settings group. **Screen and player*
 
 Search settings by name, then open a matching category. Press **Right** on a setting for its full description. **Back** clears a search or returns to the previous page.
 
+## Backup and sync
+
+On a phone or tablet, open **Settings → Devices & data → Backup and sync**. On TV use **Settings → Jump to section → Data → Backup and sync**.
+
+### Pair and transfer
+
+1. Keep both devices on a trusted network where they can reach one another. On the receiving device select **Pair a device → Show QR code**. Its QR code expires after three minutes. Keep the code private.
+2. On the other device, select **Pair a device → Scan QR code** and scan it in YourTube. If the camera is unavailable, use **Show pairing text** and **Enter pairing text**. Check the short code matches on both screens before accepting.
+3. Pairing leaves existing settings in place. Open **Paired devices** and choose **Send settings** or **Receive settings** for an initial copy. Paired devices can read and change the categories selected on both devices. Pair only devices you trust.
+4. **Sync changes** exchanges edits made since pairing. Enable **Automatic sync** on both devices for checks about every five minutes while browsing. If both changed the same category, use Send or Receive to choose which copy to keep. To revoke access, use **Forget device**. If both network addresses change, pair again.
+
+Transfers use TLS pinned to the device certificate in the invitation. The defaults include SponsorBlock and DeArrow, playback, Home filters and blocked channels, appearance and navigation, and up to 300 recent watch positions. Watch positions are merged by the latest edit. Device preferences and the upcoming queue are optional. Logins, PINs, downloaded videos and logs stay local. Some preferences affect all local profiles.
+
+### Back up to a file
+
+Open **Backups** and choose **Backup location** and **Back up now**. The file is readable by anyone with access. Keep it private. On-device backups are removed on uninstall. Android’s file picker can provide access to Google Drive and SMB shares when a compatible provider grants persistent read and write access. Use **Create a backup file** if the provider does not support folders. YourTube does not request its own Google Drive authorisation. HTTPS WebDAV supports servers with strong ETags and conditional writes. Test a manual backup before scheduling daily or weekly updates. Changing the destination turns scheduling off.
+
+Use **Restore settings** with the same profile and review the source and date before confirming. A backup updates selected categories and retains previously saved categories. Use a new file to exclude categories saved earlier.
+
 ## Troubleshoot the TV cast queue
 
 On the TV, open **Settings → Queue and casting → Queue logging**. Logging is off by default. Turn it on before reproducing a problem with a cast queue. It records video IDs, playback positions, queue order and connection events locally across profiles on that TV. Video IDs can reveal viewing activity. YourTube does not upload the logs.

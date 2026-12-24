@@ -538,7 +538,6 @@
     <string name="preferred_dns">पसंदीदा DNS</string>
     <string name="prefer_ipv4_desc">उन स्थितियों को ठीक कर सकता है जब ऐप बिल्कुल काम नहीं कर रहा हो।\nनोट: इससे हैंग और क्रैश हो सकते हैं (विशेषकर Android 8 डिवाइस या Dune HD पर)</string>
     <string name="long_press_for_options">विकल्पों के लिए देर तक दबाएं</string>
-    <string name="device_specific_backup">केवल इस डिवाइस के लिए बैकअप</string>
     <string name="local_backup">स्थानीय बैकअप</string>
     <string name="repeat_mode_reverse_list">प्लेलिस्ट या चैनल के वीडियो उल्टे क्रम में चलाएं</string>
     <string name="player_global_focus_desc">यह सुविधा प्रभावित करती है कि प्लेयर बटन पंक्तियों के बीच नेविगेट करते समय किस प्लेयर बटन पर फ़ोकस जाएगा</string>

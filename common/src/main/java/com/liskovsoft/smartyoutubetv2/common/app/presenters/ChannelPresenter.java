@@ -67,7 +67,7 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
 
         if (mChannelId != null) {
             getView().clear();
-            updateRows(obtainChannelObservable(mChannelId));
+            updateRows(getContentService().getChannelUploadsObserve(mChannelId));
         } else if (!mPendingGroups.isEmpty()) {
             getView().clear();
             for (List<MediaGroup> group : mPendingGroups) {
@@ -157,7 +157,7 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
 
         if (getView() != null) {
             getView().clear();
-            updateRows(obtainChannelObservable(channelId));
+            updateRows(getContentService().getChannelUploadsObserve(channelId));
             // Fix double results. Prevent from doing the same in onViewInitialized()
             //mChannelId = null;
         }

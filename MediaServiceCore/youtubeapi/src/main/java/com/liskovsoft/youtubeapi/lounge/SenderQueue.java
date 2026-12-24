@@ -8,6 +8,8 @@ public final class SenderQueue {
     private int index = -1;
     private String[] ids;
 
+    public boolean hasOrder() { return ids != null && ids.length > 0; }
+
     public void replace(String[] snapshot, int selected) {
         revision++;
         ids = snapshot == null ? null : snapshot.clone();

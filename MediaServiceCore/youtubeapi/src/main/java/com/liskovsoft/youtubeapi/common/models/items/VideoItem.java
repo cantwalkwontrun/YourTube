@@ -11,6 +11,11 @@ import java.util.List;
  * Root element: gridVideoRenderer/pivotVideoRenderer
  */
 public class VideoItem {
+    @JsonPath("$.ownerBadges[*].metadataBadgeRenderer.style")
+    private List<String> mOwnerBadgeStyles;
+
+    public List<String> getOwnerBadgeStyles() { return mOwnerBadgeStyles; }
+
     private static final String BADGE_STYLE_LIVE = "LIVE";
     private static final String BADGE_STYLE_UPCOMING = "UPCOMING";
     private static final String BADGE_STYLE_DEFAULT = "DEFAULT";

@@ -6,14 +6,17 @@ import java.util.regex.Pattern;
 
 public final class CardMetadata {
     public static final int CHANNEL = 0xffdedfe4, VIEWS = 0xffb4b6bf;
+    private static final Pattern NUMBER = Pattern.compile("(?i)[0-9][0-9., ]*[KMB]?");
+    private static final Pattern VIEW_COUNT = Pattern.compile("(?i)[0-9][0-9, .]* views?");
     private static final Pattern COUNT = Pattern.compile(
-        "(?i)(?:^|[•·|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
-    public final String channel, views, stats;
+        "(?i)(?:^|[•·∙|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
+    public final String channel, views, stats, channelId;
     private final String age;
+    public final boolean verified;
     public CardMetadata(Video video) {
         this(video.getAuthor(), video.mediaItem == null ? null : video.mediaItem.getCardViews(), video.getSecondTitle(),
             video.isUpcoming || video.isLive ? "" : upload(video.mediaItem == null ? -1 : video.mediaItem.getPublishedDate(),
-                FeedOptions.uploadText(video), System.currentTimeMillis()));
+                FeedOptions.uploadText(video), System.currentTimeMillis()), video.isAuthorVerified);
     }
 
     static String upload(long timestamp, String source, long now) {
@@ -52,6 +55,14 @@ public final class CardMetadata {
         this(name,count,subtitle,"");
     }
     CardMetadata(String name, CharSequence count, CharSequence subtitle, String age) {
+        this(name,count,subtitle,age,false);
+    }
+    CardMetadata(String name, CharSequence count, CharSequence subtitle, String age, boolean verified) {
+        this(name,count,subtitle,age,verified,null);
+    }
+    public CardMetadata(String name, CharSequence count, CharSequence subtitle, String age, boolean verified, String channelId) {
+        this.channelId=channelId;
+        this.verified=verified;
         String author = clean(name);
         String details = clean(subtitle);
         Matcher m = COUNT.matcher(details);
@@ -62,24 +73,48 @@ public final class CardMetadata {
         }
         if (COUNT.matcher(author).find() || author.equals(value)) author = "";
         channel = author;
+        if(NUMBER.matcher(value).matches())value+=value.equals("1")?" view":" views";
+        value=shortViews(value);
         views = value;
         this.age=age==null?"":age;
-        stats = value.isEmpty() ? age : age.isEmpty() ? value : value + " \u2022 " + age;
+        stats = value.isEmpty() ? this.age : this.age.isEmpty() ? value : value + " ∙ " + this.age;
+    }
+    private static String shortViews(String value){
+        if(!VIEW_COUNT.matcher(value).matches())return value;
+        String digits=value.substring(0,value.lastIndexOf(' ')).replace(",","").replace(" ","").replace(".","");
+        if(digits.length()<4)return value;
+        if(digits.length()>18)return value;
+        double number=Long.parseLong(digits);
+        int unit=-1;
+        while(number>=999.5 && unit<2){number/=1000;unit++;}
+        if(unit<0)return value;
+        long tenths=number<10?Math.round(number*10):Math.round(number)*10;
+        return (tenths/10)+(tenths%10==0?"":"."+tenths%10)+"KMB".charAt(unit)+" views";
     }
     String bylineStats(boolean compact,boolean shortest){
-        String count=views.replaceFirst("(?i)\\s+views?$","");
-        if(count.equalsIgnoreCase("no"))count="0";
+        String count=views;
         String time=age;
-        if(compact){
-            time=time.replaceFirst(" minutes? ago$","m ago").replaceFirst(" hours? ago$","h ago")
-                .replaceFirst(" days? ago$","d ago").replaceFirst(" weeks? ago$","w ago")
-                .replaceFirst(" months? ago$","mo ago").replaceFirst(" years? ago$","y ago");
-            if(shortest)time=time.replaceFirst(" ago$","");
+        if(compact && age.endsWith(" ago")){
+            String stem=age.substring(0,age.length()-4);
+            int split=stem.lastIndexOf(' ');
+            if(split>=0){
+                String unit=stem.substring(split+1);
+                if(unit.endsWith("s"))unit=unit.substring(0,unit.length()-1);
+                switch(unit){
+                    case "minute": stem=stem.substring(0,split)+"m";break;
+                    case "hour": stem=stem.substring(0,split)+"h";break;
+                    case "day": stem=stem.substring(0,split)+"d";break;
+                    case "week": stem=stem.substring(0,split)+"w";break;
+                    case "month": stem=stem.substring(0,split)+"mo";break;
+                    case "year": stem=stem.substring(0,split)+"y";break;
+                }
+            }
+            time=shortest?stem:stem+" ago";
         }
-        if(count.isEmpty())return time;
-        return "▷"+count+(time.isEmpty()?"":" • "+time);
+        String suffix=count.isEmpty()?time:time.isEmpty()?count:count+" ∙ "+time;
+        return channel.isEmpty() || suffix.isEmpty()?suffix:"∙ "+suffix;
     }
     public String description() {
-        return channel.isEmpty() ? stats : stats.isEmpty() ? channel : channel + "\n" + stats;
+        return channel.isEmpty() ? stats : stats.isEmpty() ? channel : channel + " ∙ " + stats;
     }
 }

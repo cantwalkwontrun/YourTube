@@ -516,7 +516,6 @@
     <string name="unknown_renderer_error">알 수 없는 렌더러 오류</string>
     <string name="player_quick_skip_videos">왼쪽/오른쪽 버튼으로 일반 동영상 건너뛰기</string>
     <string name="long_press_for_options">길게 눌러서 옵션 열기</string>
-    <string name="device_specific_backup">이 기기에 대한 백업만</string>
     <string name="local_backup">로컬 백업</string>
     <string name="repeat_mode_reverse_list">재생목록 또는 채널 비디오를 역순으로 재생</string>
     <string name="player_global_focus_desc">이 기능은 플레이어 버튼 행 사이를 이동할 때 어떤 플레이어 버튼이 초점을 받을지 영향을 줌</string>

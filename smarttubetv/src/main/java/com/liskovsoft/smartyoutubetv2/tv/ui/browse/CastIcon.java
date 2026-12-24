@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import android.graphics.*;
 import android.view.View;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.RemoteController;
@@ -46,7 +47,11 @@ public final class CastIcon extends View {
 
     public void updateReceiver(RemoteController receiver) {
         setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        if (NearbyLink.casting()) {update(true);return;}
+        if (NearbyLink.ownsNearby(receiver)) {
+            if(NearbyLink.online())update(true);
+            else display(false,NearbyLink.retryPaused()?"Nearby link paused":"Waiting for phone");
+            return;
+        }
         if (receiver!=null && receiver.isDisconnectingDevice()) display(true,"Pausing and disconnecting device");
         else if (receiver!=null && receiver.isReconnectingDevice()) display(false,"Reconnecting to phone");
         else update(receiver!=null && receiver.isCastConnected());
@@ -59,22 +64,41 @@ public final class CastIcon extends View {
         invalidate();
     }
 
-    private void link() {
+    private void link(Object account) {
         if (!(getContext() instanceof android.app.Activity)) return;
         android.app.Activity host=(android.app.Activity)getContext();
         if (com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) return;
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment.requestUnlock(host,()->{
-            if (isShown() && isAttachedToWindow() && !connected &&
+            RemoteController receiver=PlaybackPresenter.instance(host).getController(RemoteController.class);
+            if (isAttachedToWindow() && !host.isFinishing() && !host.isDestroyed() &&
+                    account==MediaServiceManager.instance().getSelectedAccount() && !NearbyLink.casting() &&
+                    (receiver==null || !receiver.ownsReceiver()) &&
                     !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled())
                 new com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.RemoteControlSettingsPresenter(host).linkWithCode();
         });
     }
 
+    static boolean canDisconnect(Object account,Object session,Object currentAccount,Object currentSession) {
+        return session!=null && account==currentAccount && session==currentSession;
+    }
+
     public void showOptions() {
         Context ctx = getContext();
-        if (NearbyLink.casting()) {
+        Object account=MediaServiceManager.instance().getSelectedAccount();
+        if (NearbyLink.retryPaused() && ctx instanceof android.app.Activity) {
+            android.app.Activity host=(android.app.Activity)ctx;
+            com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment.requestUnlock(host,()->NearbyLink.choose(host));
+            return;
+        }
+        if (NearbyLink.ownsNearby(PlaybackPresenter.instance(ctx).getController(RemoteController.class))) {
+            Object session=NearbyLink.castSession();
+            Object video=PlaybackPresenter.instance(ctx).getVideo();
             new YourTubeDialog.Builder(ctx).setTitle("YourTube Mobile")
-                .setPositiveButton("Disconnect device",(d,i)->NearbyLink.endCast())
+                .setPositiveButton("Disconnect device",(d,i)->{
+                    if (video==PlaybackPresenter.instance(ctx).getVideo() &&
+                            canDisconnect(account,session,MediaServiceManager.instance().getSelectedAccount(),NearbyLink.castSession()))
+                        NearbyLink.endCast();
+                })
                 .setNegativeButton("Cancel",null).show();
             return;
         }
@@ -89,15 +113,20 @@ public final class CastIcon extends View {
             YourTubeDialog.Builder dialog=new YourTubeDialog.Builder(ctx).setTitle("Casting")
                     .setMessage("Open YouTube on your phone and choose Cast, then Link with TV code.");
             if (!com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled())
-                dialog.setPositiveButton("Link with TV code",(d,i)->link());
+                dialog.setPositiveButton("Link with TV code",(d,i)->link(account));
             if(ctx instanceof android.app.Activity && !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled())
                 dialog.setNeutralButton("Nearby link",(d,i)->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment.requestUnlock((android.app.Activity)ctx,()->NearbyLink.choose((android.app.Activity)ctx)));
             dialog.setNegativeButton("Close",null).show();
             return;
         }
+        Object session=receiver.castSession();
         new YourTubeDialog.Builder(ctx).setTitle("Casting")
                 .setMessage("Disconnecting pauses playback and clears the saved cast queue on this TV. Your phone stays paired.")
-                .setPositiveButton("Disconnect device",(dialog,which)->receiver.pauseAndDisconnect())
+                .setPositiveButton("Disconnect device",(dialog,which)->{
+                    RemoteController current=PlaybackPresenter.instance(ctx).getController(RemoteController.class);
+                    if (current==receiver && canDisconnect(account,session,MediaServiceManager.instance().getSelectedAccount(),
+                            current.castSession())) current.pauseAndDisconnect();
+                })
                 .setNegativeButton("Cancel",null).show();
     }
 

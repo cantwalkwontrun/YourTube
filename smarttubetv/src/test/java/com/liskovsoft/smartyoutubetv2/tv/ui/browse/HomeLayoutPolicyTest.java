@@ -4,20 +4,37 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomeLayoutPolicyTest {
+    @Test public void onlyBatchAppendsWithTwoRowsToSpare() {
+        assertEquals(90,HomeLayoutPolicy.appendDelay(true,3,-1,20));
+        assertEquals(90,HomeLayoutPolicy.appendDelay(true,3,8,14));
+        assertEquals(600,HomeLayoutPolicy.appendDelay(true,3,8,15));
+        assertEquals(90,HomeLayoutPolicy.appendDelay(false,3,8,15));
+    }
+
+    @Test public void compactAgesPreserveSingularPluralAndUnrecognisedText(){
+        String[] units={"minute","hour","day","week","month","year"};
+        String[] labels={"m","h","d","w","mo","y"};
+        for(int i=0;i<units.length;i++){
+            assertEquals("1"+labels[i]+" ago",new CardMetadata(null,null,null,"1 "+units[i]+" ago").bylineStats(true,false));
+            assertEquals("3"+labels[i],new CardMetadata(null,null,null,"3 "+units[i]+"s ago").bylineStats(true,true));
+        }
+        assertEquals("a while",new CardMetadata(null,null,null,"a while ago").bylineStats(true,true));
+    }
     @Test public void singleLineVideoStats(){
         CardMetadata metadata=new CardMetadata("Channel","1.4M views","","3 hours ago");
-        assertEquals("▷1.4M • 3 hours ago",metadata.bylineStats(false,false));
-        assertEquals("▷1.4M • 3h ago",metadata.bylineStats(true,false));
-        assertEquals("▷1.4M • 3h",metadata.bylineStats(true,true));
-        assertEquals("▷1",new CardMetadata(null,"1 view",null).bylineStats(false,false));
+        assertEquals("∙ 1.4M views ∙ 3 hours ago",metadata.bylineStats(false,false));
+        assertEquals("∙ 1.4M views ∙ 3h ago",metadata.bylineStats(true,false));
+        assertEquals("∙ 1.4M views ∙ 3h",metadata.bylineStats(true,true));
+        assertEquals("1 view",new CardMetadata(null,"1 view",null).bylineStats(false,false));
         assertEquals("Today",new CardMetadata(null,null,null,"Today").bylineStats(false,false));
         assertEquals("",new CardMetadata(null,null,null).bylineStats(false,false));
     }
     @Test public void separateMetadataLines() {
-        assertEquals("Channel\n1.4M views",new CardMetadata("Channel",null,"Channel • 1.4M views • yesterday").description());
-        assertEquals("1,243 views",new CardMetadata("1,243 views",null,"1,243 views · yesterday").description());
+        assertEquals("Channel ∙ 1.4M views",new CardMetadata("Channel",null,"Channel • 1.4M views • yesterday").description());
+        assertEquals("12K views",new CardMetadata(null,"12,345 views",null).description());
+        assertEquals("1.2K views",new CardMetadata("1,243 views",null,"1,243 views · yesterday").description());
         assertEquals("Studio 42",new CardMetadata("Studio 42",null,"Studio 42").description());
-        assertEquals("Channel\n12 watching",new CardMetadata("Channel","12 watching",null).description());
+        assertEquals("Channel ∙ 12 watching",new CardMetadata("Channel","12 watching",null).description());
     }
     @Test public void sidebarOpensOnlyAtGridEdge() {
         for (int columns=1; columns<=5; columns++) {

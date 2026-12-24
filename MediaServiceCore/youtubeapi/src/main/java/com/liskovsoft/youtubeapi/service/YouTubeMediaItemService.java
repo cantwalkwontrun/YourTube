@@ -554,6 +554,10 @@ public class YouTubeMediaItemService implements MediaItemService {
         return PanelService.INSTANCE;
     }
 
+    public static MediaItemMetadata getCardMetadata(String videoId) {
+        return getWatchNextService().getCardMetadata(videoId);
+    }
+
     public static String resolveCardChannel(String videoId) {
         return getWatchNextService().resolveCardChannel(videoId);
     }

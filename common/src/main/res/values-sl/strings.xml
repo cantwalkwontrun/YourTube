@@ -538,7 +538,6 @@
     <string name="preferred_dns">Prednostni DNS</string>
     <string name="prefer_ipv4_desc">Lahko odpravi primere, ko aplikacija sploh ne deluje.\nOpomba. Lahko povzroči zamrznitve in sesutja (zlasti na napravah z Androidom 8 ali Dune HD)</string>
     <string name="long_press_for_options">DOLGO PRITISNITE ZA MOŽNOSTI</string>
-    <string name="device_specific_backup">Varnostna kopija samo za to napravo</string>
     <string name="local_backup">Lokalna varnostna kopija</string>
     <string name="repeat_mode_reverse_list">Predvajaj videe seznama ali kanala v obratnem vrstnem redu</string>
     <string name="player_global_focus_desc">Ta funkcija vpliva na to, kateri gumb predvajalnika prejme fokus pri premikanju med vrsticami gumbov predvajalnika</string>

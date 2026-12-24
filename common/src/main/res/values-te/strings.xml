@@ -541,7 +541,6 @@
     <string name="preferred_dns">ప్రాధాన్య DNS</string>
     <string name="prefer_ipv4_desc">యాప్ అస్సలు పని చేయని సందర్భాలను పరిష్కరించవచ్చు.\nగమనిక. హ్యాంగ్‌లు మరియు క్రాష్‌లకు కారణం కావచ్చు (ముఖ్యంగా Android 8 పరికరాలు లేదా Dune HD లో)</string>
     <string name="long_press_for_options">ఎంపికల కోసం ఎక్కువసేపు నొక్కండి</string>
-    <string name="device_specific_backup">ఈ పరికరానికి మాత్రమే బ్యాకప్</string>
     <string name="local_backup">స్థానిక బ్యాకప్</string>
     <string name="repeat_mode_reverse_list">ప్లేలిస్ట్ లేదా ఛానెల్ వీడియోలను రివర్స్ క్రమంలో ప్లే చేయండి</string>
     <string name="player_global_focus_desc">ప్లేయర్ బటన్ వరుసల మధ్య నావిగేట్ చేసేటప్పుడు ఏ ప్లేయర్ బటన్‌కు ఫోకస్ వస్తుందో ఈ ఫీచర్ ప్రభావితం చేస్తుంది</string>

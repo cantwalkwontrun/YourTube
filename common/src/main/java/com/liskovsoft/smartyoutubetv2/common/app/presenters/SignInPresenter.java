@@ -11,7 +11,6 @@ public class SignInPresenter extends BasePresenter<SignInView> {
     @SuppressLint("StaticFieldLeak")
     private static SignInPresenter sInstance;
     private SignInPresenter mPresenter;
-    private boolean mIsWaiting;
 
     protected SignInPresenter(Context context) {
         super(context);
@@ -33,6 +32,10 @@ public class SignInPresenter extends BasePresenter<SignInView> {
 
     @Override
     public void onViewDestroyed() {
+        if (mPresenter != null && mPresenter.getView() == getView()) {
+            mPresenter.onViewDestroyed();
+            mPresenter = null;
+        }
         super.onViewDestroyed();
         unhold();
     }
@@ -40,21 +43,10 @@ public class SignInPresenter extends BasePresenter<SignInView> {
     @Override
     public void onViewInitialized() {
         if (this.getClass() != SignInPresenter.class) {
-            doWait(false);
             return;
         }
 
-        if (YTSignInPresenter.instance(getContext()).isWaiting()) {
-            mPresenter = YTSignInPresenter.instance(getContext());
-        } else if (GoogleSignInPresenter.instance(getContext()).isWaiting()) {
-            mPresenter = GoogleSignInPresenter.instance(getContext());
-        }
-
-        if (mPresenter == null) {
-            mPresenter = YTSignInPresenter.instance(getContext());
-            //throw new IllegalStateException("At least one nested sign in presenter should be initialized.");
-        }
-
+        mPresenter = YTSignInPresenter.instance(getContext());
         mPresenter.setView(getView());
         mPresenter.onViewInitialized();
     }
@@ -65,16 +57,7 @@ public class SignInPresenter extends BasePresenter<SignInView> {
         }
     }
 
-    private void doWait(boolean doWait) {
-        mIsWaiting = doWait;
-    }
-
-    protected final boolean isWaiting() {
-        return mIsWaiting;
-    }
-
     public void start() {
         getViewManager().startView(SignInView.class);
-        doWait(true);
     }
 }

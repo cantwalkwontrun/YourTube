@@ -104,7 +104,10 @@ public class MobileSettingsTest {
             for(String name:new String[]{"Enable SponsorBlock","Skip only once","Minimum length","Service and drafts","Highlight","Thumbnail labels"}){
                 matches.clear();root.findViewsWithText(matches,name,View.FIND_VIEWS_WITH_TEXT);
                 int exact=0;
-                for(View v:matches)if(v instanceof TextView && name.contentEquals(((TextView)v).getText()))exact++;
+                for(View v:matches)if(v instanceof TextView && name.contentEquals(((TextView)v).getText())){
+                    assertNotNull(name,((TextView)v).getCompoundDrawablesRelative()[0]);
+                    exact++;
+                }
                 assertEquals(name,1,exact);
             }
             pages.onBackPressed();assertEquals("badges",search(root).getText().toString());

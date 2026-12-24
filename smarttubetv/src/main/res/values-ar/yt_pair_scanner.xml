@@ -1,0 +1,15 @@
+<resources>
+    <string name="yt_pair_scan">مسح رمز QR</string>
+    <string name="yt_pair_manual">إدخال نص الاقتران</string>
+    <string name="yt_pair_hint">نص الاقتران</string>
+    <string name="yt_pair_instructions">امسح رمز QR من جهاز YourTube الآخر.</string>
+    <string name="yt_pair_no_camera">أدخل نص الاقتران من جهاز YourTube الآخر.</string>
+    <string name="yt_pair_invalid">نص غير صالح. استخدم الرمز الكامل من YourTube.</string>
+    <string name="yt_pair_no_access">الوصول إلى الكاميرا مغلق. أدخل نص الاقتران.</string>
+    <string name="yt_pair_failed">الكاميرا غير متاحة. أعد المحاولة أو أدخل نص الاقتران.</string>
+    <string name="yt_pair_preview">ضع رمز اقتران YourTube بالكامل في وسط المعاينة.</string>
+    <string name="yt_pair_show">إظهار نص الاقتران</string>
+    <string name="yt_pair_show_qr">إظهار رمز QR</string>
+    <string name="yt_pair_expires">تنتهي الصلاحية خلال %1$d:%2$02d</string>
+    <string name="yt_signin_heading">تسجيل الدخول إلى YouTube</string>
+</resources>

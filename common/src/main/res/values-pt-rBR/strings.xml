@@ -531,7 +531,6 @@
     <string name="pinned_channel_rows">Mostrar canais fixados como linhas</string>
     <string name="prefer_ipv4_desc">Pode corrigir situações em que o aplicativo não está funcionando. \n Observação. Pode causar Lentidões e travamentos (especialmente em dispositivos Android 8 ou Dune HD)</string>
     <string name="long_press_for_options">mantenha pressionado para opções</string>
-    <string name="device_specific_backup">Cópia de segurança somente para neste dispositivo </string>
     <string name="local_backup">Cópia de segurança Local</string>
     <string name="repeat_mode_reverse_list">Reproduzir a playlist ou vídeos do canal em ordem reversa</string>
     <string name="player_global_focus_desc">Este recurso afeta qual botão do reprodutor (player) de vídeo receberá o foco ao navegar entre as linhas de botões do reprodutor (player) de vídeo</string>

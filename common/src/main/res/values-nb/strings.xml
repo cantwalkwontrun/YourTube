@@ -525,7 +525,6 @@
     <string name="pinned_channel_rows">Vis festede kanaler som rader</string>
     <string name="prefer_ipv4_desc">Kan fikse situasjoner der appen ikke fungerer i det hele tatt.\nMerk. Kan forårsake heng og krasj (spesielt på Android 8-enheter eller Dune HD)</string>
     <string name="long_press_for_options">HOLD INNE FOR ALTERNATIVER</string>
-    <string name="device_specific_backup">Sikkerhetskopi kun for denne enheten</string>
     <string name="local_backup">Lokal sikkerhetskopi</string>
     <string name="repeat_mode_reverse_list">Spill av videoer i spillelisten eller kanalen i omvendt rekkefølge</string>
     <string name="player_global_focus_desc">Denne funksjonen påvirker hvilken avspillerknapp som får fokus når du navigerer mellom knapprader i avspilleren</string>

@@ -17,6 +17,11 @@ internal object YouTubeDataServiceInt {
             ?: emptySequence()
     }
 
+    fun getChannelProfile(id: String): ItemMetadata? {
+        val result = RetrofitHelper.get(mYouTubeDataApi.getChannelProfile(id))
+        return result?.items?.firstOrNull { it?.id == id }?.let { ItemMetadataImpl(it) }
+    }
+
     private const val MAX_SIZE = 50
 
     @JvmStatic

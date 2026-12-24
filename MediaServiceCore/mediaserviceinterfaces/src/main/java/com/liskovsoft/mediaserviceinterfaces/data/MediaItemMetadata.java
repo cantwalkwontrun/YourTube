@@ -11,6 +11,7 @@ public interface MediaItemMetadata {
     String getDescription();
     String getAuthor();
     String getAuthorImageUrl();
+    default boolean isAuthorVerified() { return false; }
     String getViewCount();
     String getLikeCount();
     String getDislikeCount();

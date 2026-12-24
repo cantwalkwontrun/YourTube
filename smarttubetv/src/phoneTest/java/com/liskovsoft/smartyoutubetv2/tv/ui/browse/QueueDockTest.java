@@ -15,6 +15,47 @@ public class QueueDockTest {
     private boolean open,blocked;
     private int taps,toggles;
 
+    @Test public void continuousPullFromVideoScrollsToTopThenCollapses(){
+        android.app.Activity host=Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.widget.ScrollView list=new android.widget.ScrollView(host);
+        View row=new View(host);
+        row.setMinimumHeight(900);
+        row.setOnClickListener(v->taps++);
+        list.addView(row,300,900);
+        list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        open=true;
+        PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(host){
+            @Override boolean isOpen(){return open;}
+            @Override boolean canSwipe(float y){return !blocked && !list.canScrollVertically(-1);}
+            @Override void showQueue(boolean value){open=value;}
+            @Override int collapsedHeight(){return 60;}
+            @Override int expandedHeight(){return 300;}
+            @Override void settle(boolean value){finish(value);toggles++;}
+        };
+        android.widget.LinearLayout content=new android.widget.LinearLayout(host);
+        content.addView(dock,300,300);
+        dock.addView(list,300,300);
+        host.setContentView(content);
+        int size=View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY);
+        dock.measure(size,size);
+        dock.layout(0,0,300,300);
+        list.scrollTo(0,100);
+        assertEquals(100,list.getScrollY());
+        dispatch(dock,MotionEvent.ACTION_DOWN,30);
+        dispatch(dock,MotionEvent.ACTION_MOVE,60);
+        dispatch(dock,MotionEvent.ACTION_MOVE,120);
+        assertTrue(list.getScrollY()>0);
+        dispatch(dock,MotionEvent.ACTION_MOVE,175);
+        assertEquals(0,list.getScrollY());
+        assertEquals(300,dock.getLayoutParams().height);
+        dispatch(dock,MotionEvent.ACTION_MOVE,245);
+        assertEquals(230,dock.getLayoutParams().height);
+        dispatch(dock,MotionEvent.ACTION_UP,245);
+        assertFalse(open);
+        assertEquals(0,taps);
+        assertEquals(1,toggles);
+    }
+
     @Test public void childTapsAndVerticalSwipesAreExclusive(){
         Application app=RuntimeEnvironment.getApplication();
         PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(app){
@@ -61,6 +102,91 @@ public class QueueDockTest {
         assertEquals(180,dock.getLayoutParams().height);
         dispatch(dock,MotionEvent.ACTION_CANCEL,-30);
         assertFalse(open);
+    }
+
+    @Test public void explicitCloseOverridesActiveGestureAndItsRelease(){
+        PhoneScreen.QueueDock dock=animatedDock();
+        android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
+        dispatch(dock,MotionEvent.ACTION_DOWN,50);
+        dispatch(dock,MotionEvent.ACTION_MOVE,-30);
+        assertTrue(open);
+        dock.finish(false);
+        dispatch(dock,MotionEvent.ACTION_UP,-80);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(300,java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertFalse(open);
+        assertSame(original,dock.getLayoutParams());
+    }
+
+    @Test public void explicitCloseCancelsRunningSnap(){
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs=com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(org.robolectric.RuntimeEnvironment.getApplication());
+        String key=com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.KEY;
+        String saved=prefs.getProfileData(key);
+        float scale=android.animation.ValueAnimator.getDurationScale();
+        try{
+            prefs.setProfileData(key,"{\"reduceMotion\":false}");
+            PhoneScreen.QueueDock dock=animatedDock();
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(1f);
+            assertTrue(com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(dock));
+            android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
+            dispatch(dock,MotionEvent.ACTION_DOWN,50);
+            dispatch(dock,MotionEvent.ACTION_MOVE,-30);
+            dispatch(dock,MotionEvent.ACTION_UP,-30);
+            assertNotSame(original,dock.getLayoutParams());
+            int height=dock.getLayoutParams().height;
+            dispatch(dock,MotionEvent.ACTION_DOWN,50);
+            dispatch(dock,MotionEvent.ACTION_MOVE,65);
+            assertEquals(height-15,dock.getLayoutParams().height);
+            dispatch(dock,MotionEvent.ACTION_UP,65);
+            dock.finish(false);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(300,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(open);
+            assertSame(original,dock.getLayoutParams());
+        }finally{
+            prefs.setProfileData(key,saved);
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(scale);
+        }
+    }
+
+    private PhoneScreen.QueueDock animatedDock(){
+        Application app=RuntimeEnvironment.getApplication();
+        PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(app){
+            @Override boolean isOpen(){return open;}
+            @Override boolean canSwipe(float y){return !blocked;}
+            @Override void showQueue(boolean value){open=value;}
+            @Override int collapsedHeight(){return 100;}
+            @Override int expandedHeight(){return 300;}
+        };
+        dock.setLayoutParams(new android.widget.LinearLayout.LayoutParams(300,100));
+        View button=new View(app);
+        button.setOnClickListener(v->taps++);
+        dock.addView(button,300,300);
+        android.app.Activity activity=Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.widget.LinearLayout content=new android.widget.LinearLayout(activity);
+        content.addView(dock);
+        activity.setContentView(content);
+        dock.measure(View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY));
+        dock.layout(0,0,300,100);
+        button.layout(0,0,300,300);
+        return dock;
+    }
+
+    @Test public void reducedMotionSettlesSynchronously(){
+        Application app=RuntimeEnvironment.getApplication();
+        PhoneScreen.QueueDock dock=animatedDock();
+        android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs=
+            com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app);
+        String key=com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.KEY;
+        String before=prefs.getProfileData(key);
+        try{
+            prefs.setProfileData(key,"{\"reduceMotion\":true}");
+            dispatch(dock,MotionEvent.ACTION_DOWN,50);
+            dispatch(dock,MotionEvent.ACTION_MOVE,-30);
+            dispatch(dock,MotionEvent.ACTION_UP,-30);
+            assertTrue(open);
+            assertSame(original,dock.getLayoutParams());
+        }finally{prefs.setProfileData(key,before);}
     }
 
     private void dispatch(View dock,int action,int y){

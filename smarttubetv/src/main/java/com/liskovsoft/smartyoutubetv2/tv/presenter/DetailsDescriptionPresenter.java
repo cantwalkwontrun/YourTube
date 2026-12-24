@@ -16,6 +16,7 @@
 
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 import androidx.leanback.widget.AbstractDetailsDescriptionPresenter;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -29,6 +30,7 @@ public class DetailsDescriptionPresenter extends AbstractDetailsDescriptionPrese
         if (video != null) {
             viewHolder.getTitle().setText(video.getTitle());
             viewHolder.getSubtitle().setText(video.getAuthor());
+            VerifiedUploader.bind(viewHolder.getSubtitle(),video.isAuthorVerified);
             viewHolder.getBody().setText(video.getSecondTitle());
         }
     }

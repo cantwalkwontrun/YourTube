@@ -75,9 +75,9 @@ public class ActionsService {
         RetrofitHelper.get(wrapper);
     }
 
-    public void resumeWatchHistory() {
-        Call<Void> wrapper = mActionsApi.resumeWatchHistory(ActionsApiHelper.getEmptyQuery());
-        RetrofitHelper.get(wrapper);
+    public void resumeWatchHistory(java.util.Map<String, String> headers) {
+        Call<Void> wrapper = mActionsApi.resumeWatchHistory(headers, ActionsApiHelper.getEmptyQuery());
+        RetrofitHelper.get(wrapper, false);
     }
 
     public void clearWatchHistory() {

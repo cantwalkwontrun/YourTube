@@ -367,6 +367,16 @@ class YouTubeContentService implements ContentService {
     }
 
     @Override
+    public Observable<List<MediaGroup>> getChannelUploadsObserve(String channelId) {
+        return RxHelper.fromCallable(() -> {
+            checkSigned();
+            String id = UtilsService.canonicalChannelId(channelId);
+            MediaGroup uploads = getBrowseService2().getChannelAsGrid(id);
+            return uploads == null ? Collections.<MediaGroup>emptyList() : Collections.singletonList(uploads);
+        });
+    }
+
+    @Override
     public Observable<List<MediaGroup>> getChannelObserve(String channelId) {
         return getChannelObserve(channelId, null, null);
     }
@@ -685,10 +695,16 @@ class YouTubeContentService implements ContentService {
     @Override
     public void enableHistory(boolean enable) {
         if (enable) {
-            getActionsService().resumeWatchHistory();
+            resumeHistoryFor(getSignInService().getSelectedAccount());
         } else {
             getActionsService().pauseWatchHistory();
         }
+    }
+
+    @Override
+    public void resumeHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner) {
+        java.util.Map<String, String> headers = getSignInService().headersFor(owner);
+        if (headers != null) getActionsService().resumeWatchHistory(headers);
     }
 
     @Override

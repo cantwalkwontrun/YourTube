@@ -18,6 +18,8 @@ public class AccountsData implements AccountChangeListener {
     private final AppPrefs mAppPrefs;
     private boolean mIsSelectAccountOnBootEnabled;
     private volatile String mAcceptedAccount;
+    enum Status { MISSING, LOADED, UNREADABLE, MALFORMED }
+    private volatile Status status;
     private final Map<String, PasswordItem> mPasswords = new HashMap<>();
 
     private static class PasswordItem {
@@ -56,7 +58,7 @@ public class AccountsData implements AccountChangeListener {
         restoreState();
     }
 
-    public static AccountsData instance(Context context) {
+    public static synchronized AccountsData instance(Context context) {
         if (sInstance == null) {
             sInstance = new AccountsData(context.getApplicationContext());
         }
@@ -111,10 +113,20 @@ public class AccountsData implements AccountChangeListener {
         return passwordItem != null ? passwordItem.password : null;
     }
 
+    public boolean canRemove(Account target) {
+        if (target == null || !isPasswordAccepted()) return false;
+        if (passwordFor(target) == null) return true;
+        String key = AppPrefs.accountKey(target);
+        return key != null && key.equals(mAcceptedAccount) &&
+                key.equals(AppPrefs.accountKey(MediaServiceManager.instance().getSelectedAccount()));
+    }
+
     public boolean isPasswordAccepted() {
+        if (!available() || !com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().accountsReady()) return false;
         Account selected = MediaServiceManager.instance().getSelectedAccount();
         String accepted = mAcceptedAccount;
-        return passwordFor(selected) == null || (accepted != null && accepted.equals(AppPrefs.accountKey(selected)));
+        return (passwordFor(selected) == null || (accepted != null && accepted.equals(AppPrefs.accountKey(selected))))
+                && selected == MediaServiceManager.instance().getSelectedAccount();
     }
 
     public void clearPasswordAcceptance() {
@@ -123,31 +135,56 @@ public class AccountsData implements AccountChangeListener {
 
     public boolean acceptVerifiedAccount(String owner) {
         // Never transfer a PIN check to an account selected during password verification.
-        if (owner == null || !owner.equals(AppPrefs.accountKey(MediaServiceManager.instance().getSelectedAccount()))) return false;
+        if (!available() || owner == null || !owner.equals(AppPrefs.accountKey(MediaServiceManager.instance().getSelectedAccount()))) return false;
         mAcceptedAccount = owner;
         return true;
     }
 
+    public boolean available() {
+        return status == Status.MISSING || status == Status.LOADED;
+    }
+
+    public synchronized boolean retryRead() {
+        if (!available()) restoreState();
+        return available();
+    }
+
     private void restoreState() {
-        String data = mAppPrefs.readAppData(ACCOUNTS_DATA);
-
-        String[] split = Helpers.splitData(data);
-
-        mIsSelectAccountOnBootEnabled = Helpers.parseBoolean(split, 0, false);
-        // mIsAccountProtectedWithPassword
-        // mAccountPassword
-        String[] passwords = Helpers.parseArray(split, 3);
-
-        if (passwords != null) {
-            for (String passwordSpec : passwords) {
-                PasswordItem item = PasswordItem.fromString(passwordSpec);
-                mPasswords.put(item.accountName, item);
-            }
+        String data;
+        try {
+            data = mAppPrefs.readAccounts();
+        } catch (java.io.IOException | SecurityException failure) {
+            status = Status.UNREADABLE;
+            return;
+        } catch (ClassCastException wrongType) {
+            status = Status.MALFORMED;
+            return;
         }
+        if (data == null) {
+            status = Status.MISSING;
+            return;
+        }
+        status = Status.MALFORMED;
+        String[] split = Helpers.splitData(data);
+        if (split.length != 4 || !("true".equals(split[0]) || "false".equals(split[0]))) return;
+        String[] records = Helpers.parseArray(split, 3);
+        if (records == null || !Helpers.mergeArray((Object[]) records).equals(split[3])) return;
+        Map<String, PasswordItem> loaded = new HashMap<>();
+        for (String record : records) {
+            PasswordItem item = PasswordItem.fromString(record);
+            if (item.accountName == null || item.accountName.isEmpty() || !record.equals(item.toString())
+                    || loaded.put(item.accountName, item) != null) return;
+            if (item.password != null && (item.password.isEmpty() || (item.password.startsWith("yt-pin-")
+                    && !com.liskovsoft.smartyoutubetv2.common.utils.LocalPassword.isEncoded(item.password)))) return;
+        }
+        mPasswords.clear();
+        mPasswords.putAll(loaded);
+        mIsSelectAccountOnBootEnabled = Boolean.parseBoolean(split[0]);
+        status = Status.LOADED;
     }
 
     private boolean persistState(boolean select, Map<String, PasswordItem> passwords) {
-        return mAppPrefs.writeAppData(ACCOUNTS_DATA, Helpers.mergeData(
+        return available() && mAppPrefs.writeAppData(ACCOUNTS_DATA, Helpers.mergeData(
                 select, null, null, Helpers.mergeArray(passwords.values().toArray())
         ));
     }

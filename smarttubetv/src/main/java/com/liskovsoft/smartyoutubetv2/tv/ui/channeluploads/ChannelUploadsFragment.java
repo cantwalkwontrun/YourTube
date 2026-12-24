@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.channeluploads;
 
 import android.os.Bundle;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.tv.ui.channel.TvChannelHeader;
 import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
@@ -51,6 +54,7 @@ public class ChannelUploadsFragment extends VideoGridFragment implements Channel
         // Don't move to onCreateView
         mProgressBarManager.setRootView((ViewGroup) getActivity().findViewById(android.R.id.content).getRootView());
 
+        bindHeader(null);
         mChannelUploadsPresenter.onViewInitialized();
 
         // Restore state after crash
@@ -63,6 +67,25 @@ public class ChannelUploadsFragment extends VideoGridFragment implements Channel
         super.onViewCreated(view, savedInstanceState);
 
         removeTopPadding();
+    }
+
+    private void bindHeader(VideoGroup group) {
+        if (!(getActivity() instanceof ChannelUploadsActivity)) return;
+        TvChannelHeader header = ((ChannelUploadsActivity) getActivity()).header;
+        if (header == null) return;
+        Video channel = mChannelUploadsPresenter.getChannel();
+        // This activity also opens ordinary playlists, which can have multiple uploaders.
+        if (channel != null && channel.hasPlaylist() && !channel.hasNestedItems()) {
+            header.bind(null, null, null);
+        } else {
+            header.bind(channel, channel == null ? null : channel.channelId, group);
+        }
+    }
+
+    @Override
+    public void update(VideoGroup group) {
+        bindHeader(group);
+        super.update(group);
     }
 
     @Override

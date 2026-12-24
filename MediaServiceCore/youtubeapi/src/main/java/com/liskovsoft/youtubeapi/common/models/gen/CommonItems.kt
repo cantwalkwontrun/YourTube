@@ -170,8 +170,18 @@ internal data class TextItem(
     val runs: List<Run?>?,
     val simpleText: String?,
     val content: String?,
-    val accessibility: AccessibilityItem?
+    val accessibility: AccessibilityItem?,
+    val attachmentRuns: List<AttachmentRun?>? = null
 ) {
+    data class AttachmentRun(val element: Element?) {
+        data class Element(val type: Type?)
+        data class Type(val imageType: ImageType?)
+        data class ImageType(val image: Image?)
+        data class Image(val sources: List<Source?>?)
+        data class Source(val clientResource: ClientResource?)
+        data class ClientResource(val imageName: String?)
+    }
+
     data class Run(
         val text: String?,
         val emoji: LiveChatEmoji?,
@@ -344,7 +354,8 @@ internal data class VideoItem(
     val navigationEndpoint: NavigationEndpointItem?,
     val lengthText: TextItem?,
     val channelThumbnail: ThumbnailItem? = null,
-    val channelThumbnailSupportedRenderers: ChannelThumbnailRenderers? = null
+    val channelThumbnailSupportedRenderers: ChannelThumbnailRenderers? = null,
+    val ownerBadges: List<BadgeItem?>? = null
 ) {
     data class ChannelThumbnailRenderers(
         val channelThumbnailWithLinkRenderer: WithLink?
@@ -402,7 +413,9 @@ internal data class ChannelItem(
     val displayName: TextItem?,
     val channelId: String?,
     val videoCountText: TextItem?,
-    val subscriberCountText: TextItem?
+    val subscriberCountText: TextItem?,
+    val ownerBadges: List<VideoItem.BadgeItem?>? = null,
+    val badges: List<VideoItem.BadgeItem?>? = null
 )
 
 // Fully replace with VideoItem?

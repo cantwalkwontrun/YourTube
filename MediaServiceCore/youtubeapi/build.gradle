@@ -2,6 +2,7 @@ apply from: '../../SharedModules/constants.gradle'
 apply plugin: 'kotlin-android'
 apply plugin: 'com.android.library'
 
+
 android {
     compileSdkVersion project.ext.compileSdkVersion
     buildToolsVersion project.ext.buildToolsVersion

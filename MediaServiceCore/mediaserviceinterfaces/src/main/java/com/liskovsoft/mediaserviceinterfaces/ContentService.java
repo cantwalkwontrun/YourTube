@@ -39,6 +39,7 @@ public interface ContentService {
         return page;
     }
     void enableHistory(boolean enable);
+    void resumeHistoryFor(com.liskovsoft.mediaserviceinterfaces.oauth.Account owner);
     void clearHistory();
     void clearSearchHistory();
     void removeSearchTag(String tag);
@@ -64,6 +65,7 @@ public interface ContentService {
     Observable<List<MediaGroup>> getMusicObserve();
     Observable<List<MediaGroup>> getNewsObserve();
     Observable<List<MediaGroup>> getGamingObserve();
+    Observable<List<MediaGroup>> getChannelUploadsObserve(String channelId);
     Observable<List<MediaGroup>> getChannelObserve(String channelId);
     Observable<List<MediaGroup>> getChannelObserve(MediaItem item);
     Observable<List<MediaGroup>> getChannelSortingOptionsObserve(String channelId);

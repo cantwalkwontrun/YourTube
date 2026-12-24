@@ -2,4 +2,7 @@
     <string name="yt_ui_downloading">"Downloading%1$s"</string>
     <string name="yt_ui_times">"%1$s / %2$s"</string>
     <string name="yt_ui_segment_times" translatable="false">%1$s%2$s</string>
+    <string name="yt_channel_more">…more</string>
+    <string name="yt_channel_subscribed">Subscribed</string>
+    <string name="yt_channel_subscribe">Subscribe</string>
 </resources>

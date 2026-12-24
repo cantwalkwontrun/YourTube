@@ -251,6 +251,29 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         persistState();
     }
 
+    // Mobile defaults to Home PiP. Keep the raw default for Back and non-phone players.
+    public boolean usesPhonePipDefault() {
+        return mBackgroundMode == BACKGROUND_MODE_DEFAULT &&
+                "app.yourtube.mobile".equals(mPrefs.getContext().getPackageName()) &&
+                !"1".equals(mPrefs.getProfileData("mobile.v1.noPip"));
+    }
+
+    public int effectiveBackgroundMode() {
+        return usesPhonePipDefault() ? BACKGROUND_MODE_PIP : mBackgroundMode;
+    }
+
+    public int effectiveShortcut(GeneralData general) {
+        return usesPhonePipDefault() ? GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME : general.getBackgroundPlaybackShortcut();
+    }
+
+    public void setHomePip(GeneralData general, boolean enabled) {
+        if ("app.yourtube.mobile".equals(mPrefs.getContext().getPackageName())) {
+            mPrefs.setProfileData("mobile.v1.noPip", enabled ? "0" : "1");
+        }
+        setBackgroundMode(enabled ? BACKGROUND_MODE_PIP : BACKGROUND_MODE_DEFAULT);
+        general.setBackgroundPlaybackShortcut(GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_HOME);
+    }
+
     public int getBackgroundMode() {
         return mBackgroundMode;
     }

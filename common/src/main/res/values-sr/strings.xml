@@ -527,7 +527,6 @@
     <string name="pinned_channel_rows">Прикажи закачене канале као редове</string>
     <string name="prefer_ipv4_desc">Може средити ситуације када апликација уопште не ради.\nНапомена: Може изазвати заглављивања и падове (посебно на Андроид 8 уређајима или Дуне ХД)</string>
     <string name="long_press_for_options">ЗАДРЖИ ЗА ОПЦИЈЕ</string>
-    <string name="device_specific_backup">Резервна копија само за овај уређај</string>
     <string name="local_backup">Локална резервна копија</string>
     <string name="repeat_mode_reverse_list">Пусти видее са листа или канала обрнутим редоследом</string>
     <string name="player_global_focus_desc">Ова функција утиче на то које дугме плејера ће добити фокус при кретању између редова дугмади плејера</string>

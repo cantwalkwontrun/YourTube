@@ -1,0 +1,7 @@
+<resources>
+    <string name="yt_ui_downloading">"جارٍ التنزيل%1$s"</string>
+    <string name="yt_ui_times">"%1$s / %2$s"</string>
+    <string name="yt_channel_more">…المزيد</string>
+    <string name="yt_channel_subscribed">مشترك</string>
+    <string name="yt_channel_subscribe">اشتراك</string>
+</resources>

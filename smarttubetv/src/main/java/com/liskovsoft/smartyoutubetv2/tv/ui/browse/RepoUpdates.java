@@ -138,6 +138,24 @@ public final class RepoUpdates {
     static boolean newer(PackageInfo app,PackageInfo next) {
         return signedByInstalled(app,next) && next.versionCode>app.versionCode;
     }
+    static boolean backedOff(long now,long attempt,int failures) {
+        long elapsed=now-attempt;
+        long delay=Math.min(6*3600000L, 60000L << Math.min(9,Math.max(0,failures-1)));
+        return failures>0 && elapsed>=0 && elapsed<delay;
+    }
+    private static void verifiedApk(File apk,JSONObject asset,String digest) throws Exception {
+        if (apk.isFile() && digest.equals(hash(apk))) return;
+        if (apk.exists() && !apk.delete()) throw new IOException();
+        File tmp=File.createTempFile("release-", ".part",apk.getParentFile());
+        try {
+            try(OutputStream out=new FileOutputStream(tmp)) {
+                fetch(asset.getString("browser_download_url"),out,150000000);
+            }
+            if(!digest.equals(hash(tmp)) || !tmp.renameTo(apk))throw new IOException();
+        } finally {
+            if(tmp.exists())tmp.delete();
+        }
+    }
     static void check(Activity host,boolean manual) {
         boolean mobile="app.yourtube.mobile".equals(host.getPackageName());
         if (!mobile && !"app.yourtube.tv".equals(host.getPackageName())) return;
@@ -147,47 +165,40 @@ public final class RepoUpdates {
         if (!manual) {
             long age=now-p.getLong("last",0);
             ConnectivityManager net=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (!enabled(ctx) || age>=0 && age<DAY || net==null || net.isActiveNetworkMetered() ||
+            if (backedOff(now,p.getLong("attempt",0),p.getInt("failures",0)) || !enabled(ctx) || age>=0 && age<DAY || net==null || net.isActiveNetworkMetered() ||
                     GeneralData.instance(ctx).isChildModeEnabled()) return;
         }
         if (!checking.compareAndSet(false,true)) {
             if (manual) Toast.makeText(ctx,"An update check is already running.",Toast.LENGTH_SHORT).show();
             return;
         }
+        p.edit().putLong("attempt",now).apply();
         if (manual) Toast.makeText(ctx,"Checking GitHub for updates…",Toast.LENGTH_SHORT).show();
         new Thread(()->{
             try {
                 PackageManager pm=ctx.getPackageManager();
                 PackageInfo app=pm.getPackageInfo(ctx.getPackageName(),signatureFlags());
-                if(manual && !ready(ctx).isEmpty()){
-                    String expected=p.getString("readyDigest","");
-                    File cached=pendingFile(ctx,expected);
-                    if(cached!=null && cached.isFile() && expected.equals(hash(cached))){
-                        PackageInfo candidate=pm.getPackageArchiveInfo(cached.getPath(),signatureFlags());
-                        if(newer(app,candidate)){
-                            host.runOnUiThread(()->offer(host,true,cached,candidate.versionCode));
-                            return;
-                        }
-                    }
-                    p.edit().remove("readyDigest").remove("readyCode").remove("readyVersion").remove("readyNotes").apply();
-                }
                 ByteArrayOutputStream body=new ByteArrayOutputStream();
                 fetch(API,body,1048576);
                 JSONObject release=new JSONObject(body.toString("UTF-8"));
                 JSONObject a=asset(release,mobile?mobileName(Build.SUPPORTED_ABIS):name(Build.SUPPORTED_ABIS));
                 if (a==null) throw new IOException();
                 String digest=a.getString("digest");
+                if(!digest.equals(p.getString("readyDigest","")) ||
+                        mobile && !newerTag(app.versionName,release.getString("tag_name"))){
+                    p.edit().remove("readyDigest").remove("readyCode").remove("readyVersion").remove("readyNotes").apply();
+                }
+                String key=app.versionCode+digest;
                 if (mobile) {
                     String tag=release.getString("tag_name");
-                    boolean newer=newerTag(app.versionName,tag);
-                    p.edit().putString("available",newer?tag:"").putLong("last",now).apply();
+                    boolean newer=newerTag(app.versionName,tag) && !key.equals(p.getString("seen",""));
+                    p.edit().putString("available",newer?tag:"").remove("failures").putLong("last",now).apply();
                     if (!newer || !manual) {
                         if (manual)host.runOnUiThread(()->Toast.makeText(ctx,"YourTube is up to date",Toast.LENGTH_LONG).show());
                         return;
                     }
                     host.runOnUiThread(()->Toast.makeText(ctx,"Downloading YourTube "+tag,Toast.LENGTH_LONG).show());
                 }
-                String key=app.versionCode+digest;
                 if (!key.equals(p.getString("seen",""))) {
                     File dir=new File(ctx.getCacheDir(),"signed-updates");
                     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
@@ -195,27 +206,26 @@ public final class RepoUpdates {
                     File[] cached=dir.listFiles();
                     if (cached!=null) for(File old:cached)
                         if (!old.equals(apk)) old.delete();
-                    if (!apk.isFile() || !digest.equals(hash(apk))) {
-                        try (OutputStream out=new FileOutputStream(apk)) {
-                            fetch(a.getString("browser_download_url"),out,150000000);
-                        }
-                    }
-                    if (!digest.equals(hash(apk))) throw new IOException();
+                    verifiedApk(apk,a,digest);
                     PackageInfo next=pm.getPackageArchiveInfo(apk.getPath(),signatureFlags());
-                    if (!signedByInstalled(app,next)) throw new IOException();
+                    if (!signedByInstalled(app,next)) {
+                        apk.delete();
+                        throw new IOException();
+                    }
                     if (newer(app,next)) {
                         p.edit().putString("readyDigest",digest).putInt("readyCode",next.versionCode)
                             .putString("readyVersion",next.versionName)
-                            .putString("readyNotes",ReleaseNotes.summary(release.optString("body",""),mobile)).putLong("last",now).apply();
+                            .putString("readyNotes",ReleaseNotes.summary(release.optString("body",""),mobile)).remove("failures").putLong("last",now).apply();
                         host.runOnUiThread(()->offer(host,manual,apk,next.versionCode));
                         return;
                     }
                     apk.delete();
                     p.edit().remove("available").putString("seen",key).apply();
                 }
-                p.edit().putLong("last",now).apply();
+                p.edit().remove("failures").putLong("last",now).apply();
                 if (manual) host.runOnUiThread(()->Toast.makeText(ctx,"No newer signed build available",Toast.LENGTH_LONG).show());
             } catch (Exception error) {
+                p.edit().putInt("failures",Math.min(10,p.getInt("failures",0)+1)).apply();
                 if (manual) host.runOnUiThread(()->Toast.makeText(ctx,"Could not verify the release. Try again later.",Toast.LENGTH_LONG).show());
             } finally {checking.set(false);}
         },"YourTube release check").start();
@@ -232,7 +242,58 @@ public final class RepoUpdates {
                 ()->com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment
                         .requestUnlock(host,()->install(host,file)));
     }
+    // Stock pre-N installers cannot open a private FileProvider content URI.
+    @android.annotation.SuppressLint({"UnspecifiedImmutableFlag","MutableImplicitPendingIntent"})
+    private static void installLegacy(Context app,File apk) {
+        PackageInstaller installer=app.getPackageManager().getPackageInstaller();
+        int id=-1;
+        try {
+            String expected=prefs(app).getString("readyDigest","");
+            if(!apk.equals(pendingFile(app,expected)) || !expected.equals(hash(apk)))throw new IOException();
+            PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(app.getPackageName());
+            id=installer.createSession(params);
+            try(PackageInstaller.Session session=installer.openSession(id)) {
+                try(InputStream in=new FileInputStream(apk);OutputStream out=session.openWrite("base.apk",0,apk.length())) {
+                    byte[] buffer=new byte[65536];
+                    int n;
+                    while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
+                    session.fsync(out);
+                }
+                Intent result=new Intent(app,InstallResult.class);
+                session.commit(android.app.PendingIntent.getBroadcast(app,id,result,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
+            }
+        } catch(Exception failure) {
+            if(id>=0)try {installer.abandonSession(id);} catch(RuntimeException ignored) {}
+            new Handler(Looper.getMainLooper()).post(()->installFailed(app));
+        }
+    }
+    private static void installFailed(Context app) {
+        Toast.makeText(app,"Update cancelled or unavailable. Check for updates to retry.",Toast.LENGTH_LONG).show();
+    }
+    public static final class InstallResult extends BroadcastReceiver {
+        @Override public void onReceive(Context context,Intent result) {
+            int status=result.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
+            if(status==PackageInstaller.STATUS_SUCCESS)return;
+            if(status==PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm=result.getParcelableExtra(Intent.EXTRA_INTENT);
+                if(confirm!=null)try {
+                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return;
+                } catch(RuntimeException ignored) {}
+            }
+            installFailed(context);
+        }
+    }
     private static void install(Activity host,File file) {
+        if(!file.equals(pendingFile(host,prefs(host).getString("readyDigest",""))))return;
+        if(Build.VERSION.SDK_INT<24) {
+            Context app=host.getApplicationContext();
+            new Thread(()->installLegacy(app,file),"Legacy update").start();
+            return;
+        }
         try {
             if (Build.VERSION.SDK_INT>=26 && !host.getPackageManager().canRequestPackageInstalls()) {
                 Toast.makeText(host,"Allow YourTube, then choose Check for updates again.",Toast.LENGTH_LONG).show();

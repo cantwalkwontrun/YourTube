@@ -32,7 +32,32 @@ final class PhoneTranscript {
         }
     }
 
-    static void show(Activity host, Dialog dialog, LinearLayout root, TextView headingView, String id, Seek seek) {
+    static final class Request {
+        private volatile HttpURLConnection active;
+        private volatile boolean cancelled;
+        private Thread worker;
+
+        void cancel() {
+            cancelled = true;
+            if (worker != null) worker.interrupt();
+            HttpURLConnection connection = active;
+            // Some implementations block in disconnect. Never wait on the dialog thread.
+            if (connection != null) new Thread(connection::disconnect, "TranscriptCancel").start();
+        }
+
+        List<Cue> fetch(HttpURLConnection connection) throws IOException, JSONException {
+            active = connection;
+            try {
+                if (cancelled) throw new InterruptedIOException();
+                return read(connection);
+            } finally {
+                active = null;
+                connection.disconnect();
+            }
+        }
+    }
+
+    static Request show(Activity host, Dialog dialog, LinearLayout root, TextView headingView, String id, Seek seek) {
         headingView.setText(com.liskovsoft.smartyoutubetv2.common.R.string.yt_transcript_loading);
         root.removeViewAt(root.getChildCount()-1);
         ListView list=new ListView(host);
@@ -56,30 +81,33 @@ final class PhoneTranscript {
             seek.to(rows.getItem(index).millis);
         });
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        Thread task = new Thread(() -> {
+        Request request = new Request();
+        request.worker = new Thread(() -> {
             List<Cue> cues = new ArrayList<>();
             String title = "No captions available";
             try {
                 MediaItemFormatInfo info = id == null ? null :
                         YouTubeServiceManager.instance().getMediaItemService().getFormatInfo(id);
                 MediaSubtitle track = TranscriptTracks.choose(info == null ? null : info.getSubtitles(), Locale.getDefault());
-                if (track != null && !Thread.currentThread().isInterrupted()) {
-                    cues.addAll(fetch(track.getBaseUrl()));
+                if (track != null && !request.cancelled) {
+                    URL url = new URL(timedUrl(track.getBaseUrl()));
+                    cues.addAll(request.fetch((HttpURLConnection) url.openConnection()));
                     title = cues.isEmpty() ? "No transcript available" :
                             "Transcript" + (track.getName() == null ? "" : " · " + track.getName());
                 }
             } catch (Exception failure) {
                 title = "Couldn’t load transcript";
             }
+            if (request.cancelled) return;
             String heading = title;
             host.runOnUiThread(() -> {
-                if (!dialog.isShowing() || host.isFinishing() || host.isDestroyed()) return;
+                if (request.cancelled || !dialog.isShowing() || host.isFinishing() || host.isDestroyed()) return;
                 headingView.setText(heading);
                 rows.addAll(cues);
             });
         }, "PhoneTranscript");
-        dialog.setOnDismissListener(d -> task.interrupt());
-        task.start();
+        request.worker.start();
+        return request;
     }
 
     static String timedUrl(String url) {
@@ -89,8 +117,7 @@ final class PhoneTranscript {
                 ? url + (url.contains("?") ? "&" : "?") + "fmt=json3" : converted;
     }
 
-    private static List<Cue> fetch(String url) throws IOException, JSONException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(timedUrl(url)).openConnection();
+    private static List<Cue> read(HttpURLConnection connection) throws IOException, JSONException {
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(15000);
         try (Reader input = new InputStreamReader(connection.getInputStream(), "UTF-8")) {
@@ -103,8 +130,6 @@ final class PhoneTranscript {
                 data.append(buffer, 0, count);
             }
             return parse(data.toString());
-        } finally {
-            connection.disconnect();
         }
     }
 

@@ -12,7 +12,19 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
-    private boolean phone;
+    private boolean phone, externalLeave;
+    private final android.os.Handler syncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable syncTick=new Runnable(){
+        @Override public void run(){
+            SyncMenu.tick(BrowseActivity.this);
+            syncHandler.postDelayed(this,300000);
+        }
+    };
+    @Override protected void onPause(){
+        syncHandler.removeCallbacks(syncTick);
+        SyncMenu.pause(this);
+        super.onPause();
+    }
 
     @Override public void onBackPressed() {
         if (!phone || !PhoneScreen.back(this)) super.onBackPressed();
@@ -20,26 +32,43 @@ public class BrowseActivity extends LeanbackActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        externalLeave=false;
+        if(phone)PhoneScreen.resumed(this);
         NearbyLink.start(this);
         RepoUpdates.check(this,false);
+        SyncMenu.resume(this);
+        syncHandler.postDelayed(syncTick,2200);
     }
 
     @Override public void onUserLeaveHint(){
         super.onUserLeaveHint();
-        if(phone && !isFinishing() && !getViewManager().isNewViewPending())PhoneScreen.leave(this);
+        if(phone && !isFinishing() && (!getViewManager().isNewViewPending() ||
+                getViewManager().isViewPending(com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView.class))){
+            externalLeave=!PhoneScreen.leave(this);
+        }
     }
     @Override public void onPictureInPictureModeChanged(boolean active){
         super.onPictureInPictureModeChanged(active);
         if(phone)PhoneScreen.pip(this,active);
     }
     @Override protected void onStop(){
-        if(phone)PhoneScreen.stopped(this);
+        if(phone)PhoneScreen.stopped(this,externalLeave);
+        externalLeave=false;
         super.onStop();
+    }
+
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        SyncMenu.result(this,request,result,data);
     }
 
     private boolean checkedWelcome;
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if(focused && SyncMenu.pending()){
+            syncHandler.removeCallbacks(syncTick);
+            syncHandler.postDelayed(syncTick,1200);
+        }
         if (focused && !checkedWelcome && !isFinishing()) {
             checkedWelcome=true;
             UpdateWelcome.show(this);

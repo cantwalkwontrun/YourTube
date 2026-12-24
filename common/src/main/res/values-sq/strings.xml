@@ -511,7 +511,6 @@
     <string name="fullscreen_mode">Mënyra e ekranit të plotë (pa shirita të sistemit)</string>
     <string name="pinned_channel_rows">Paraqit kanalet e gozhduara si rreshta</string>
     <string name="prefer_ipv4_desc">Mund të zgjidhë situatat kur aplikacioni nuk punon fare.\nShënim: Mund të shkaktojë ngrirje dhe rënie (veçanërisht në pajisjet Android 8 ose Dune HD)</string>
-    <string name="device_specific_backup">Kopja rezervë vetëm për këtë pajisje</string>
     <string name="local_backup">Kopje rezervë lokale</string>
     <string name="long_press_for_options">MBAJ SHTYPUR PËR RREGULLIMET</string>
     <string name="speech_engine">Motori i kërkimit me zë</string>

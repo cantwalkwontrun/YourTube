@@ -12,12 +12,41 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class MobileResetsTest {
-    @Test public void unsupportedActionsCannotResetAnything(){
+    @Test public void liveOverridesAndLoopBelongToVideoSettings(){
+        Application app=RuntimeEnvironment.getApplication();
+        PlayerTweaksData tweaks=PlayerTweaksData.instance(app);
+        tweaks.setLoopShortsEnabled(false);
+        tweaks.setHlsStreamsForced(true);
+        assertTrue(MobileResets.apply(app,"Downloads"));
+        assertTrue(tweaks.isHlsStreamsForced());
+        assertFalse(tweaks.isLoopShortsEnabled());
+        assertTrue(MobileResets.apply(app,"Video quality and audio"));
+        assertFalse(tweaks.isHlsStreamsForced());
+        assertTrue(tweaks.isLoopShortsEnabled());
+        tweaks.setDashUrlStreamsForced(true);
+        tweaks.setLoopShortsEnabled(false);
+        assertTrue(MobileResets.apply(app,null));
+        assertFalse(tweaks.isDashUrlStreamsForced());
+        assertTrue(tweaks.isLoopShortsEnabled());
+    }
+
+    @Test public void resetOnlySupportedPreferences(){
         assertFalse(MobileResets.supports("Channel rules"));
         assertFalse(MobileResets.supports("Accounts and sign-in"));
-        assertFalse(MobileResets.supports("Downloads"));
+
         assertTrue(MobileResets.supports("Player controls"));
         assertTrue(MobileResets.supports("Watch on TV"));
+
+        Application app=RuntimeEnvironment.getApplication();
+        AppPrefs prefs=AppPrefs.instance(app);
+        String key="mobile.v1.downloadQuality";
+        String original=prefs.getProfileData(key);
+        try{
+            assertTrue(MobileResets.supports("Downloads"));
+            prefs.setProfileData(key,"720");
+            assertTrue(MobileResets.apply(app,"Downloads"));
+            assertEquals("0",prefs.getProfileData(key));
+        }finally{prefs.setProfileData(key,original);}
     }
     @Test public void homeResetPreservesOtherPagesAndUserCriteria() throws Exception {
         Application app=RuntimeEnvironment.getApplication();

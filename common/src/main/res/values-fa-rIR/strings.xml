@@ -521,7 +521,6 @@
     <string name="pinned_channel_rows">نمایش کانال ثابت شده به عنوان ردیف‌ها</string>
     <string name="prefer_ipv4_desc">ممکن است در مواردی که برنامه اصلا کار نمی‌کند، کمک کند.\nتوجه: ممکن است باعث خرابی و خطا شود (به ویژه در دستگاه‌های Android 8 یا Dune HD).</string>
     <string name="long_press_for_options">فشار طولانی برای گزینه‌ها</string>
-    <string name="device_specific_backup">پشتیبان‌گیری فقط برای این دستگاه</string>
     <string name="local_backup">پشتیبان‌گیری محلی</string>
     <string name="repeat_mode_reverse_list">پخش ویدیوها در فهرست پخش یا کانال به ترتیب معکوس</string>
     <string name="player_global_focus_desc">این ویژگی بر دکمه پخش کننده که هنگام پیمایش بین ردیف‌های دکمه‌ها فوکوس می‌گیرد، تأثیر می‌گذارد.</string>

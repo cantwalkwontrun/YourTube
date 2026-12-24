@@ -3,7 +3,6 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
 import android.app.Activity;
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 import java.lang.ref.WeakReference;
@@ -23,12 +22,9 @@ public final class PhoneNotice {
         View old=root.findViewWithTag("phone.notice");
         if(old!=null)root.removeView(old);
         TextView toast=new TextView(host);
-        toast.setTag("phone.notice");toast.setText(text);toast.setTextSize(15);toast.setTextColor(-1);
+        toast.setTag("phone.notice");toast.setText(text);toast.setTextSize(15);toast.setTextColor(0x80ffffff);
         toast.setGravity(Gravity.CENTER);toast.setMaxWidth(host.getResources().getDisplayMetrics().widthPixels-4*unit);
         toast.setPadding(2*unit,2*unit,2*unit,2*unit);
-        GradientDrawable bg=new GradientDrawable();bg.setColor(0xff242630);bg.setCornerRadius(2*unit);toast.setBackground(bg);
-        GradientDrawable mark=new GradientDrawable();mark.setColor(0xffff493a);mark.setCornerRadius(unit);mark.setBounds(0,0,unit,unit*2);
-        toast.setCompoundDrawables(mark,null,null,null);toast.setCompoundDrawablePadding(unit);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=unit*13;
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

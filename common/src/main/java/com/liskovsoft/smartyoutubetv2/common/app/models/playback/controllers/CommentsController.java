@@ -27,6 +27,26 @@ public class CommentsController extends BasePlayerController {
     private String mTitle;
     private Pair<String, Backup> mBackup;
     private long voteRevision;
+    private long accountRevision = -1;
+    private long conversation;
+    private CommentsReceiver activeReceiver;
+    private final java.util.Map<String, CommentItem> confirmedVotes = new java.util.HashMap<>();
+
+    private void resetConversation() {
+        accountRevision = com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().selectionRevision();
+        conversation++;
+        activeReceiver = null;
+        confirmedVotes.clear();
+        pendingVotes.clear();
+        mBackup = null;
+        firstPage = null;
+    }
+
+    private long currentConversation() {
+        if (accountRevision != com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().selectionRevision())
+            resetConversation();
+        return conversation;
+    }
 
     public CommentsController() {
     }
@@ -40,7 +60,7 @@ public class CommentsController extends BasePlayerController {
     @Override
     public void onNewVideo(com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video) {
         disposeActions();
-        mBackup = null;
+        resetConversation();
         previewVideoId=video==null?null:video.videoId;
         previewMetadata=null;
         firstPage=null;
@@ -49,6 +69,7 @@ public class CommentsController extends BasePlayerController {
 
     private CommentGroup firstPage;
     public void rememberFirstPage(String key,CommentGroup group){
+        currentConversation();
         if(key!=null && key.equals(mCommentsKey))firstPage=group;
     }
 
@@ -82,6 +103,7 @@ public class CommentsController extends BasePlayerController {
             return;
         }
 
+        final long session = currentConversation();
         final String backupKey = mCommentsKey;
         final long openedRevision = voteRevision;
 
@@ -92,6 +114,11 @@ public class CommentsController extends BasePlayerController {
         String title = getPlayer() != null && getPlayer().getVideo() != null ? getPlayer().getVideo().getTitleFull() : mTitle;
 
         CommentsReceiver commentsReceiver = new AbstractCommentsReceiver(getContext()) {
+
+            @Override public CommentItem confirmed(CommentItem item) {
+                CommentItem result = session == currentConversation() ? confirmedVotes.get(item.getId()) : null;
+                return result != null ? result : item;
+            }
 
             @Override
             public void onLoadMore(CommentGroup commentGroup) {
@@ -134,12 +161,14 @@ public class CommentsController extends BasePlayerController {
             @Override
             public void onFinish(Backup backup) {
                 super.onFinish(backup);
-                if (openedRevision == voteRevision && pendingVotes.isEmpty() && Helpers.equals(backupKey, mCommentsKey)) {
+                if (activeReceiver == this) activeReceiver = null;
+                if (session == currentConversation() && openedRevision == voteRevision && pendingVotes.isEmpty() && Helpers.equals(backupKey, mCommentsKey)) {
                     mBackup = new Pair<>(mCommentsKey, backup);
                 }
             }
         };
 
+        activeReceiver = commentsReceiver;
         showDialog(commentsReceiver, title);
     }
 
@@ -214,6 +243,7 @@ public class CommentsController extends BasePlayerController {
     private final java.util.Set<String> pendingVotes = new java.util.HashSet<>();
 
     private void vote(CommentsReceiver receiver, CommentItem commentItem, boolean dislike) {
+        long session = currentConversation();
         if (!commentItem.canVote()) return;
         String key=commentItem.getId()!=null?commentItem.getId():commentItem.getNestedCommentsKey();
         if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
@@ -221,11 +251,11 @@ public class CommentsController extends BasePlayerController {
         boolean desired=!(dislike?commentItem.isDisliked():commentItem.isLiked());
         RxHelper.execute(getCommentsService().setVoteObserve(commentItem,dislike,desired)
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
-            .doFinally(()->pendingVotes.remove(key)), error->{
-                if (Helpers.equals(original,mCommentsKey) && getContext()!=null)
+            .doFinally(()->{ if(session==currentConversation())pendingVotes.remove(key); }), error->{
+                if (session==currentConversation() && Helpers.equals(original,mCommentsKey) && getContext()!=null)
                     MessageHelpers.showMessage(getContext(),"Could not update comment rating");
             },()->{
-                if (!Helpers.equals(original,mCommentsKey)) return;
+                if (session!=currentConversation() || !Helpers.equals(original,mCommentsKey)) return;
                 MyCommentItem updated=MyCommentItem.from(commentItem);
                 updated.setLiked(!dislike && desired);
                 updated.mDisliked=dislike && desired;
@@ -233,7 +263,9 @@ public class CommentsController extends BasePlayerController {
                 // A panel closed during the request can have saved the pre-vote rows.
                 mBackup=null;
                 voteRevision++;
+                confirmedVotes.put(key, updated);
                 receiver.sync(updated);
+                if (activeReceiver != null && activeReceiver != receiver) activeReceiver.sync(updated);
             });
     }
 

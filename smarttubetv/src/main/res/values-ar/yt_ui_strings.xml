@@ -1,0 +1,30 @@
+<resources>
+    <string name="yt_ui_change">"%1$s     تغيير"</string>
+    <string name="yt_ui_category">"↑ ↓  الفئة      OK  متابعة      رجوع  الخروج من المحرّر"</string>
+    <string name="yt_ui_cut_rules">"%1$s\n\nاحرص على أن يبدو الانتقال طبيعيًا. راجع المقاطع الحالية واستمع للتأكد من عدم اقتطاع أي كلام."</string>
+    <string name="yt_ui_action">"↑ ↓  اختيار الإجراء      OK  تأكيد الاختيار      رجوع  الفئات"</string>
+    <string name="yt_ui_move_help">"← →  تحريك     ↑ ↓  حجم الخطوة     OK  %1$s     تشغيل  %2$s     رجوع  السابق     ضغط مطوّل على رجوع  خروج"</string>
+    <string name="yt_ui_details">"%1$s   ·   %2$s   ·   %3$s%4$s"</string>
+    <plurals name="yt_ui_frames">
+        <item quantity="zero">%1$d إطار</item>
+        <item quantity="one">عدد الإطارات: %1$d</item>
+        <item quantity="two">عدد الإطارات: %1$d</item>
+        <item quantity="few">%1$d إطارات</item>
+        <item quantity="many">%1$d إطارًا</item>
+        <item quantity="other">%1$d إطار</item>
+    </plurals>
+    <string name="yt_ui_seconds">"%1$d ث"</string>
+    <string name="yt_ui_step_options">"%1$s       %2$s       القائمة أو ↓ بعد 1   المزيد"</string>
+    <string name="yt_ui_draft">"↑ ↓  اختيار مسوّدة أو إجراء     OK  تحديد     رجوع  الخروج من الخيارات"</string>
+    <string name="yt_ui_preview_help">"تشغيل أو إيقاف مؤقت  التحكم في المعاينة     رجوع  إلغاء     ضغط مطوّل على OK  ملء الشاشة"</string>
+    <string name="yt_ui_loading_preview">"جارٍ تحميل المعاينة…"</string>
+    <string name="yt_ui_preview_clock">"%1$s    ·    %2$s"</string>
+    <string name="yt_ui_preview_details">"%1$s    %2$s    ·    %3$s"</string>
+    <string name="yt_ui_offline">"%1$s\n%2$s"</string>
+    <string name="yt_ui_updated">"تم التحديث إلى الإصدار %1$s"</string>
+    <string name="yt_ui_loading">"جارٍ تحميل الفيديوهات…"</string>
+    <string name="yt_ui_no_matches">"لا توجد نتائج مطابقة · راجع فلاتر الصفحة الرئيسية"</string>
+    <string name="yt_ui_profile">"%1$s   ‹"</string>
+    <string name="yt_ui_refreshing">"جارٍ التحديث…"</string>
+    <string name="yt_ui_refresh">"تحديث الخلاصة"</string>
+</resources>

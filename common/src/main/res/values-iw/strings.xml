@@ -536,7 +536,6 @@ So, make a copy of values-he and name it values-iw. Keep both in your structure.
     <string name="pinned_channel_rows">הצגת ערוצים מוצמדים כשורות</string>
     <string name="prefer_ipv4_desc">אפשרות זו עשויה לתקן מצבים שבהם היישום לא עובד בכלל.\nהערה: ייתכנו תקיעות וקריסות (במיוחד במכשירי אנדרואיד 8 או Dune HD)</string>
     <string name="long_press_for_options">יש ללחוץ לחיצה ארוכה לאפשרויות</string>
-    <string name="device_specific_backup">גיבוי עבור מכשיר זה בלבד</string>
     <string name="local_backup">גיבוי מקומי</string>
     <string name="repeat_mode_reverse_list">ניגון הפלייליסט או סרטוני הערוץ בסדר הפוך</string>
     <string name="player_global_focus_desc">תכונה זו משפיעה על לחצן הנגן שיקבל מיקוד כאשר מנווטים בין שורות לחצני הנגן</string>

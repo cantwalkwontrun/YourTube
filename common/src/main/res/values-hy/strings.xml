@@ -537,7 +537,6 @@
     <string name="preferred_dns">Նախընտրելի DNS</string>
     <string name="prefer_ipv4_desc">Կարող է լուծել այն իրավիճակները, երբ հավելվածը ընդհանրապես չի աշխատում։\nՆշում. կարող է առաջացնել կախումներ և խափանումներ (հատկապես Android 8 սարքերում կամ Dune HD-ում)</string>
     <string name="long_press_for_options">ՏԱՐԲԵՐԱԿՆԵՐԻ ՀԱՄԱՐ ԵՐԿԱՐ ՍԵՂՄԵՔ</string>
-    <string name="device_specific_backup">Պահուստավորում միայն այս սարքի համար</string>
     <string name="local_backup">Տեղական պահուստավորում</string>
     <string name="repeat_mode_reverse_list">Նվագարկել նվագացանկի կամ ալիքի տեսանյութերը հակառակ հերթականությամբ</string>
     <string name="player_global_focus_desc">Այս գործառույթը ազդում է, թե նվագարկիչի որ կոճակը կստանա ֆոկուս նվագարկիչի կոճակների շարքերի միջև նավարկելիս</string>

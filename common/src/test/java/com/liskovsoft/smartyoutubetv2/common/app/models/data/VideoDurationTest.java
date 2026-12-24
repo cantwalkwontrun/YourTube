@@ -15,10 +15,51 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, manifest = Config.NONE)
 public class VideoDurationTest {
+    @Test public void historyComparesIdsAndStillDistinguishesMixes() {
+        java.util.List<VideoStateService.State> states =
+                com.liskovsoft.sharedutils.helpers.Helpers.createSafeLRUList(300);
+        for (int i = 0; i < 300; i++) {
+            Video video = Video.from("watch-" + i);
+            video.badge = "12:34";
+            states.add(new VideoStateService.State(video, i));
+        }
+        assertEquals(300, states.size());
+        Video replay = Video.from("watch-0");
+        states.add(new VideoStateService.State(replay, 1000));
+        assertEquals(300, states.size());
+        assertEquals("watch-1", states.get(0).video.videoId);
+        assertSame(replay, states.get(299).video);
+        Video mix = Video.from("watch-0");
+        mix.playlistId = "mix-list";
+        mix.badge = "Mix";
+        assertTrue(mix.isMix());
+        assertNotEquals(replay, mix);
+        assertNotEquals(mix, replay);
+        assertNotEquals(mix, Video.from("watch-1"));
+        Video playlist = new Video();
+        playlist.playlistId = "playlist";
+        Video copy = new Video();
+        copy.playlistId = "playlist";
+        assertEquals(playlist, copy);
+        assertNotEquals(copy, replay);
+    }
+
+    @Test public void verifiedOwnerSurvivesCopyPlaybackAndPlaylistStorage() {
+        Video card = Video.from(SimpleMediaItem.from(metadata("a", 59_999)));
+        assertFalse(Video.fromString(card.toString()).isAuthorVerified);
+        card.isAuthorVerified = true;
+        assertTrue(Video.from(card).isAuthorVerified);
+        assertTrue(Video.from(card.toMediaItem()).isAuthorVerified);
+        assertTrue(Video.fromString(card.toString()).isAuthorVerified);
+        card.sync(metadata("a", -1));
+        assertTrue(card.isAuthorVerified);
+    }
+
     private static <T> T response(Class<T> type, String id, long duration, boolean live) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (object, method, args) -> {
             switch (method.getName()) {
                 case "getVideoId": return id;
+                case "getAuthor": return "Creator" + id;
                 case "getProductionDate": return "2 weeks ago";
                 case "getPublishedDate": return method.getReturnType() == long.class ? Long.valueOf(1700000000000L) : null;
                 case "getDurationMs":
@@ -43,7 +84,12 @@ public class VideoDurationTest {
         card.sync(metadata("a", 0));
         assertEquals(59_999, card.getDurationMs());
         assertEquals(59_999, card.mediaItem.getDurationMs());
+        card.sync(metadata("a", 59_999));
+        card.isAuthorVerified = true;
+        assertEquals("Creatora", card.getAuthor());
         card.sync(metadata("b", 120_000));
+        assertEquals("Creatora", card.getAuthor());
+        assertTrue(card.isAuthorVerified);
         assertEquals(59_999, card.getDurationMs());
         card.sync(metadata("a", 60_001));
         assertEquals(60_001, card.getDurationMs());

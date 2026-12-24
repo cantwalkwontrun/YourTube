@@ -22,6 +22,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.SearchView;
 import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import io.reactivex.disposables.Disposable;
 
 import java.util.ArrayList;
@@ -63,7 +64,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     public void onViewInitialized() {
         super.onViewInitialized();
 
-        if (!AccountsData.instance(getContext()).isPasswordAccepted()) {
+        if (restricted()) {
             getView().finishReally();
             return;
         }
@@ -151,7 +152,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         return RxHelper.isAnyActionRunning(mLoadAction, mScrollAction);
     }
 
+    private boolean restricted() {
+        return !AccountsData.instance(getContext()).isPasswordAccepted() ||
+                GeneralData.instance(getContext()).isChildModeEnabled();
+    }
+
     public void onSearch(String searchText) {
+        if (restricted()) return;
         // Restore the search in case the view unloaded from the memory
         mSearchText = searchText;
 
@@ -277,6 +284,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     private void startSearch(String searchText, boolean isVoice, boolean startPlay) {
+        if (restricted()) return;
         mSearchText = searchText;
         mIsVoice = isVoice;
         mPlayback.request(startPlay ? searchText : null);
@@ -286,7 +294,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     private void startSearchInt() {
-        if (getView() == null) {
+        if (getView() == null || restricted()) {
             return;
         }
 

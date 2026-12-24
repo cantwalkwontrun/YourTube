@@ -11,10 +11,13 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.data;
 public class Video {
  public String videoId, playlistId, remotePlaylistId, playlistParams;
  public int playlistIndex=-1;
- public boolean fromQueue;
+ public boolean fromQueue, playDownload, insertedDownload;
+ public String downloadOwner;
+ public java.util.List<?> offlineSegments;
  public static Video from(Video v){
   Video copy=new Video(v.videoId);copy.playlistId=v.playlistId;copy.playlistIndex=v.playlistIndex;
   copy.remotePlaylistId=v.remotePlaylistId;copy.playlistParams=v.playlistParams;copy.fromQueue=v.fromQueue;
+  copy.insertedDownload=v.insertedDownload;copy.playDownload=v.playDownload;copy.downloadOwner=v.downloadOwner;copy.offlineSegments=v.offlineSegments;
   return copy;
  }
  public static Video from(String id){return new Video(id);}

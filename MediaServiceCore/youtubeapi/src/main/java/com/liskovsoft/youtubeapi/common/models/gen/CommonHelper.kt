@@ -317,6 +317,44 @@ private fun ItemWrapper.getContinuationItem() = continuationItemRenderer
 private fun ItemWrapper.getShortsItem() = shortsLockupViewModel
 private fun ItemWrapper.getLockupItem() = lockupViewModel
 
+private fun String?.indicatesVerifiedOwner() =
+    this == "BADGE_STYLE_TYPE_VERIFIED" || this == "BADGE_STYLE_TYPE_VERIFIED_ARTIST"
+
+internal fun List<VideoItem.BadgeItem?>?.hasVerifiedOwnerBadge() =
+    this?.any { it?.metadataBadgeRenderer?.style.indicatesVerifiedOwner() } == true
+
+// Only trust YouTube's structured owner metadata, never check marks typed into a name.
+internal fun TextItem?.hasVerifiedOwnerIcon() = this?.attachmentRuns?.any { run ->
+    run?.element?.type?.imageType?.image?.sources?.any { source ->
+        when (source?.clientResource?.imageName) {
+            "CHECK_CIRCLE_FILLED", "CHECK_CIRCLE", "VERIFIED", "VERIFIED_ARTIST" -> true
+            else -> false
+        }
+    } == true
+} == true
+
+internal fun ItemWrapper.isAuthorVerified(): Boolean {
+    getVideoItem()?.let {
+        return it.ownerBadges.hasVerifiedOwnerBadge() || it.shortBylineText.hasVerifiedOwnerIcon() ||
+            it.longBylineText.hasVerifiedOwnerIcon()
+    }
+    getChannelItem()?.let {
+        return it.ownerBadges.hasVerifiedOwnerBadge() || it.badges.hasVerifiedOwnerBadge()
+    }
+    getTileItem()?.let { tile ->
+        return tile.metadata?.tileMetadataRenderer?.lines?.any { line ->
+            line?.lineRenderer?.items?.any { item ->
+                val renderer = item?.lineItemRenderer
+                renderer?.badge?.metadataBadgeRenderer?.style.indicatesVerifiedOwner() ||
+                    renderer?.text.hasVerifiedOwnerIcon()
+            } == true
+        } == true
+    }
+    return getLockupItem()?.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel
+        ?.metadataRows?.firstOrNull()?.metadataParts?.firstOrNull()?.text.hasVerifiedOwnerIcon()
+}
+
+
 internal fun ItemWrapper.getType(): Int {
     if (getChannelItem() != null)
         return MediaItem.TYPE_CHANNEL

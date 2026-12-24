@@ -1,0 +1,123 @@
+<resources>
+    <string name="yt_home_feed">خلاصة الصفحة الرئيسية</string>
+    <string name="yt_channel_rules">قواعد القنوات</string>
+    <string name="yt_grid">حجم الشبكة</string>
+    <string name="yt_jump">الانتقال إلى قسم</string>
+    <string name="yt_search">البحث في الإعدادات</string>
+    <string name="yt_help">اضغط على السهم الأيمن لعرض المساعدة الكاملة</string>
+    <string name="yt_display">الشاشة والمشغّل</string>
+    <string name="yt_library">مظهر المكتبة</string>
+    <string name="yt_sidebar">إخفاء الشريط الجانبي تلقائيًا</string>
+    <string name="yt_watch">إخفاء الفيديوهات التي شاهدتها</string>
+    <string name="yt_count">اعتبار الفيديو مُشاهَدًا</string>
+    <string name="yt_progress">تقدّم المشاهدة</string>
+    <string name="yt_shorts">إخفاء فيديوهات Shorts</string>
+    <string name="yt_live">إخفاء البث المباشر</string>
+    <string name="yt_upcoming">إخفاء عمليات البث القادمة</string>
+    <string name="yt_films">الأفلام المعروضة</string>
+    <string name="yt_views">الحد الأدنى للمشاهدات</string>
+    <string name="yt_any">أي قدر من المشاهدة</string>
+    <string name="yt_inactive">غير نشط</string>
+    <string name="yt_layout">حجم الواجهة</string>
+    <string name="yt_margin">هوامش الشاشة</string>
+    <string name="yt_casting">لوحة الإرسال</string>
+    <string name="yt_preview">معاينة قائمة الانتظار</string>
+    <string name="yt_tiles">الصور المصغّرة في قائمة الانتظار</string>
+    <string name="yt_clock">تنسيق الساعة</string>
+    <string name="yt_accounts">الحسابات والتطبيق</string>
+    <string name="yt_access">تسهيلات الاستخدام</string>
+    <string name="yt_grid_help">اختر عدد الفيديوهات في كل صف من الصفحة الرئيسية. يعرض الوضع التلقائي ثلاثة فيديوهات كحد أقصى. قد يقلّ العدد عند تكبير الخط أو تثبيت الشريط الجانبي أو فتح لوحة الإرسال لتسهيل قراءة العناوين.</string>
+    <string name="yt_channel_help">اختر قناة هنا أو اضغط مطوّلًا على OK عند تحديد فيديو في الصفحة الرئيسية. تنطبق حدود الوقت منذ النشر على القنوات المحدّدة فقط في الصفحة الرئيسية.</string>
+    <string name="yt_watch_help">استخدم تقدّم المشاهدة في YouTube وسجلّ التشغيل المحلي لإخفاء الفيديوهات التي شاهدتها. يبقى سجلّك كما هو.</string>
+    <string name="yt_count_help" formatted="false">يُخفي خيار «أي قدر من المشاهدة» الفيديو بمجرد بدء تشغيله. عند اختيار 90%، يختفي الفيديو إذا تبقّى منه 10% أو أقل، ويظلّ ظاهرًا إذا تبقّى أكثر من 10%.</string>
+    <string name="yt_count_on">يؤدي اختيار نسبة إلى تفعيل «إخفاء الفيديوهات التي شاهدتها».</string>
+    <string name="yt_progress_help">اعرض أشرطة تقدّم حمراء على الفيديوهات التي شاهدت جزءًا منها في الصفحة الرئيسية. لإظهارها، اختر نسبة مشاهدة أعلى من «أي قدر من المشاهدة».</string>
+    <string name="yt_shorts_help">أخفِ الفيديوهات المصنّفة ضمن Shorts من الصفحة الرئيسية.</string>
+    <string name="yt_live_help">أخفِ عمليات البث المباشر الجارية من الصفحة الرئيسية.</string>
+    <string name="yt_upcoming_help">أخفِ عمليات البث المجدولة والعروض الأولى حتى تبدأ.</string>
+    <string name="yt_films_help">فلتر الأفلام والبرامج التلفزيونية في الصفحة الرئيسية. تظلّ الأعمال مجهولة السعر ظاهرة ما لم تُخفِ جميع الأفلام. لا تظهر إلا البطاقات القابلة للتشغيل التي يوفّرها YouTube.</string>
+    <string name="yt_views_help">أخفِ الفيديوهات التي يقلّ عدد مشاهداتها عن هذا الحدّ. تظلّ الفيديوهات التي يتعذّر قراءة عدد مشاهداتها ظاهرة.</string>
+    <string name="yt_clock_help">اختر تنسيق 24 ساعة (18:30) أو 12 ساعة (6:30 م) لجميع ملفات YourTube الشخصية. لن تتغيّر ساعة نظام التلفزيون.</string>
+    <string name="yt_layout_help">يستخدم الوضع التلقائي مساحة العرض المتاحة. اختر الوضع المضغوط للتلفزيون الصغير. أعِد فتح الصفحة الرئيسية أو المشغّل لتطبيق التغيير.</string>
+    <string name="yt_margin_help">أبعِد عناصر التحكم في الصفحة الرئيسية والمشغّل عن الحواف إذا كانت أطراف الشاشة مقصوصة.</string>
+    <string name="yt_casting_help">احتفظ بجميع أعمدة الصفحة الرئيسية باستخدام شريط مضغوط، أو اعرض شريطًا جانبيًا مع معاينات، أو أخفِ اللوحة.</string>
+    <string name="yt_tiles_help">غيّر حجم معاينات الفيديوهات في قائمة انتظار المشغّل.</string>
+    <string name="yt_preview_help">اختر عدد الفيديوهات التالية التي تظهر في الشريط الجانبي للإرسال.</string>
+    <string name="yt_jump_help">اختر مجموعة إعدادات دون تمرير القائمة.</string>
+    <string name="yt_search_help">ابحث عن إعداد أو فئة. جرّب «الشريط الجانبي» أو «الوقت منذ النشر» أو «الراعي». اضغط على زر الرجوع لمسح البحث.</string>
+    <string name="yt_library_help">اضبط الشبكات والمظاهر والمعاينات في صفحات المكتبة مثل الاشتراكات والسجلّ. للصفحة الرئيسية، استخدم «حجم الشبكة» ضمن «الشاشة والمشغّل».</string>
+    <string name="yt_slide">أخفِ الشريط الجانبي أثناء التصفّح. اضغط على سهم %1$s عند العمود الأول لإظهاره مجددًا. عطّل هذا الخيار ليظلّ الشريط ظاهرًا.</string>
+    <string name="yt_left">اليسار</string>
+    <string name="yt_right">اليمين</string>
+    <string-array name="yt_grids">
+        <item>تلقائي</item>
+        <item>فيديوهان كحد أقصى في الصف</item>
+        <item>3 فيديوهات كحد أقصى في الصف</item>
+        <item>4 فيديوهات كحد أقصى في الصف</item>
+        <item>5 فيديوهات كحد أقصى في الصف</item>
+    </string-array>
+    <string-array name="yt_film_options">
+        <item>كل الأفلام</item>
+        <item>الأفلام المجانية فقط</item>
+        <item>الأفلام المدفوعة فقط</item>
+        <item>إخفاء كل الأفلام</item>
+    </string-array>
+    <string-array name="yt_sizes">
+        <item>تلقائي</item>
+        <item>مضغوط</item>
+        <item>قياسي</item>
+        <item>كبير</item>
+    </string-array>
+    <string-array name="yt_margins">
+        <item>بدون هوامش</item>
+        <item>صغيرة</item>
+        <item>متوسطة</item>
+        <item>عريضة</item>
+        <item>عريضة جدًا</item>
+    </string-array>
+    <string-array name="yt_panels">
+        <item>شريط مضغوط</item>
+        <item>شريط جانبي</item>
+        <item>مخفية</item>
+    </string-array>
+    <string-array name="yt_thumbs">
+        <item>صغيرة</item>
+        <item>متوسطة</item>
+        <item>كبيرة</item>
+    </string-array>
+    <string-array name="yt_previews">
+        <item>بدون معاينة</item>
+        <item>فيديو واحد</item>
+        <item>فيديوهان</item>
+        <item>3 فيديوهات</item>
+    </string-array>
+    <string-array name="yt_clocks">
+        <item>24 ساعة</item>
+        <item>12 ساعة</item>
+    </string-array>
+    <string-array name="yt_rules">
+        <item>إخفاء قوائم المزيج</item>
+        <item>إخفاء فيديوهات الأعضاء فقط</item>
+        <item>إخفاء الفيديوهات المدفوعة</item>
+        <item>إخفاء المحتوى المميّز على YouTube</item>
+        <item>إخفاء ملفات البودكاست</item>
+        <item>إخفاء قوائم التشغيل</item>
+        <item>إخفاء عمليات البث المباشر السابقة</item>
+        <item>إخفاء فيديوهات التعاون</item>
+        <item>إخفاء الفيديوهات المدبلجة تلقائيًا</item>
+        <item>إخفاء الفيديوهات المصنّفة كمحتوى ذكاء اصطناعي</item>
+    </string-array>
+    <string-array name="yt_rule_help">
+        <item>أخفِ قوائم المزيج والراديو على YouTube.</item>
+        <item>أخفِ الفيديوهات المخصّصة لأعضاء القناة. تظلّ الفيديوهات العادية من القناة نفسها ظاهرة.</item>
+        <item>أخفِ بطاقات الاستئجار والشراء والدفع مقابل المشاهدة. تخضع الأفلام والبرامج التلفزيونية لخيار «الأفلام المعروضة». لا تتأثّر إشعارات الترويج المدفوع.</item>
+        <item>أخفِ البطاقات والأقسام التي يصنّفها YouTube كمحتوى مميّز أو ترويجي.</item>
+        <item>أخفِ المحتوى المصنّف كبودكاست وأقسام البودكاست.</item>
+        <item>أخفِ بطاقات قوائم التشغيل في الصفحة الرئيسية. لقوائم المزيج خيار منفصل.</item>
+        <item>أخفِ عمليات البث المنتهية التي تحمل علامة بث سابق. للبث المباشر الجاري خيار منفصل.</item>
+        <item>أخفِ الفيديوهات التي تحمل علامة تعاون صريحة.</item>
+        <item>أخفِ الفيديوهات التي تحمل علامة الدبلجة التلقائية.</item>
+        <item>أخفِ الفيديوهات التي يعرض YouTube عليها إشعارًا بمحتوى اصطناعي أو مُنشأ بالذكاء الاصطناعي.</item>
+    </string-array>
+    <string name="yt_scope">تزيد النسب الأعلى حجم الصور المصغّرة وتقلّل عدد الفيديوهات في كل صف في المكتبة. للصفحة الرئيسية، غيّر «حجم الشبكة» ضمن «الشاشة والمشغّل».</string>
+</resources>

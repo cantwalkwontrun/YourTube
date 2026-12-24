@@ -13,6 +13,7 @@ public interface CommentsReceiver {
     void addCommentGroup(CommentGroup commentGroup);
     void loadBackup(Backup backup);
     void sync(CommentItem commentItem);
+    default CommentItem confirmed(CommentItem item) { return item; }
     void setCallback(Callback callback);
     void onLoadMore(CommentGroup commentGroup);
     void onStart();

@@ -23,6 +23,9 @@
 
     <uses-permission android:name="${applicationId}.ACCESS_VIDEO_DATA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- DIAL discovery (SSDP multicast) -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -77,7 +80,14 @@
         tools:replace="android:theme,android:allowBackup"
         tools:ignore="GoogleAppIndexingWarning,LockedOrientationActivity,UnusedAttribute,DiscouragedApi">
 
+        <!-- Restore the configured TV listener after an in-place update. -->
+        <receiver android:name="com.liskovsoft.smartyoutubetv2.common.misc.RemoteControlReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- Lazy WorkManager init. See MainApplication#getWorkManagerConfiguration -->
+        <receiver android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.RepoUpdates$InstallResult" android:exported="false"/>
         <provider android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.RepoUpdates$ApkProvider"
             android:authorities="${applicationId}.yourtube_updates"
             android:exported="false" android:grantUriPermissions="true">
@@ -304,6 +314,7 @@
             android:screenOrientation="unspecified"/>
 
         <!-- END Launchers -->
+        <activity android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.PairScannerActivity" android:exported="false" />
     </application>
 
 </manifest>

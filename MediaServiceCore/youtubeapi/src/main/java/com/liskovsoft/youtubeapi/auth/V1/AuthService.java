@@ -96,12 +96,7 @@ public class AuthService {
         if (tokenResult != null && tokenResult.getRefreshToken() != null) {
             return tokenResult;
         } else {
-            String msg = String.format("Error. Refresh token is empty!\nDebug data: device code: %s, client id: %s, client secret: %s\nError msg: %s",
-                    deviceCode,
-                    mAppService.getClientId(),
-                    mAppService.getClientSecret(),
-                    tokenResult != null ? tokenResult.getError() : "");
-
+            String msg = tokenResult == null ? "OAuth authorization timed out" : "OAuth authorization rejected";
             Log.e(TAG, msg);
             throw new IllegalStateException(msg);
         }

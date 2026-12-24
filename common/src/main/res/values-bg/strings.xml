@@ -538,7 +538,6 @@
     <string name="preferred_dns">Предпочитан DNS</string>
     <string name="prefer_ipv4_desc">Може да реши случаите, когато приложението не работи изобщо.\nЗабележка: може да причини забавяния и сривове (особено на устройства с Android 8 или Dune HD)</string>
     <string name="long_press_for_options">ДЪЛГО НАТИСКАНЕ ЗА ОПЦИИ</string>
-    <string name="device_specific_backup">Резервно копие само за това устройство</string>
     <string name="local_backup">Локално резервно копие</string>
     <string name="repeat_mode_reverse_list">Възпроизвеждане на видеата от плейлиста или канала в обратен ред</string>
     <string name="player_global_focus_desc">Тази функция определя кой бутон на плейъра получава фокус при придвижване между редовете с бутони</string>

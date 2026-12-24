@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
+
 import android.app.Activity;
 import android.graphics.Color;
 import android.text.*;
@@ -14,7 +16,7 @@ public final class SponsorAdvanced {
     public static void highlight(Activity host,Runnable changed){
         SponsorOptions options=new SponsorOptions(host);
         SponsorBlockData base=SponsorBlockData.instance(host);
-        new YourTubeDialog.Builder(host).setTitle("Highlight").setMessage("Jump to the marked moment on a fresh start. Resuming or receiving a cast keeps your position.")
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("Highlight").setMessage("Jump to the marked moment on a fresh start. Resuming or receiving a cast keeps your position.")
             .setSelectedIndex(options.highlight(base)).setItems(SponsorOptions.HIGHLIGHTS,(d,i)->{
                 options.highlight(i,base);changed.run();
             }).show();
@@ -26,7 +28,7 @@ public final class SponsorAdvanced {
         for(int i=0;i<SponsorOptions.KEYS.length;i++)rows.add(SponsorOptions.LABELS[i]+"  ·  "+(options.on(SponsorOptions.KEYS[i])?"On":"Off"));
         AppPrefs prefs=AppPrefs.instance(host);
         rows.add("Thumbnail labels  ·  "+("1".equals(prefs.getProfileData("mobile.v1.hideSponsorLabels"))?"Off":"On"));
-        new YourTubeDialog.Builder(host).setTitle("Highlights, chapters and labels").setItems(rows.toArray(new String[0]),(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("Highlights, chapters and labels").setItems(rows.toArray(new String[0]),(d,i)->{
             Runnable done=()->{changed.run();playback(host,changed);};
             if(i==0){highlight(host,done);return;}
             if(i==rows.size()-1)prefs.setProfileData("mobile.v1.hideSponsorLabels","1".equals(prefs.getProfileData("mobile.v1.hideSponsorLabels"))?"0":"1");
@@ -38,9 +40,9 @@ public final class SponsorAdvanced {
         List<CharSequence> labels=new ArrayList<>();
         for(String key:SponsorDraft.CATEGORIES)
             labels.add(SponsorCategoryIcons.label(host,key,SponsorDraft.label(key)));
-        new YourTubeDialog.Builder(host).setTitle("Category colours").setItems(labels.toArray(new CharSequence[0]),(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("Category colours").setItems(labels.toArray(new CharSequence[0]),(d,i)->{
             String key=SponsorDraft.CATEGORIES[i];
-            new YourTubeDialog.Builder(host).setTitle(SponsorDraft.label(key)).setItems(new String[]{"Timeline and icons","Unsubmitted drafts"},(dialog,j)->palette(host,key,j==1,changed)).show();
+            new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(SponsorDraft.label(key)).setItems(new String[]{"Timeline and icons","Unsubmitted drafts"},(dialog,j)->palette(host,key,j==1,changed)).show();
         }).show();
     }
     private static void palette(Activity host,String key,boolean draft,Runnable changed){
@@ -54,7 +56,7 @@ public final class SponsorAdvanced {
             labels[i]=s;
         }
         SponsorOptions options=new SponsorOptions(host);
-        new YourTubeDialog.Builder(host).setTitle(draft?"Draft colour":"Timeline and icons").setItems(labels,(d,i)->{
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle(draft?"Draft colour":"Timeline and icons").setItems(labels,(d,i)->{
             options.put((draft?"draft.":"colour.")+key,i==0?null:Integer.valueOf(colors[i]));
             changed.run();colours(host,changed);
         }).show();

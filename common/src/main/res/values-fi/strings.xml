@@ -516,7 +516,6 @@
     <string name="pinned_channel_rows">Näytä kiinnitetty kanava riveinä</string>
     <string name="prefer_ipv4_desc">Voi korjata tilanteet, joissa sovellus ei toimi.\nHuom. Saattaa aiheuttaa kaatumisia (erityisesti Android 8 -laitteissa tai Dune HD:ssa)</string>
     <string name="long_press_for_options">Pitkä painallus -&gt; vaihtoehtoihin</string>
-    <string name="device_specific_backup">Varmuuskopiointi vain tätä laitetta varten</string>
     <string name="local_backup">Paikallinen varmuuskopiointi</string>
     <string name="repeat_mode_reverse_list">Toista soittolistan tai kanavan videot käänteisessä järjestyksessä</string>
     <string name="player_global_focus_desc">Mitä nappia korostetaan kun liikutaan nappien välillä</string>

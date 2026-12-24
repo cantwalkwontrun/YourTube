@@ -29,6 +29,12 @@ public final class BackupStoreChecks {
 
     public static void main(String[] args) throws Exception {
         if (!BackupStoreChecks.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
+        for (java.lang.reflect.Method method : BackupStore.class.getDeclaredMethods()) {
+            if (java.util.Arrays.asList("publish", "snapshot", "restore", "recover").contains(method.getName())) {
+                assert java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                        && java.lang.reflect.Modifier.isSynchronized(method.getModifiers()) : method;
+            }
+        }
         File temp = Files.createTempDirectory("yt-backup-").toFile();
         try {
             File root = new File(temp, "live");
@@ -77,6 +83,36 @@ public final class BackupStoreChecks {
             assert "<map/>".equals(get(root, "shared_prefs/other.xml"));
 
             assert get(root, "shared_prefs/other.xml.bak").contains("kept");
+
+            File legacyRoot = new File(temp, "legacy-root"), legacyXml = new File(temp, "legacy-xml");
+            String global = "shared_prefs/com.liskovsoft.sharedutils.prefs.GlobalPreferences.xml";
+            String accountB = "0%OB%B%OB%null%OB%true%OB%fixture";
+            put(legacyRoot, signedIn, "A");
+            put(legacyRoot, choices, "old");
+            put(legacyRoot, "files/app_prefs/other", "keep");
+            put(legacyXml, prefs, "<map><string name='choices'>new</string><string name='accounts_data'>false%OB%null%OB%null%OB%B&amp;vi;1234</string></map>");
+            put(legacyXml, global, "<map><string name='media_service_account_data'>bad</string></map>");
+            reject(() -> BackupStore.restore(legacyXml, legacyRoot, "example"));
+            assert "A".equals(get(legacyRoot, signedIn));
+            assert "old".equals(get(legacyRoot, choices));
+            put(legacyRoot, "files/app_prefs/accounts_data", "local PIN");
+            put(legacyRoot, "files/app_prefs/general_data", "protected");
+            put(legacyRoot, "files/app_prefs/profile_general_data", "scoped");
+            put(legacyXml, prefs, "<map><string name='choices'>new</string><string name='general_data'>foreign</string>"
+                    + "<string name='profile_general_data'>foreign</string><string name='accounts_data'>other</string></map>");
+            BackupStore.restore(legacyXml, legacyRoot, "example", true);
+            assert "A".equals(get(legacyRoot, signedIn));
+            assert "new".equals(get(legacyRoot, choices));
+            assert "local PIN".equals(get(legacyRoot, "files/app_prefs/accounts_data"));
+            assert "protected".equals(get(legacyRoot, "files/app_prefs/general_data"));
+            assert "scoped".equals(get(legacyRoot, "files/app_prefs/profile_general_data"));
+            put(legacyXml, prefs, "<map><string name='choices'>new</string><string name='accounts_data'>false%OB%null%OB%null%OB%B&amp;vi;1234</string></map>");
+            put(legacyXml, global, "<map><string name='media_service_account_data'>" + accountB + "</string></map>");
+            BackupStore.restore(legacyXml, legacyRoot, "example");
+            assert accountB.equals(get(legacyRoot, signedIn));
+            assert "new".equals(get(legacyRoot, choices));
+            assert get(legacyRoot, "files/app_prefs/accounts_data").endsWith("B&vi;1234");
+            assert "keep".equals(get(legacyRoot, "files/app_prefs/other"));
 
             // Simulate a process death after swapping the first directory.
             File pending = new File(root, "yourtube-restore-pending");

@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.channel;
 
 import android.os.Bundle;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -59,7 +61,9 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
                     String title = mChannelPresenter.getChannel().getTitle();
                     String subs = mChannelPresenter.getChannel().subscriberCount;
 
-                    return Helpers.toString(YouTubeHelper.createInfo(Helpers.firstNonNull(author, title), subs));
+                    String name = Helpers.firstNonNull(author, title);
+                    if (name != null && mChannelPresenter.getChannel().isAuthorVerified) name += "\u00a0\u2713";
+                    return Helpers.toString(YouTubeHelper.createInfo(name, subs));
                 }
             });
         }
@@ -84,6 +88,7 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
         // Don't move to onCreateView
         mProgressBarManager.setRootView((ViewGroup) getActivity().findViewById(android.R.id.content).getRootView());
 
+        bindHeader(null);
         mChannelPresenter.onViewInitialized();
         
         // Restore state after crash
@@ -96,6 +101,20 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
     @Override
     protected VideoGroupPresenter getMainPresenter() {
         return ChannelPresenter.instance(getContext());
+    }
+
+    private void bindHeader(VideoGroup group) {
+        if (!(getActivity() instanceof ChannelActivity)) return;
+        TvChannelHeader header = ((ChannelActivity) getActivity()).header;
+        if (header == null) return;
+        Video channel = mChannelPresenter.getChannel();
+        header.bind(channel, mChannelPresenter.getChannelId(), group);
+    }
+
+    @Override
+    public void update(VideoGroup group) {
+        bindHeader(group);
+        super.update(group);
     }
 
     @Override

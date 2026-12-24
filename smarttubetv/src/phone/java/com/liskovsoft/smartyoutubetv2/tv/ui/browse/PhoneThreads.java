@@ -72,6 +72,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
     @Override public void onBackup(CommentsReceiver.Backup backup){}
     @Override public void onSync(CommentItem item){
         list.post(()->{
+            if(requests.isDisposed())return;
             CommentVote view=votes.get(item.getId());
             if(view!=null)view.bind(item);
         });
@@ -129,7 +130,8 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             PhoneMotion.responsive(down);
             up.setOnClickListener(v->receiver.onCommentLongClicked(bound));
             down.setOnClickListener(v->receiver.onCommentDislike(bound));
-            bind(item);
+            CommentItem confirmed=receiver.confirmed(item);
+            bind(confirmed!=null?confirmed:item);
         }
 
         void bind(CommentItem item){
@@ -212,6 +214,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
 
     private void options(CommentItem item,ThreadRow row){
         android.app.Dialog sheet=new android.app.Dialog(context,android.R.style.Theme_Material_Dialog_NoActionBar);
+        NearbyLink.routeVolumeKeys(sheet);
         ScrollView scroll=new ScrollView(context);
         LinearLayout items=new LinearLayout(context);
         items.setOrientation(LinearLayout.VERTICAL);

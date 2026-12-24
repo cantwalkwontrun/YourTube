@@ -344,7 +344,7 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
                     if (category.options != null) {
                         Preference entry=mManager.createPreference(category);
                         if(entry==null)continue;
-                        int icon=com.liskovsoft.smartyoutubetv2.tv.ui.browse.MenuIcons.resolve(
+                        int icon=com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons.preference(
                                 entry.getContext(),entry.getTitle());
                         if(icon!=0)entry.setIcon(icon);
                         screen.addPreference(entry);

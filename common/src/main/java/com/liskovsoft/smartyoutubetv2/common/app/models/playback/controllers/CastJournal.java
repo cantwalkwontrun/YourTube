@@ -23,9 +23,10 @@ public final class CastJournal {
             new ArrayBlockingQueue<>(128), r -> new Thread(r,"CastJournal"),
             (task,executor) -> dropped.incrementAndGet());
     private static volatile android.app.Application app;
-    private static volatile boolean enabled;
+    private static volatile boolean enabled, pendingRemoval;
     private static volatile boolean privatePlayback;
     static void privatePlayback(boolean active) { privatePlayback = active; }
+    public static boolean isPrivatePlayback() { return privatePlayback; }
     private static volatile String status = "Waiting";
     private static volatile long epoch;
 
@@ -36,9 +37,9 @@ public final class CastJournal {
         app = (android.app.Application) context.getApplicationContext();
         enabled = enabled(app);
         writer.allowCoreThreadTimeOut(true);
-        if (enabled) event("start",null,-1,"");
-        // No storage IO on a fresh install. Retry removal only after an explicit opt-out.
-        else if (app.getSharedPreferences(PREF,0).contains("enabled")) clear();
+        android.content.SharedPreferences prefs=app.getSharedPreferences(PREF,0);
+        if (prefs.getBoolean("pendingRemoval",!enabled && prefs.contains("enabled"))) clear();
+        else if (enabled) event("start",null,-1,"");
     }
 
     public static boolean enabled(Context context) {
@@ -47,14 +48,16 @@ public final class CastJournal {
 
     public static synchronized void enable(Context context, boolean on) {
         init(context);
-        app.getSharedPreferences(PREF,0).edit().putBoolean("enabled",on).apply();
+        app.getSharedPreferences(PREF,0).edit().putBoolean("enabled",on).putBoolean("pendingRemoval",!on || pendingRemoval).apply();
         enabled = on;
-        if (!on) clear();
+        if (!on || pendingRemoval) clear();
         else event("enabled",null,-1,"");
     }
 
     private static synchronized void clear() {
-        epoch++;
+        pendingRemoval=true;
+        status="Clearing logs";
+        long token=++epoch;
         writer.getQueue().clear();
         writer.execute(() -> {
             try {
@@ -63,13 +66,21 @@ public final class CastJournal {
                     File f = file(dir,i);
                     if (f.exists() && !f.delete()) throw new IOException();
                 }
-                dropped.set(0);
-                status = "Cleared";
-            } catch (IOException | RuntimeException e) { status = "Clear failed"; }
+                synchronized (CastJournal.class) {
+                    if (token!=epoch) return;
+                    app.getSharedPreferences(PREF,0).edit().putBoolean("pendingRemoval",false).apply();
+                    dropped.set(0);
+                    status = enabled?"Recording":"Cleared";
+                    pendingRemoval=false;
+                }
+            } catch (IOException | RuntimeException e) {
+                if (token==epoch) status = "Clear failed. Recording paused";
+            }
         });
     }
 
-    static String status() {
+    public static String status() {
+        if (pendingRemoval) return status;
         return enabled ? status + " (dropped " + dropped.get() + ")" : "Off";
     }
 
@@ -138,7 +149,7 @@ public final class CastJournal {
         return result.toString();
     }
 
-    static boolean recording() { return enabled && !privatePlayback; }
+    static boolean recording() { return enabled && !pendingRemoval && !privatePlayback; }
 
     static synchronized void event(String action,Video v,long position,String detail) {
         if (!recording() || (v!=null && (v.incognito || !v.isRemote))) return;

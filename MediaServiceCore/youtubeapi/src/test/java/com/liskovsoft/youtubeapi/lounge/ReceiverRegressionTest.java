@@ -13,6 +13,35 @@ import java.io.StringReader;
 import static org.junit.Assert.*;
 
 public class ReceiverRegressionTest {
+    @Test public void snapshotAppliesPositionAfterNewOrderAndSuppressesBufferedPlayback() {
+        LoungeService.QueueState q=new LoungeService.QueueState();
+        q.update(queueEvent("setPlaylist",null,"0",null,"a","a","c","a","d"));
+        CommandItem order=queueEvent("updatePlaylist",null,null,null,null,"a","b","a");
+        CommandItem position=queueEvent("updatePlaylist",null,"2",null,"a",(String[])null);
+        java.util.List<CommandItem> received=new java.util.ArrayList<>();
+        LoungeService.deliverSnapshot(new LoungeService.Stream(),java.util.Arrays.asList(
+                order,queueEvent("play",null,null,null,null),position),received::add);
+        assertEquals(java.util.Arrays.asList(order,position),received);
+        SenderQueue sender=new SenderQueue();
+        assertFalse(sender.hasOrder());
+        sender.replace(new String[]{"a","c","a","d"},0);
+        for(CommandItem item:received) {
+            q.update(item);
+            PlaylistParams data=item.getPlaylistParams();
+            if(data.getVideoIds()!=null)sender.replace(data.getVideoIds(),data.parsedIndex());
+            else assertTrue(sender.selectOccurrence("a",data.parsedIndex(),data.getVideoId()));
+        }
+        assertTrue(sender.hasOrder());
+        assertEquals(2,sender.indexOf("a"));
+        assertArrayEquals(new String[]{"a"},sender.from("a"));
+        assertArrayEquals(new String[]{"a","b","a"},q.ids);
+        assertEquals("2",q.indexFor("a",-1));
+        received.clear();
+        LoungeService.deliverSnapshot(new LoungeService.Stream(),java.util.Arrays.asList(
+                order,position,queueEvent("stopVideo",null,null,null,null)),received::add);
+        assertTrue(received.isEmpty());
+    }
+
     private static CommandItem presence(String type, String id) {
         return new CommandItem() {
             @Override public String getType() { return type; }

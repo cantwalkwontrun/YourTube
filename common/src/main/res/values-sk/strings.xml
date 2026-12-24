@@ -531,7 +531,6 @@
     <string name="pinned_channel_rows">Zobraziť pripnutý kanál ako riadky</string>
     <string name="prefer_ipv4_desc">Mohlo by to vyriešiť situácie, keď aplikácia vôbec nefunguje.\nPoznámka. Môže spôsobiť mrznutie a pády (najmä na zariadeniach so systémom Android 8 alebo Dune HD)</string>
     <string name="long_press_for_options">STLAČTE DLHO PRE MOŽNOSTI</string>
-    <string name="device_specific_backup">Zálohovať len toto zariadenie</string>
     <string name="local_backup">Lokálna záloha</string>
     <string name="repeat_mode_reverse_list">Prehrať videá z playlistu alebo kanála v opačnom poradí</string>
     <string name="player_global_focus_desc">Táto funkcia ovplyvňuje, ktoré tlačidlo prehrávača bude aktívne pri prechádzaní medzi riadkami tlačidiel prehrávača</string>

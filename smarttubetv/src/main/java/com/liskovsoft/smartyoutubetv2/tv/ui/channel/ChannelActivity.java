@@ -7,11 +7,12 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 public class ChannelActivity extends LeanbackActivity {
     private static final String TAG = ChannelActivity.class.getSimpleName();
     private ChannelFragment mFragment;
+    TvChannelHeader header;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.fragment_channel);
+        header = TvChannelHeader.install(this, R.layout.fragment_channel);
         mFragment = (ChannelFragment) getSupportFragmentManager().findFragmentById(R.id.channel_fragment);
     }
 

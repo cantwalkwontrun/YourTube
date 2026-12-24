@@ -513,7 +513,6 @@
     <string name="pinned_channel_rows">Wyświetlaj przypięte Kanały jako wiersze</string>
     <string name="prefer_ipv4_desc">Może pomóc w sytuacji, gdy aplikacja zupełnie nie działa.\nMoże powodować zawieszanie się lub niespodziewane zakończenie działania (szczególnie na Androidzie 8 lub Dune HD)</string>
     <string name="long_press_for_options">przyciśnij długo, by otworzyć opcje</string>
-    <string name="device_specific_backup">Kopia zapasowa tylko dla bieżącego urządzenia</string>
     <string name="local_backup">Lokalna kopia zapasowa</string>
     <string name="repeat_mode_reverse_list">Odtwarzaj listę odtwarzania w odwrotnej kolejności</string>
     <string name="speech_engine">Silnik wyszukiwania głosowego</string>

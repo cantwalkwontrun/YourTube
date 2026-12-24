@@ -54,7 +54,9 @@ public class SponsorBlockController extends BasePlayerController {
     private MediaItemService mMediaItemService;
     private Disposable request;
     private SponsorProfiles profile;
-    private String videoId, channelId;
+    private String videoId, channelId, sourceTitle, author, source;
+    private final List<SponsorSegment> presentation=new ArrayList<>();
+    private final List<SponsorSegment> classifications=new ArrayList<>();
     private int generation;
     private long lastStart = -1, lastEnd = -1, undoAt = -1, replayUntil = -1;
     private long previewStart = -1, previewUntil = -1;
@@ -137,11 +139,16 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     @Override public void onMetadata(MediaItemMetadata metadata) {
-        if (metadata == null || !current() || TextUtils.isEmpty(metadata.getChannelId())) return;
+        if (metadata == null || !current() || profile==null) return;
         if (metadata.getVideoId()!=null && !videoId.equals(metadata.getVideoId())) return;
-        if (!TextUtils.equals(channelId,metadata.getChannelId())) {
+        if (!TextUtils.isEmpty(metadata.getChannelId()) && !TextUtils.equals(channelId,metadata.getChannelId())) {
             channelId=metadata.getChannelId();
             refresh();
+        } else if (rules.needsTitle() && !TextUtils.equals(sourceTitle,getVideo().getSourceTitle()) ||
+                rules.needsAuthor() && !TextUtils.equals(author,getVideo().getAuthor())) {
+            sourceTitle=getVideo().getSourceTitle();
+            author=getVideo().getAuthor();
+            if (!fetching) prepare();
         }
     }
 
@@ -167,6 +174,9 @@ public class SponsorBlockController extends BasePlayerController {
         prompts.clear();
         mutes.clear();
         segments.clear();
+        presentation.clear();
+        classifications.clear();
+        source=null;
         lastStart=lastEnd=undoAt=replayUntil=previewUntil=-1;
         markerDuration=0;
         if (getPlayer()!=null){getPlayer().setSponsorMarkers(null);sendChapters();}
@@ -185,12 +195,14 @@ public class SponsorBlockController extends BasePlayerController {
         Video v=getVideo();
         options=new SponsorOptions(getContext());
         rules=new SponsorRules(getContext());
-        profile=new SponsorProfiles(getContext(),channelId,v.getAuthor());
+        sourceTitle=v.getSourceTitle();
+        author=v.getAuthor();
+        profile=new SponsorProfiles(getContext(),channelId,author);
         boolean enabled=profile.enabled() && !v.isLive && !v.isUpcoming;
         getPlayer().setButtonState(R.id.action_content_block,enabled?PlayerUI.BUTTON_ON:PlayerUI.BUTTON_OFF);
         // Offline playback cannot acquire new channel metadata. Use the active profile defaults.
         if (v.playDownload && v.offlineSegments!=null) allowUnknownChannel=true;
-        if (!enabled || waitingForChannel()) return;
+        if (!enabled || waitingForChannelId()) return;
         Set<String> categories=profile.categories();
         extras.clear();extras.addAll(SponsorCatalog.extraCategories(getContext()));
         categories.addAll(extras);
@@ -199,15 +211,25 @@ public class SponsorBlockController extends BasePlayerController {
         if (categories.isEmpty()) return;
         final int token=generation;
         fetching=true;
-        request=(v.playDownload && v.offlineSegments!=null ?
-                io.reactivex.Observable.just(v.offlineSegments) : mMediaItemService.getSponsorSegmentsObserve(videoId,categories))
+        boolean cached=v.playDownload && v.offlineSegments!=null;
+        source=cached ? "Cached SponsorBlock data" : "Community data from "+
+                SponsorServiceOptions.base(getContext());
+        Set<String> lookup=SponsorProfiles.lookupCategories(categories,options.on("manualFull"));
+        request=(cached ?
+                io.reactivex.Observable.just(v.offlineSegments) : mMediaItemService.getSponsorSegmentsObserve(videoId,lookup))
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(items -> {
                 if (token!=generation || !current()) return;
                 fetching=false;
                 segments.clear();
                 if (items!=null) for (SponsorSegment s:items) {
-                    if (s!=null && categories.contains(s.getCategory()) && SegmentClock.valid(s,getPlayer().getDurationMs())) {if(s.getUuid()!=null && SponsorServiceOptions.hidden(getContext(),s.getUuid()))remembered.add(s.getUuid());segments.add(s);}
+                    if (s==null || !lookup.contains(s.getCategory()) || !SegmentClock.valid(s,getPlayer().getDurationMs())) continue;
+                    boolean classification="full".equals(s.getAction()) &&
+                            ("sponsor".equals(s.getCategory()) || "selfpromo".equals(s.getCategory()));
+                    if (!classification && !categories.contains(s.getCategory())) continue;
+                    if (s.getUuid()!=null && SponsorServiceOptions.hidden(getContext(),s.getUuid())) remembered.add(s.getUuid());
+                    if (classification) classifications.add(s);
+                    if (categories.contains(s.getCategory())) segments.add(s);
                 }
                 Collections.sort(segments,(x,y)->Long.compare(x.getStartMs(),y.getStartMs()));
                 prepare();
@@ -219,7 +241,16 @@ public class SponsorBlockController extends BasePlayerController {
             }, ()->{ if (token==generation) fetching=false; });
     }
 
+    public String segmentSource() {return source==null?"SponsorBlock community data":source;}
+
+    // Missing metadata keeps automatic actions suspended until the user explicitly
+    // opts into defaults. Cached videos use the available local fields.
     public boolean waitingForChannel() {
+        return waitingForChannelId() || !allowUnknownChannel && profile!=null &&
+                (rules.needsTitle() && TextUtils.isEmpty(sourceTitle) || rules.needsAuthor() && TextUtils.isEmpty(author));
+    }
+
+    private boolean waitingForChannelId() {
         return !allowUnknownChannel && profile!=null && (profile.needsChannel() || TextUtils.isEmpty(channelId) && rules.needsChannel());
     }
 
@@ -259,7 +290,17 @@ public class SponsorBlockController extends BasePlayerController {
         automatic.clear();
         prompts.clear();
         mutes.clear();
+        presentation.clear();
         if (!current() || profile==null) return;
+        if (waitingForChannel()) {
+            handler.removeCallbacks(check);
+            if (pendingPrompt!=null) closePrompt();
+            restoreVolume();
+            point=null;
+            getPlayer().setSponsorMarkers(null);
+            sendChapters();
+            return;
+        }
         long length=getPlayer().getDurationMs();
         markerDuration=length;
         if (length>0) {
@@ -269,8 +310,8 @@ public class SponsorBlockController extends BasePlayerController {
         notices.clear();
         point=null;
         boolean manual=false;
-        if(options.on("manualFull"))for(SponsorSegment s:segments)
-            if(!isHidden(s) && "full".equals(s.getAction()) && ("sponsor".equals(s.getCategory()) || "selfpromo".equals(s.getCategory())))manual=true;
+        if(options.on("manualFull"))for(SponsorSegment s:classifications)
+            if(!isHidden(s) && SegmentClock.valid(s,length))manual=true;
         List<SeekBarSegment> markers=new ArrayList<>();
         for (SponsorSegment s:segments) {
             if (isHidden(s)) continue;
@@ -285,13 +326,14 @@ public class SponsorBlockController extends BasePlayerController {
                     options.highlight(getSponsorBlockData())>=2 && !highlightHandled)point=s;
             if(!extra && !profile.markersOnly() && (chapter || SponsorProfiles.seekable(s)) &&
                     s.getEndMs()>s.getStartMs() && s.getEndMs()-s.getStartMs()>=profile.minimum()){
-                action=rules.evaluate(s,channelId,getVideo().getAuthor(),getVideo().title,length,action);
+                action=rules.evaluate(s,channelId,author,sourceTitle,length,action);
                 if(action==SponsorProfiles.IGNORE)continue;
                 if(action==ACTION_SKIP_ONLY || action==ACTION_SKIP_WITH_TOAST){
                     if(manual)action=ACTION_SHOW_DIALOG;
                     else if("mute".equals(s.getAction()))action=SponsorProfiles.MUTE;
                 }
             }
+            presentation.add(s);
             if(action==ACTION_SKIP_WITH_TOAST)notices.add(s);
             if (length>0 && (extra || profile.marker(s.getCategory()) || chapter)) {
                 SeekBarSegment mark=new SeekBarSegment();
@@ -316,7 +358,7 @@ public class SponsorBlockController extends BasePlayerController {
         SuggestionsController suggestions=getController(SuggestionsController.class);
         if(suggestions==null)return;
         List<com.liskovsoft.mediaserviceinterfaces.data.ChapterItem> items=new ArrayList<>();
-        for(SponsorSegment s:segments){
+        for(SponsorSegment s:presentation){
             if(isHidden(s) || "full".equals(s.getAction()) || !("chapter".equals(s.getAction()) || chapterView()))continue;
             items.add(new com.liskovsoft.mediaserviceinterfaces.data.ChapterItem(){
                 public String getTitle(){return TextUtils.isEmpty(s.getDescription())?category(s):s.getDescription();}
@@ -368,7 +410,7 @@ public class SponsorBlockController extends BasePlayerController {
 
     public String currentLabel(long pos){
         if(options==null || !options.on("label") || profile==null || !profile.enabled())return "";
-        for(SponsorSegment s:segments)if(!isHidden(s) && !"full".equals(s.getAction()) && SegmentClock.contains(s,pos)){
+        for(SponsorSegment s:presentation)if(!isHidden(s) && !"full".equals(s.getAction()) && SegmentClock.contains(s,pos)){
             String name="chapter".equals(s.getAction())?s.getDescription():category(s);
             if(!TextUtils.isEmpty(name))return "  ·  "+(name.length()>24?name.substring(0,23)+"…":name);
         }

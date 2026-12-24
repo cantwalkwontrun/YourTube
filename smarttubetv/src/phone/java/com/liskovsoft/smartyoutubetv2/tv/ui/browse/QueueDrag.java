@@ -14,7 +14,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     private final int[] location=new int[2];
     private float down,y;
     private int start,from,to;
-    private boolean dragging;
+    private boolean dragging, cancelled;
     private android.graphics.drawable.Drawable original;
 
     QueueDrag(ScrollView scroll,LinearLayout feed,View row,Move move){
@@ -27,6 +27,13 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     }
 
     @Override public boolean onTouch(View handle,MotionEvent event){
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)cancelled=false;
+        if(cancelled)return true;
+        if(event.getPointerCount()>1){
+            cancelled=true;
+            reset();
+            return true;
+        }
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 from=to=feed.indexOfChild(row);

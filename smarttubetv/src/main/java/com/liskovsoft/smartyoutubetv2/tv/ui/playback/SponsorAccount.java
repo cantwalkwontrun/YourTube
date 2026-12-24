@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SettingsIcons;
+
 import android.app.Activity;
 import android.text.InputType;
 import android.view.WindowManager;
@@ -26,7 +28,7 @@ public final class SponsorAccount {
             return;
         }
         boolean linked=store.linked();
-        new YourTubeDialog.Builder(host).setTitle("SponsorBlock   ·   Contributor account")
+        new YourTubeDialog.Builder(host).setItemIcon(SettingsIcons::attach).setTitle("SponsorBlock   ·   Contributor account")
             .setMessage(linked?"Private ID saved for this profile. Submissions and votes use this account.":
                     "Use your existing private ID to keep your statistics. Otherwise a new ID is created on your first contribution.")
             .setItems(new String[]{linked?"View contribution statistics":"Create a new ID",linked?"Replace private ID":"Link private ID"},(d,i)->{

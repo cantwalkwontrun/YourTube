@@ -138,7 +138,6 @@ public class Utils {
     public static final float[] SPEED_LIST_SHORT =
             new float[] {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f, 3.25f, 3.5f, 3.75f, 4.0f};
     private static Boolean sGlobalVolumeFixed;
-    private static int sCurrentVolume = -1;
     private static final Runnable sForceFinishTheApp = () -> Runtime.getRuntime().exit(0);
 
     public static void displayShareVideoDialog(Context context, String videoId) {
@@ -272,20 +271,18 @@ public class Utils {
     /**
      * Volume: 0 - 100
      */
-    private static void setGlobalVolume(Context context, int volume) {
+    static int streamIndex(int maximum, int percent, int delta) {
+        double target = maximum * (double) Math.max(0, Math.min(100, percent)) / 100;
+        return (int) (delta > 0 ? Math.ceil(target) : delta < 0 ? Math.floor(target) : Math.round(target));
+    }
+
+    private static void setGlobalVolume(Context context, int volume, int delta) {
         if (context != null) {
             AudioManager audioManager = (AudioManager) context.getSystemService(GLOBAL_VOLUME_SERVICE);
             if (audioManager != null) {
                 int streamMaxVolume = audioManager.getStreamMaxVolume(GLOBAL_VOLUME_TYPE);
-                double newVolume = streamMaxVolume / 100d * volume;
-                if (sCurrentVolume < volume) {
-                    newVolume = Math.ceil(newVolume);
-                } else {
-                    newVolume = Math.floor(newVolume);
-                }
                 try {
-                    audioManager.setStreamVolume(GLOBAL_VOLUME_TYPE, (int) newVolume, 0);
-                    sCurrentVolume = volume;
+                    audioManager.setStreamVolume(GLOBAL_VOLUME_TYPE, streamIndex(streamMaxVolume, volume, delta), 0);
                 } catch (SecurityException | IllegalArgumentException e) {
                     // Not allowed to change Do Not Disturb state
                     e.printStackTrace();
@@ -297,6 +294,10 @@ public class Utils {
     /**
      * Volume: 0 - 100
      */
+    static int streamPercent(int maximum, int actual) {
+        return maximum > 0 ? Math.round(100f * actual / maximum) : 0;
+    }
+
     private static int getGlobalVolume(Context context) {
         if (context != null) {
             AudioManager audioManager = (AudioManager) context.getSystemService(GLOBAL_VOLUME_SERVICE);
@@ -304,8 +305,7 @@ public class Utils {
                 int streamMaxVolume = audioManager.getStreamMaxVolume(GLOBAL_VOLUME_TYPE);
                 int streamVolume = audioManager.getStreamVolume(GLOBAL_VOLUME_TYPE);
 
-                int volume = (int) Math.ceil(streamVolume / (streamMaxVolume / 100f));
-                return Math.abs(sCurrentVolume - volume) == 1 ? sCurrentVolume : volume; // fix small steps (1). volume should be precise.
+                return streamPercent(streamMaxVolume,streamVolume);
             }
         }
 
@@ -322,10 +322,9 @@ public class Utils {
             return;
         }
 
-        int volume = getGlobalVolume(context);
-        setGlobalVolume(context, volume > 50 ? volume - 10 : volume + 10);
-        sGlobalVolumeFixed = volume == getGlobalVolume(context);
-        setGlobalVolume(context, volume);
+        // A read must never unmute the TV or round its current volume to a new step.
+        AudioManager audio = (AudioManager) context.getSystemService(GLOBAL_VOLUME_SERVICE);
+        sGlobalVolumeFixed = audio == null || (android.os.Build.VERSION.SDK_INT >= 21 && audio.isVolumeFixed());
     }
 
     /**
@@ -364,13 +363,17 @@ public class Utils {
         if (player == null) {
             return -1;
         }
-        return (int)(player.getVolume() * 100);
+        return Math.round(player.getVolume() * 100f);
     }
 
     /**
      * Volume: 0 - 100
      */
     public static void setVolume(Context context, PlayerManager player, int volume) {
+        setVolume(context, player, volume, 0);
+    }
+
+    public static void setVolume(Context context, PlayerManager player, int volume, int delta) {
         Log.d(TAG, "setVolume: %s", volume);
 
         if (volume < 0) {
@@ -382,7 +385,7 @@ public class Utils {
                 setPlayerVolume(context, player, volume);
             } else {
                 try {
-                    setGlobalVolume(context, volume);
+                    setGlobalVolume(context, volume, delta);
                     showSystemVolumeUI(context);
                 } catch (SecurityException e) {
                     // Permission denial: writing to settings requires:android.permission.WRITE_SECURE_SETTINGS
@@ -407,9 +410,9 @@ public class Utils {
             final int delta = 1; // volume step
 
             if (up) {
-                setVolume(context, player, Math.min(volume + delta, 100));
+                setVolume(context, player, Math.min(volume + delta, 100), delta);
             } else {
-                setVolume(context, player, Math.max(volume - delta, 0));
+                setVolume(context, player, Math.max(volume - delta, 0), -delta);
             }
         }
     }
@@ -417,7 +420,7 @@ public class Utils {
     @SuppressLint("StringFormatMatches")
     public static void volumeUpPlayer(Context context, PlayerManager player, boolean up) {
         if (player != null) {
-            int volume = (int) (player.getVolume() * 100);
+            int volume = Math.round(player.getVolume() * 100f);
             int round = 10 - volume % 10;
             if (round != 10) {
                 volume += round;
@@ -438,7 +441,7 @@ public class Utils {
 
             // Check that volume is set.
             // Because global value may not be supported (see FireTV Stick).
-            MessageHelpers.showMessage(context, context.getString(R.string.volume, (int) (player.getVolume() * 100)));
+            MessageHelpers.showMessage(context, context.getString(R.string.volume, Math.round(player.getVolume() * 100f)));
         }
     }
 

@@ -49,6 +49,61 @@ public class SuggestionsControllerTest {
     }
 
     @Test
+    public void downloadsUseOnlyAdjacentLocalFilesFromSameAccount() {
+        Video previous = video("previous", null);
+        Video current = video("current", null);
+        Video next = video("next", null);
+        Playlist queue = Playlist.instance();
+        for (Video item : Arrays.asList(previous, current, next)) {
+            item.playDownload = true;
+            item.downloadOwner = "owner";
+            queue.add(item);
+        }
+        queue.setCurrent(current);
+        TestController controller = new TestController(current);
+        assertSame(previous, controller.getPrevious());
+        assertSame(next, controller.getNext());
+        assertTrue(next.fromQueue);
+        next.downloadOwner = "other";
+        assertNull(controller.getNext());
+        previous.playDownload = false;
+        assertNull(controller.getPrevious());
+        queue.setCurrent(next);
+        next.nextMediaItem = SimpleMediaItem.from(video("online", null));
+        assertNull(new TestController(next).getNext());
+    }
+
+    @Test
+    public void explicitStreamInDownloadsKeepsBothNeighborsAndStopsAtEnd() {
+        Playlist queue = Playlist.instance();
+        Video old = video("old", null);
+        queue.setCurrent(old);
+        Video a = video("a", null), b = video("b", null), stream = video("stream", null);
+        for (Video item : Arrays.asList(a,b)) {
+            item.playDownload = true;
+            item.downloadOwner = "owner";
+            item.offlineSegments = java.util.Collections.emptyList();
+        }
+        queue.openDownloads(Arrays.asList(a,b),a);
+        assertTrue(queue.schedule(stream,true));
+        assertSame(stream,new TestController(a).getNext());
+        queue.beforePlayback(stream);
+        queue.setCurrent(stream);
+        assertSame(a,new TestController(stream).getPrevious());
+        assertSame(b,new TestController(stream).getNext());
+        queue.setCurrent(b);
+        Video last = video("last", "RDmix");
+        last.nextMediaItem = SimpleMediaItem.from(video("suggested","RDmix"));
+        assertTrue(queue.schedule(last,false));
+        assertSame(last,new TestController(b).getNext());
+        queue.beforePlayback(last);
+        queue.setCurrent(last);
+        assertNull(new TestController(last).getNext());
+        queue.beforePlayback(old);
+        assertSame(old,queue.getCurrent());
+    }
+
+    @Test
     public void mixAutoplayPrefersInMixItemOverSection() throws Exception {
         Video current = video("current", "RDxxxx");
         Video mixNext = video("mixNext", "RDxxxx");

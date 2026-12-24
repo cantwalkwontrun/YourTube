@@ -12,5 +12,11 @@ internal class ItemMetadataImpl(private val snippetWrapper: SnippetWrapper): Ite
      override val channelTitle: String? by lazy { snippetWrapper.getChannelTitle() }
      override val publishedAt: String? by lazy { snippetWrapper.getPublishedAt() }
      override val durationIso: String? by lazy { snippetWrapper.getDurationIso() }
+     override val bannerUrl: String? get() = snippetWrapper.brandingSettings?.image?.bannerExternalUrl
+     override val description: String? get() = snippetWrapper.snippet?.localized?.description
+         ?.takeIf { it.isNotBlank() } ?: snippetWrapper.getDescription()
+     override val subscriberCount: Long? get() = snippetWrapper.statistics
+         ?.takeIf { it.hiddenSubscriberCount == false }?.subscriberCount?.toLongOrNull()
+     override val videoCount: Long? get() = snippetWrapper.statistics?.videoCount?.toLongOrNull()
      override val itemCount: Int? by lazy { snippetWrapper.getItemCount() }
 }

@@ -106,6 +106,7 @@ public class MediaServiceManager implements OnAccountChange {
         mSignInService = service.getSignInService();
         mNotificationsService = service.getNotificationsService();
 
+        historyProfile = AppPrefs.accountKey(mSignInService.getSelectedAccount());
         mSignInService.addOnAccountChange(this);
     }
 
@@ -355,15 +356,32 @@ public class MediaServiceManager implements OnAccountChange {
         return groupTooSmall;
     }
 
+    private static final java.util.concurrent.Executor ACCOUNT_WRITES =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    public static void changeAccount(Runnable mutation, Runnable completion) {
+        ACCOUNT_WRITES.execute(() -> {
+            mutation.run();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(completion);
+        });
+    }
+
     private volatile Object historyRequest;
+    private String historyProfile;
 
     public void applyHistoryState(int state) {
+        applyHistoryState(getSelectedAccount(), state);
+    }
+
+    public void applyHistoryState(Account account, int state) {
+        if (account != getSelectedAccount()) return;
+        historyProfile = AppPrefs.accountKey(account);
         Object request = new Object();
         historyRequest = request;
         if (state == GeneralData.HISTORY_ENABLED) {
-            Account account = getSelectedAccount();
+            if (account == null) return;
             RxHelper.runAsyncUser(() -> {
-                if (request == historyRequest && account == getSelectedAccount()) mContentService.enableHistory(true);
+                if (request == historyRequest && account == getSelectedAccount()) mContentService.resumeHistoryFor(account);
             });
         } else if (state == GeneralData.HISTORY_DISABLED) {
             // Local pause must never disable watch history on other clients.
@@ -498,10 +516,21 @@ public class MediaServiceManager implements OnAccountChange {
 
     @Override
     public void onAccountChanged(Account account) {
-        mHistoryWrites.clear();
+        if (account != getSelectedAccount()) return;
+        // Removing an inactive account also publishes an account-list notification.
+        // Metadata sync can replace the selected object without changing its profile.
+        String profile = AppPrefs.accountKey(account);
+        boolean switched = !java.util.Objects.equals(profile, historyProfile);
+        if (switched) {
+            historyProfile = profile;
+            historyRequest = null;
+            mHistoryWrites.clear();
+        }
         for (AccountChangeListener listener : mAccountListeners) {
             listener.onAccountChanged(account);
         }
+        Context context = com.liskovsoft.sharedutils.prefs.GlobalPreferences.context();
+        if (switched && context != null) applyHistoryState(account, GeneralData.instance(context).getHistoryState());
     }
 
     /**
