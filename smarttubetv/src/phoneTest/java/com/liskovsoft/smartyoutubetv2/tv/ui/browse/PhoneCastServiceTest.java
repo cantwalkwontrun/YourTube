@@ -173,6 +173,18 @@ public class PhoneCastServiceTest {
         assertEquals(PlaybackState.STATE_NONE,route.playback.getState());
     }
 
+    @Test public void notificationOpensDetailsOnlyForItsOwnRoute() throws Exception {
+        route.update(new JSONObject().put("current",new JSONObject().put("id","abcdefghijk")));
+        android.content.Intent open=Shadows.shadowOf(castCard().contentIntent).getSavedIntent();
+        assertEquals(BrowseActivity.class.getName(),open.getComponent().getClassName());
+        assertTrue(route.matches(open.getAction()));
+        assertTrue((route.playback.getActions() & PlaybackState.ACTION_SKIP_TO_NEXT)!=0);
+        route.close();
+        assertFalse(route.matches(open.getAction()));
+        route=new PhoneCastService.Route(RuntimeEnvironment.getApplication(),steps::add);
+        assertFalse(route.matches(open.getAction()));
+    }
+
     @Test public void noSessionStartWithoutLiveCast(){
         Application app=RuntimeEnvironment.getApplication();
         PhoneCastService.attach(app);
@@ -220,6 +232,35 @@ public class PhoneCastServiceTest {
         assertTrue(empty.actions==null || empty.actions.length==0);
     }
 
+    @Test public void staleLegacyButtonCannotControlReplacementVideoInSameSession() throws Exception {
+        JSONObject video=new JSONObject().put("id","abcdefghijk");
+        JSONObject reply=new JSONObject().put("current",video).put("moving",true).put("queuePosition",1);
+        route.update(reply);
+        android.app.PendingIntent original=castCard().actions[0].actionIntent;
+        assertFalse(route.update(reply.put("position",5000)));
+        assertFalse(Shadows.shadowOf(original).isCanceled());
+        assertTrue(route.update(reply.put("queuePosition",2)));
+        assertTrue(Shadows.shadowOf(original).isCanceled());
+        android.app.PendingIntent repeated=castCard().actions[0].actionIntent;
+        video.put("id","zyxwvutsrqp");
+        assertTrue(route.update(reply));
+        assertTrue(Shadows.shadowOf(repeated).isCanceled());
+        android.app.PendingIntent last=castCard().actions[0].actionIntent;
+        route.close();
+        assertTrue(Shadows.shadowOf(last).isCanceled());
+    }
+
+    @Test public void notificationSkipFollowsQueueEndAndLoopChanges() throws Exception {
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk"))
+                .put("fullQueue",true).put("queue",new org.json.JSONArray().put("a").put("b")).put("queuePosition",2);
+        route.update(reply);
+        assertEquals(0,route.playback.getActions() & PlaybackState.ACTION_SKIP_TO_NEXT);
+        route.update(reply.put("loopQueue",true));
+        assertTrue((route.playback.getActions() & PlaybackState.ACTION_SKIP_TO_NEXT)!=0);
+        route.update(reply.put("loopQueue",false).put("queuePosition",1));
+        assertTrue((route.playback.getActions() & PlaybackState.ACTION_SKIP_TO_NEXT)!=0);
+    }
+
     @Test public void localAndReplacementSessionsCannotReuseCastButton() throws Exception {
         Application app=RuntimeEnvironment.getApplication();
         JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk")).put("moving",true);
@@ -254,6 +295,16 @@ public class PhoneCastServiceTest {
         route.update(reply.put("speed",2).put("moving",false).put("playing",true));
         assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
         route.update(reply.put("playing",false));
+        assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
+    }
+
+    @Test public void confirmedPauseOverridesResidualMovement() throws Exception {
+        JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","abcdefghijk"))
+                .put("duration",60000).put("moving",true);
+        route.update(reply);
+        assertEquals(PlaybackState.STATE_PLAYING,route.playback.getState());
+        route.update(reply.put("playing",false));
+        assertEquals(PlaybackState.STATE_PAUSED,route.playback.getState());
         assertEquals(0f,route.playback.getPlaybackSpeed(),0f);
     }
 }

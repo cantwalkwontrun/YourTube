@@ -97,6 +97,23 @@ public class PhoneResizeTest {
         measure(item,360);assertEquals(frame.getWidth()*9/16,frame.getHeight());
         measure(item,640);assertEquals("resized height for width "+frame.getWidth(),frame.getWidth()*9/16,frame.getHeight());
     }
+    @Test public void profileLinksHaveLeadingIconsAndTouchTargets()throws Exception{
+        PhonePages pages=(PhonePages)field("pages");
+        Method profile=PhoneScreen.class.getDeclaredMethod("profilePage",PhonePages.Page.class);
+        profile.setAccessible(true);
+        profile.invoke(screen,pages.visit(PhoneTabs.PROFILE,""));
+        Set<String> links=new HashSet<>(Arrays.asList("Account settings","Downloads","Subscriptions","Shorts"));
+        for(int i=0;i<feed.getChildCount();i++){
+            if(!(feed.getChildAt(i) instanceof TextView))continue;
+            TextView row=(TextView)feed.getChildAt(i);
+            if(!links.remove(row.getText().toString()))continue;
+            assertNotNull(row.getText().toString(),row.getCompoundDrawablesRelative()[0]);
+            assertTrue(row.isClickable() && row.getMinHeight()>=48);
+        }
+        assertTrue(links.toString(),links.isEmpty());
+        assertEquals("YourTube",host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.app_name));
+    }
+
     @Test public void castOneClickTarget()throws Exception{
         View icon=(View)field("cast"),slot=(View)field("castSlot");
         assertSame(slot,icon.getParent());
@@ -332,5 +349,84 @@ public class PhoneResizeTest {
         assertEquals(Arrays.asList(rejected,sibling),live);
         assertSame(channel,pages.current);
         assertEquals(Collections.singletonList(other),pages.back(0).items);
+    }
+
+    @Test public void avatarHasAnIndependentTouchTargetInsideTheVideo() throws Exception {
+        Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
+        card.setAccessible(true);
+        card.invoke(screen,sample(1),false);
+        ViewGroup item=(ViewGroup)feed.getChildAt(0);
+        // Android posts clicks to the window's handler. Detached cards retain them until attach.
+        feed.removeView(item);
+        Activity window=Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout content=new FrameLayout(window);
+        window.setContentView(content);
+        content.addView(item,new FrameLayout.LayoutParams(-1,-2));
+        for(int width:new int[]{320,360}){
+            item.setLayoutParams(new FrameLayout.LayoutParams(width,-2));
+            measure(item,width);
+            ArrayList<View> buttons=new ArrayList<>();
+            item.findViewsWithText(buttons,"Open channel",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1,buttons.size());
+            View target=buttons.get(0);
+            assertTrue(target.isClickable() && target.getHeight()>=48 && target.getWidth()>=48);
+            int[] hits=new int[2];
+            target.setOnClickListener(v->hits[0]++);
+            item.setOnClickListener(v->hits[1]++);
+            android.graphics.Rect r=new android.graphics.Rect(0,0,target.getWidth(),target.getHeight());
+            item.offsetDescendantRectToMyCoords(target,r);
+            for(int y:new int[]{r.centerY(),r.centerY()-21,24}){
+                for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+                    MotionEvent e=MotionEvent.obtain(1,2,action,r.centerX(),y,0);
+                    assertTrue(item.dispatchTouchEvent(e));
+                    e.recycle();
+                }
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+            assertArrayEquals(new int[]{2,1},hits);
+        }
+    }
+
+    @Test public void queueKeepsTheSameRowThroughSplitScreenResize()throws Exception{
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queue=com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        queue.clear();
+        try{
+            for(int i=0;i<32;i++)queue.schedule(sample(i),false);
+            queue.setCurrent(queue.getAll().get(0));
+            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
+            expand.setAccessible(true);
+            expand.invoke(screen,true);
+            ViewGroup rows=(ViewGroup)field("queueRows");
+            ScrollView scroll=(ScrollView)field("queueScroll");
+            boolean initial=true;
+            for(int width:new int[]{800,360,800,800}){
+                screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(740,View.MeasureSpec.EXACTLY));
+                screen.layout(0,0,width,740);
+                int rowHeight=rows.getChildAt(0).getHeight();
+                assertTrue(rowHeight>0);
+                if(initial){
+                    scroll.scrollTo(0,20*rowHeight+8);
+                    initial=false;
+                    Method refresh=PhoneScreen.class.getDeclaredMethod("queue");
+                    refresh.setAccessible(true);
+                    refresh.invoke(screen);
+                    screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(740,View.MeasureSpec.EXACTLY));
+                    screen.layout(0,0,width,740);
+                }
+                assertEquals(20,scroll.getScrollY()/rowHeight);
+            }
+        }finally{queue.clear();}
+    }
+
+    @Test public void guestHistorySearchUsesGeneralSearch()throws Exception{
+        Method show=PhoneScreen.class.getDeclaredMethod("show",int.class,String.class);
+        show.setAccessible(true);
+        show.invoke(screen,3,"");
+        Method search=PhoneScreen.class.getDeclaredMethod("search");
+        search.setAccessible(true);
+        search.invoke(screen);
+        assertEquals("Search YouTube",((EditText)field("searchInput")).getHint().toString());
     }
 }

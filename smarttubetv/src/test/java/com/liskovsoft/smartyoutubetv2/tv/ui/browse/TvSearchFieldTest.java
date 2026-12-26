@@ -6,12 +6,21 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.FocusFinder;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
 import androidx.leanback.widget.SearchBar;
+import com.liskovsoft.smartyoutubetv2.common.app.models.search.SearchTagsProvider;
+import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
+import com.liskovsoft.smartyoutubetv2.tv.adapter.vineyard.TagAdapter;
 import androidx.leanback.widget.SearchEditText;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsFragment;
+import org.robolectric.util.ReflectionHelpers;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -38,6 +47,60 @@ public class TvSearchFieldTest {
 
     @Test public void narrowChannelSearchLeavesBothActionsReachable(){
         check(R.layout.channel_header,false,640);
+    }
+
+    @Test public void lateSuggestionsCannotRestoreClearedHistoryOrReplaceNewerResults(){
+        FragmentActivity host=Robolectric.buildActivity(FragmentActivity.class).setup().get();
+        // Use the host of a blank fragment so the live search presenter never starts.
+        Fragment attached=new Fragment();
+        host.getSupportFragmentManager().beginTransaction().add(attached,"empty").commitNow();
+        java.util.List<SearchTagsProvider.ResultsCallback> requests=new java.util.ArrayList<>();
+        class Search extends SearchTagsFragment {
+            void query(String value){loadSearchTags(value);}
+            void prepare(){setSearchTagsProvider((query,callback)->requests.add(callback));}
+        }
+        Search fragment=new Search();
+        ReflectionHelpers.setField(fragment,"mHost",ReflectionHelpers.getField(attached,"mHost"));
+        ReflectionHelpers.setField(fragment,"mAdded",true);
+        ReflectionHelpers.setField(fragment,"mResultsAdapter",new androidx.leanback.widget.ArrayObjectAdapter());
+        TagAdapter suggestions=new TagAdapter(host,"");
+        ReflectionHelpers.setField(fragment,"mSearchTagsAdapter",suggestions);
+        fragment.prepare();
+        fragment.query("");
+        fragment.clearSearchTags();
+        requests.get(0).onResults(java.util.Collections.singletonList(new Tag("deleted")));
+        assertEquals(0,fragment.getResultsAdapter().size());
+        fragment.query("a");
+        fragment.query("ab");
+        requests.get(2).onResults(java.util.Collections.singletonList(new Tag("abc")));
+        requests.get(1).onResults(java.util.Collections.singletonList(new Tag("apple")));
+        assertEquals(1,fragment.getResultsAdapter().size());
+        assertEquals(1,suggestions.size());
+        assertEquals("abc",((Tag)suggestions.get(0)).tag);
+        fragment.clearSearchTags();
+        assertEquals(0,fragment.getResultsAdapter().size());
+        assertEquals(0,suggestions.size());
+    }
+
+    @Test public void emptyResultsDoNotSkipSettingsOnLeft(){
+        // Attach only the search controls so no suggestions or network tasks can run.
+        SearchTagsActivity host=Robolectric.buildActivity(SearchTagsActivity.class).get();
+        host.setContentView(androidx.leanback.R.layout.lb_search_fragment);
+        SearchBar bar=host.findViewById(R.id.lb_search_bar);
+        View submit=bar.findViewById(R.id.lb_search_bar_search_orb);
+        View settings=bar.findViewById(R.id.search_settings_orb);
+        SearchTagsFragment fragment=new SearchTagsFragment();
+        ReflectionHelpers.setField(host,"mFragment",fragment);
+        ReflectionHelpers.setField(fragment,"mResultsAdapter",new androidx.leanback.widget.ArrayObjectAdapter());
+        ReflectionHelpers.setField(fragment,"mSearchTextEditor",bar.findViewById(R.id.lb_search_text_editor));
+        bar.measure(View.MeasureSpec.makeMeasureSpec(960,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(180,View.MeasureSpec.AT_MOST));
+        bar.layout(0,0,960,bar.getMeasuredHeight());
+        assertTrue(submit.requestFocus());
+        KeyEvent left=new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT);
+        assertFalse(host.onKeyDown(left.getKeyCode(),left));
+        assertSame(submit,bar.findFocus());
+        assertSame(settings,FocusFinder.getInstance().findNextFocus(bar,bar.findFocus(),View.FOCUS_LEFT));
     }
 
     private void check(int layout,boolean voice){

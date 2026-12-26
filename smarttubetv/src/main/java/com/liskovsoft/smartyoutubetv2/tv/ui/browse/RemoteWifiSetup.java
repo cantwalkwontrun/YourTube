@@ -32,6 +32,13 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
     private Dialog dialog;
     private boolean finished,committing;
     private final Runnable decisionTimeout=()->timeout(Failure.APPROVAL);
+    private final Runnable showFinishing=this::showFinishing;
+    private void showFinishing(){
+        if(!committing || !active())return;
+        dialog=new YourTubeDialog.Builder(host).setTitle("Link over Wi-Fi").setMessage("Finishing link…").create();
+        dialog.setCancelable(false);
+        dialog.show();
+    }
     private long expires;
     private Failure failure=Failure.CONNECT;
 
@@ -72,6 +79,7 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
 
     private void dismiss(){
         finished=true;
+        main.removeCallbacks(showFinishing);
         main.removeCallbacks(decisionTimeout);
         if(host instanceof LifecycleOwner)((LifecycleOwner)host).getLifecycle().removeObserver(this);
         decision.offer(false);
@@ -88,10 +96,9 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
     // Once both sides have approved, cancellation cannot undo the TV's commit.
     private boolean beginCommit(){
         if(!active())return false;
-        dialog.dismiss();
-        dialog=new YourTubeDialog.Builder(host).setTitle("Link over Wi-Fi").setMessage("Finishing link…").show();
-        dialog.setCancelable(false);
         committing=true;
+        dialog.dismiss();
+        main.postDelayed(showFinishing,RemoteSetup.CAST_PROMPT_DELAY_MS);
         return true;
     }
 

@@ -53,7 +53,7 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
     private FrameLayout frame;
     private TextView status;
     private Button scan;
-    private boolean active,requested,manual,remote;
+    private boolean active,requested,manual,remote,permissionDenied,permissionBlocked;
     private int generation;
     private YourTubeDialog manualDialog;
 
@@ -83,7 +83,14 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         root.addView(frame,wide ? new LinearLayout.LayoutParams(0,-1,1)
                 : new LinearLayout.LayoutParams(-1,0,1));
 
-        ScrollView scroll=new ScrollView(this);
+        ScrollView scroll=new ScrollView(this){
+            @Override protected void onMeasure(int width,int height){
+                // Reserve camera space even when the instructions wrap at large font sizes.
+                if(hasCamera && !wide && MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED)
+                    height=MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(height)/2,MeasureSpec.AT_MOST);
+                super.onMeasure(width,height);
+            }
+        };
         LinearLayout controls=new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
         controls.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -113,12 +120,17 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         if(!hasCamera)frame.setVisibility(View.GONE);
         else if(allowed())requested=true;
         setContentView(safe);
+        if(hasCamera && savedInstanceState!=null && savedInstanceState.getBoolean("permissionDenied") && !allowed())
+            showPermissionHelp();
         if(savedInstanceState!=null && savedInstanceState.getBoolean("manual"))manualEntry();
+        // Cast is an explicit request to scan. Keep manual entry available after denial.
+        if(remote && savedInstanceState==null && hasCamera && !allowed())startCamera();
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         state.putBoolean("manual",manual);
+        state.putBoolean("permissionDenied",permissionDenied);
     }
 
     private Intent resultIntent(){
@@ -177,6 +189,7 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
     }
 
     private void manualEntry(){
+        if(manual || isFinishing() || isDestroyed())return;
         manual=true;
         release();
         if(remote){
@@ -196,15 +209,21 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         YourTubeDialog dialog=new YourTubeDialog.Builder(this).setTitle(getString(R.string.yt_pair_manual))
                 .setMessage("Select Show pairing text on the other device. Paste its entire code here.")
-                .setView(field).setPositiveButton("Continue",(d,i)->{
-                    String token=field.getText().toString().trim();
-                    if(valid(token))complete(token);
-                    else status.setText(getString(R.string.yt_pair_invalid));
-                }).setNegativeButton("Cancel",null).create();
+                .setView(field).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).create();
         manualDialog=dialog;
         dialog.setOnDismissListener(d->{manual=false;if(!isFinishing())tryOpen();});
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
+        View submit=dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+        submit.setOnClickListener(v->{
+            String token=field.getText().toString().trim();
+            if(valid(token))complete(token);
+            else field.setError(getString(R.string.yt_pair_invalid));
+        });
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        field.setOnEditorActionListener((v,action,event)->
+                action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE && submit.performClick());
+        field.requestFocus();
     }
 
     private boolean valid(String token){
@@ -224,8 +243,23 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
 
     private void startCamera(){
         if(Build.VERSION.SDK_INT>=23 && !allowed()){
+            if(permissionBlocked){
+                try{
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package",getPackageName(),null)));
+                }catch(android.content.ActivityNotFoundException|SecurityException e){
+                    scan.setVisibility(View.GONE);
+                    status.setText(remote?R.string.yt_remote_manual:R.string.yt_pair_no_access);
+                }
+                return;
+            }
             requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_REQUEST);
             return;
+        }
+        if(permissionDenied){
+            permissionDenied=permissionBlocked=false;
+            scan.setText(R.string.yt_pair_scan);
+            status.setText(remote?R.string.yt_remote_scan:R.string.yt_pair_instructions);
         }
         requested=true;
         tryOpen();
@@ -233,12 +267,27 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
 
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
         super.onRequestPermissionsResult(request,names,results);
-        if(request!=CAMERA_REQUEST)return;
+        if(request!=CAMERA_REQUEST || isFinishing() || isDestroyed())return;
         if(allowed())startCamera();
-        else status.setText(remote?R.string.yt_remote_manual:R.string.yt_pair_no_access);
+        else if(results.length>0)showPermissionHelp();
     }
 
-    @Override protected void onResume(){super.onResume();active=true;tryOpen();}
+    private void showPermissionHelp(){
+        requested=false;
+        permissionDenied=true;
+        permissionBlocked=Build.VERSION.SDK_INT>=23 && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
+        scan.setText(permissionBlocked?R.string.yt_scan_settings:R.string.yt_pair_scan);
+        status.setText(remote?getString(R.string.yt_scan_access)+" "+getString(R.string.yt_remote_manual):getString(R.string.yt_pair_no_access));
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        active=true;
+        // Camera access can change outside the scanner, including one-time grants.
+        if(hasCamera && permissionDenied && allowed())startCamera();
+        else if(hasCamera && requested && !allowed())showPermissionHelp();
+        else tryOpen();
+    }
     @Override protected void onPause(){active=false;release();super.onPause();}
     @Override protected void onDestroy(){
         if(manualDialog!=null){
@@ -273,8 +322,10 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
 
     @SuppressLint("MissingPermission")
     private void tryOpen(){
-        if(!active || manual || !requested || camera!=null || !allowed() ||
-                !preview.getHolder().getSurface().isValid() || frame.getWidth()==0 || frame.getHeight()==0)return;
+        if(!active || isFinishing() || manual || !requested || camera!=null || !allowed() ||
+                frame.getWidth()==0 || frame.getHeight()==0)return;
+        Surface surface=preview.getHolder().getSurface();
+        if(surface==null || !surface.isValid())return;
         try{
             Camera.CameraInfo info=new Camera.CameraInfo();
             int id=0;
@@ -325,8 +376,10 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
                         if(session!=generation || !active)return;
                         if(value!=null && valid(value))complete(value);
                         else{
-                            if(value!=null && (remote?NearbyPair.validCode(value):RemoteWifi.validCode(value))){
-                                String hint=getString(remote?R.string.yt_remote_wrong_qr:R.string.yt_pair_wrong_qr);
+                            if(value!=null){
+                                boolean otherMode=remote?NearbyPair.validCode(value):RemoteWifi.validCode(value);
+                                String hint=otherMode?getString(remote?R.string.yt_remote_wrong_qr:R.string.yt_pair_wrong_qr)
+                                        :getString(R.string.yt_scan_unknown)+" "+getString(remote?R.string.yt_remote_scan:R.string.yt_pair_instructions);
                                 if(!hint.contentEquals(status.getText()))status.setText(hint);
                             }
                             main.postDelayed(()->next(session,width,height),100);

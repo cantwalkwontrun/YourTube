@@ -10,6 +10,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** The cast transport is also the collapsed queue. The seek bar stays outside its drag area. */
 @android.annotation.SuppressLint("ViewConstructor")
@@ -17,18 +19,23 @@ final class PhoneCastBar extends LinearLayout {
     private final PhoneScreen.QueueDock dock;
     private final LinearLayout info;
     private final TextView title, count;
-    private boolean forward, captured;
+    private final ImageView next;
+    private boolean queueAvailable, forward, captured;
 
     PhoneCastBar(Context context, PhoneScreen.QueueDock dock, ImageView thumb, TextView title,
-                 TextView time, ImageView pause, ImageView next, Runnable toggle) {
+                 TextView time, ImageView pause, ImageView next, Runnable toggle, Runnable nowPlaying) {
         super(context);
         this.dock=dock;
         this.title=title;
+        this.next=next;
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(dp(54));
         setPaddingRelative(dp(10),0,dp(4),0);
-        addView(thumb,dp(72),dp(41));
-        thumb.setOnClickListener(v->toggle.run());
+        thumb.setPadding(0,dp(3),0,dp(4));
+        thumb.setCropToPadding(true);
+        addView(thumb,dp(72),dp(48));
+        thumb.setOnClickListener(v->nowPlaying.run());
+        // The title already exposes the same action to TalkBack and keyboards.
         thumb.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         info=new LinearLayout(context);
         info.setOrientation(VERTICAL);
@@ -47,6 +54,8 @@ final class PhoneCastBar extends LinearLayout {
         count.setTextSize(12);
         count.setIncludeFontPadding(false);
         count.setSingleLine();
+        count.setMinWidth(dp(48));
+        count.setMinHeight(dp(24));
         count.setGravity(Gravity.CENTER_VERTICAL);
         count.setCompoundDrawablesRelative(glyph(R.drawable.yt_action_next),null,glyph(R.drawable.yt_queue_expand),null);
         count.setCompoundDrawablePadding(dp(3));
@@ -71,20 +80,43 @@ final class PhoneCastBar extends LinearLayout {
         };
         details.setGravity(Gravity.CENTER_VERTICAL);
         details.addView(time,-2,-2);
-        details.addView(count,-2,-2);
+        // Give the count the rest of its line as a tap target without covering the title.
+        details.addView(count,-1,-2);
         info.addView(details,-1,-2);
-        info.setOnClickListener(v->toggle.run());
+        info.setOnClickListener(v->nowPlaying.run());
+        count.setOnClickListener(v->toggle.run());
+        PhoneMotion.responsive(count);
+        PhoneMotion.responsive(thumb);
+        thumb.setFocusable(false);
         PhoneMotion.responsive(info);
         addView(info,new LayoutParams(0,-2,1));
         addView(pause,dp(48),dp(48));
         addView(next,dp(48),dp(48));
     }
 
+    static boolean canSkip(JSONObject state){
+        // A legacy receiver may omit the queue or send only its upcoming rows.
+        JSONArray rows=state.optJSONArray("queue");
+        if(rows==null || !state.optBoolean("fullQueue"))return true;
+        int position=state.optInt("queuePosition",-1);
+        if(position<0)return true;
+        return position>0 && (position<rows.length() ||
+                position==rows.length() && rows.length()>1 && state.optBoolean("loopQueue"));
+    }
+
+    void updateNext(JSONObject state){
+        boolean enabled=canSkip(state);
+        next.setEnabled(enabled);
+        next.setAlpha(enabled?1f:.38f);
+    }
+
     void queue(String position,boolean expanded){
-        count.setVisibility(position!=null && !expanded?VISIBLE:GONE);
+        updateNext(NearbyLink.state());
+        queueAvailable=position!=null;
+        count.setVisibility(queueAvailable && !expanded?VISIBLE:GONE);
         count.setText(position);
-        String action=expanded?"Collapse TV queue":position!=null?"Expand TV queue":"Open queue";
-        info.setContentDescription(action+(position==null?"":", "+position)+", "+title.getText());
+        count.setContentDescription(position==null?null:"Expand TV queue, "+position.replace("/", " of "));
+        info.setContentDescription("Now playing, "+title.getText());
     }
 
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -97,13 +129,23 @@ final class PhoneCastBar extends LinearLayout {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
-            forward=count.getVisibility()==VISIBLE && dock.getVisibility()==GONE;
+            forward=queueAvailable && (dock.getVisibility()==GONE || dock.isOpen());
             captured=false;
+            // On the watch screen the transport sits inside a scrolling feed.
+            // Let the dock see the first vertical move before the feed takes it.
+            if(forward && getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
         }
-        // The empty dock still handles the existing swipe-up animation. Keep ordinary
-        // taps with the original target until the dock actually claims this drag.
+        // Share the dock's drag threshold and animation in both directions. The bar
+        // sits above the dock, so never start a tap on the dock's own buttons.
         if(forward){
-            dock.dispatchTouchEvent(event);
+            if((event.getActionMasked()==MotionEvent.ACTION_UP || event.getActionMasked()==MotionEvent.ACTION_CANCEL)
+                    && getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN && dock.isOpen()){
+                MotionEvent down=MotionEvent.obtain(event);
+                down.offsetLocation(0,-getHeight());
+                dock.dispatchTouchEvent(down);
+                down.recycle();
+            }else dock.dispatchTouchEvent(event);
             if(!captured && dock.ownsDrag()){
                 captured=true;
                 MotionEvent cancel=MotionEvent.obtain(event);

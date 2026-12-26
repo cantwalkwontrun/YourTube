@@ -39,6 +39,19 @@ import java.util.List;
 
 public class MotherActivity extends FragmentActivity {
     private static final String TAG = MotherActivity.class.getSimpleName();
+    private static java.lang.ref.WeakReference<MotherActivity> focusedWindow=new java.lang.ref.WeakReference<>(null);
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) focusedWindow=new java.lang.ref.WeakReference<>(this);
+        else if (focusedWindow.get()==this) focusedWindow.clear();
+    }
+
+    public static MotherActivity focusedWindow() {
+        MotherActivity activity=focusedWindow.get();
+        return activity!=null && activity.mScreensaverManager!=null && activity.hasWindowFocus() && !activity.isFinishing() && !activity.isDestroyed()
+                ?activity:null;
+    }
     private static final float DEFAULT_DENSITY = 2.0f; // xhdpi
     private static final float DEFAULT_WIDTH = 1920f; // xhdpi
     private static DisplayMetrics sCachedDisplayMetrics;

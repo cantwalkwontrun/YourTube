@@ -1,7 +1,7 @@
 <resources>
     <string name="yt_remote_enter">Link with TV code</string>
     <string name="yt_remote_manual">Enter the number beside the QR code in YourTube on your TV.</string>
-    <string name="yt_remote_scan">On your TV, choose Cast → Show QR and TV code. Scan the QR code here.</string>
+    <string name="yt_remote_scan">In YourTube on the TV, choose Cast. Scan the QR code here.</string>
     <string name="yt_remote_code">YourTube TV code</string>
     <string name="yt_pair_scan">Scan QR code</string>
     <string name="yt_pair_manual">Enter pairing text</string>
@@ -16,7 +16,12 @@
     <string name="yt_pair_show_qr">Show QR code</string>
     <string name="yt_pair_expires">Expires in %1$d:%2$02d</string>
     <string name="yt_signin_heading">Sign in to YouTube</string>
-    <string name="yt_remote_wrong_qr">This code is for backups. Open Cast → Show QR and TV code on your TV.</string>
+    <string name="yt_remote_wrong_qr">This code is for backups. Choose Cast in YourTube on the TV.</string>
     <string name="yt_pair_wrong_qr">This is a TV remote code. Open Cast to use it, or scan a backup code here.</string>
     <string name="yt_google_code_info">Google YouTube app only. To link YourTube, go back to Cast → Show QR and TV code.</string>
+    <string name="yt_scan_settings">Open app settings</string>
+    <string name="yt_scan_access">Camera access is off.</string>
+    <string name="yt_scan_unknown">Unrecognized QR code.</string>
+    <string name="yt_pair_tv_steps">On the same network, open YourTube on your phone and tap Cast.\nScan here with YourTube. If needed, choose %1$s.</string>
+    <string name="yt_pair_tv_number">On the same network, open YourTube on your phone and tap Cast.\nQR unavailable. Choose %1$s and enter this number.</string>
 </resources>

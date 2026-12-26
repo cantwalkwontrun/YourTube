@@ -507,6 +507,7 @@
     <string name="login_from_browser">Anmeldung über Browser</string>
     <string name="disable_remote_history">Verlauf bei Verwendung der Fernsteuerung deaktivieren</string>
     <string name="keyboard_fix">Verhindern, dass die OK-Taste die Tastatur öffnet (G20s und andere)</string>
+    <string name="yt_search_failed">Suche fehlgeschlagen. Bitte erneut versuchen.</string>
     <string name="nothing_found">Nichts gefunden</string>
     <string name="auto_frame_rate_desc">Diese Option verhindert Ruckeln in Szenen, in denen sich die Kamera schnell bewegt, z.B. bei Sportübertragungen</string>
     <string name="channel_filter_hint">Kanäle filtern</string>

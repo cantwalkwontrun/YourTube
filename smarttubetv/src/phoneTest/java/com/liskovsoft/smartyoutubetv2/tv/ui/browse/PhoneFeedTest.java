@@ -12,6 +12,30 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PhoneFeedTest {
+    @Test public void restoreOnlyInflatesThroughTheVisibleRows(){
+        org.junit.Assert.assertEquals(45,PhoneFeed.eagerEnd(0,39,true,false,1,79));
+        org.junit.Assert.assertEquals(91,PhoneFeed.eagerEnd(40,79,true,false,2,119));
+        org.junit.Assert.assertEquals(40,PhoneFeed.eagerEnd(0,-1,true,false,1,40));
+        org.junit.Assert.assertEquals(12,PhoneFeed.eagerEnd(0,-1,false,true,1,40));
+    }
+
+    @Test public void appendedCardsKeepEarlierBrandingUntilRecycled(){
+        PhoneFeed.Branding requests=new PhoneFeed.Branding();
+        io.reactivex.disposables.Disposable first=io.reactivex.disposables.Disposables.empty();
+        io.reactivex.disposables.Disposable second=io.reactivex.disposables.Disposables.empty();
+        requests.add(0,40,first);
+        requests.add(0,80,second);
+        org.junit.Assert.assertFalse(first.isDisposed());
+        requests.add(40,120,io.reactivex.disposables.Disposables.empty());
+        org.junit.Assert.assertTrue(first.isDisposed());
+        org.junit.Assert.assertFalse(second.isDisposed());
+        requests.dispose();
+        org.junit.Assert.assertTrue(second.isDisposed());
+        io.reactivex.disposables.Disposable late=io.reactivex.disposables.Disposables.empty();
+        requests.add(40,120,late);
+        org.junit.Assert.assertTrue(late.isDisposed());
+    }
+
     private static <T>T fixture(Class<T> type,java.lang.reflect.InvocationHandler handler){
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},handler));
     }
@@ -73,6 +97,23 @@ public class PhoneFeedTest {
         feed.reset();
         feed.offer(first);
         assertTrue(feed.more(17));
+    }
+    @Test public void exhaustedPlaylistCursorKeepsEarlierMatches(){
+        ContentService api=fixture(ContentService.class,(o,m,a)->{
+            assertEquals("continueFeed",m.getName());
+            return null;
+        });
+        List<MediaItem> rows=PhoneFeed.playlists(api,group("Concerts","cursor"),"concert");
+        assertEquals(1,rows.size());
+        assertEquals("Concerts",rows.get(0).getTitle());
+    }
+    @Test(expected=IllegalStateException.class)
+    public void playlistFetchFailureStillReachesRetry(){
+        ContentService api=fixture(ContentService.class,(o,m,a)->{
+            assertEquals("continueFeed",m.getName());
+            throw new IllegalStateException("Page unavailable");
+        });
+        PhoneFeed.playlists(api,group("Concerts","cursor"),"concert");
     }
     @Test public void playlistSearchIncludesLaterGroups(){
         ContentService api=fixture(ContentService.class,(o,m,a)->group("Acoustic sessions","cursor"));

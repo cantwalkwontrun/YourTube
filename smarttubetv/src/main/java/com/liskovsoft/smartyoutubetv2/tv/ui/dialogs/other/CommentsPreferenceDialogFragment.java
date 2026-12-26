@@ -233,7 +233,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             choices.add("Share");
             actions.add(() -> {
                 try {
-                    context.startActivity(Intent.createChooser(share, "Share comment"));
+                    context.startActivity(Intent.createChooser(share, "Share comment").addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION));
                 } catch (android.content.ActivityNotFoundException e) {
                     Toast.makeText(context, "Sharing unavailable", Toast.LENGTH_SHORT).show();
                 }

@@ -76,13 +76,6 @@ public class SidebarService implements ProfileChangeListener {
                 mIsSettingsSectionEnabled = true; // prevent Settings lock
             }
 
-            //Video item = new Video();
-            //item.sectionId = sectionId;
-            //
-            //if (mPinnedItems.contains(item)) { // don't reorder if item already exists
-            //    return;
-            //}
-
             Video section = Helpers.findFirst(mPinnedItems, item -> item != null && item.sectionId == sectionId);
 
             if (section != null) { // don't reorder if item already exists
@@ -92,13 +85,18 @@ public class SidebarService implements ProfileChangeListener {
             Video item = new Video();
             item.sectionId = sectionId;
 
-            int index = getDefaultSectionIndex(sectionId);
-
-            if (index == -1 || index > mPinnedItems.size()) {
-                mPinnedItems.add(item);
-            } else {
-                mPinnedItems.add(index, item);
+            // Hidden destinations occupy no slots. Insert before the next visible
+            // standard section without rearranging custom pins or renamed rows.
+            int rank = getDefaultSectionIndex(sectionId);
+            int index = Math.min(rank, mPinnedItems.size());
+            if (useTvLayout()) {
+                index = 0;
+                for (Video pinned : mPinnedItems) {
+                    if (pinned != null && pinned.sectionId != -1 && getDefaultSectionIndex(pinned.sectionId) > rank) break;
+                    index++;
+                }
             }
+            mPinnedItems.add(index, item);
         } else {
             Helpers.removeIf(mPinnedItems, item -> item == null || item.sectionId == sectionId);
         }
@@ -111,18 +109,12 @@ public class SidebarService implements ProfileChangeListener {
     }
 
     private int getDefaultSectionIndex(int sectionId) {
-        int index = -1;
-
-        Collection<Integer> values = mDefaultSections.values();
-
-        for (int item : values) {
+        int index = 0;
+        for (int id : mDefaultSections.values()) {
+            if (id == sectionId) return index;
             index++;
-            if (item == sectionId) {
-                break;
-            }
         }
-
-        return index;
+        return Integer.MAX_VALUE;
     }
 
     /**
@@ -256,7 +248,27 @@ public class SidebarService implements ProfileChangeListener {
         mDefaultSections.put(R.string.header_settings, MediaGroup.TYPE_SETTINGS);
     }
 
+    public static boolean defaultTvSection(int id) {
+        return id == MediaGroup.TYPE_HOME || id == MediaGroup.TYPE_SUBSCRIPTIONS ||
+                id == MediaGroup.TYPE_HISTORY || id == MediaGroup.TYPE_USER_PLAYLISTS ||
+                id == MediaGroup.TYPE_SETTINGS;
+    }
+
+    private boolean useTvLayout() {
+        return "app.yourtube.tv".equals(mContext.getPackageName()) && !GeneralData.instance(mContext).isChildModeEnabled();
+    }
+
     private void initPinnedItems() {
+        if (useTvLayout()) {
+            for (int id : mDefaultSections.values()) {
+                if (!defaultTvSection(id)) continue;
+                Video item = new Video();
+                item.sectionId = id;
+                mPinnedItems.add(item);
+            }
+            persistState();
+            return;
+        }
         for (int sectionId : mDefaultSections.values()) {
             // Hidden sections
             enableSection(sectionId, !Helpers.equalsAny(sectionId, new int[] {

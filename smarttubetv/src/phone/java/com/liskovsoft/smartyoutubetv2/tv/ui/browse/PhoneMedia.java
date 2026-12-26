@@ -27,6 +27,8 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     }
     static final int ID=64021;
     private static final String CHANNEL="yourtube.playback";
+    // PendingIntent matching ignores token extras. Keep old buttons bound to their own session.
+    private final String buttonIdentity=CHANNEL+"."+java.util.UUID.randomUUID();
     private final Context app;
     private final MediaSessionCompat session;
     private final MediaSession.Token token;
@@ -112,7 +114,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         Glide.with(app).asBitmap().load(url).centerCrop().into(target);
     }
     private PendingIntent command(int action){
-        Intent intent=new Intent(app,PhoneMediaButton.class)
+        Intent intent=new Intent(app,PhoneMediaButton.class).setAction(buttonIdentity)
             .putExtra("token",token).putExtra("action",action);
         return PendingIntent.getBroadcast(app,action,intent,pendingFlags());
     }

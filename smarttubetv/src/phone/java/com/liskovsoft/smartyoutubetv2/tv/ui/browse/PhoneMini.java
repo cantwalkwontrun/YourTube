@@ -20,7 +20,7 @@ final class PhoneMini extends FrameLayout {
     private boolean revealed,lastPlaying;
     private final TextureView picture;
     private final LinearLayout controls;
-    private final ImageView close,toggle;
+    private final ImageView close,toggle,full;
     private final View progress;
     private final Runnable expand;
     private SimpleExoPlayer engine;
@@ -51,7 +51,9 @@ final class PhoneMini extends FrameLayout {
                             && Math.hypot(downX-tapX,downY-tapY)<=ViewConfiguration.get(context).getScaledDoubleTapSlop();
                     lastTap=-1;
                     // The first tap may have revealed a control beneath the second.
-                    if(secondTap || !revealed)return true;
+                    if(secondTap)return true;
+                    if(!revealed && (event.getX()<full.getLeft() || event.getX()>=full.getRight()
+                            || event.getY()>=full.getBottom()))return true;
                 }
                 if(event.getActionMasked()==MotionEvent.ACTION_MOVE && moved(event)){
                     claimDrag();
@@ -85,8 +87,9 @@ final class PhoneMini extends FrameLayout {
         panel.addView(progress,bar);
         close=button(R.drawable.phone_mini_close,"Close player",this::stop);
         overlay.addView(close,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.END));
-        ImageView full=button(R.drawable.phone_mini_expand,"Expand player",expand);
-        overlay.addView(full,new LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.START));
+        full=button(R.drawable.phone_mini_expand,"Expand player",expand);
+        full.setBackgroundColor(0x66000000);
+        panel.addView(full,new LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START));
         panel.setOnClickListener(v->reveal(!revealed || active!=null && !active.getPlayWhenReady()));
         panel.setOnTouchListener(this::touch);
     }
@@ -176,11 +179,13 @@ final class PhoneMini extends FrameLayout {
         float x=pip?0:left?dp(8):getWidth()-panel.getWidth()-dp(8);
         float y=pip?0:top?insetTop+dp(8):getHeight()-insetBottom-panel.getHeight()-dp(8);
         // Layout passes from progress and metadata must not interrupt a corner snap.
-        if(!animate && x==snapX && y==snapY)return;
-        snapX=x;snapY=y;
+        // Cache translations so a relayout in RTL still anchors to the physical corner.
+        float tx=x-panel.getLeft(),ty=y-panel.getTop();
+        if(!animate && tx==snapX && ty==snapY)return;
+        snapX=tx;snapY=ty;
         panel.animate().cancel();
-        if(animate && YourTubeMotion.enabled(this))panel.animate().x(x).y(y).setDuration(180).start();
-        else {panel.setX(x);panel.setY(y);}
+        if(animate && YourTubeMotion.enabled(this))panel.animate().translationX(tx).translationY(ty).setDuration(180).start();
+        else {panel.setTranslationX(tx);panel.setTranslationY(ty);}
     }
     Rect destination(int width,int height,int start,int end){
         int card=Math.min(dp(270),Math.max(dp(166),Math.round(width*.535f)));
@@ -197,6 +202,11 @@ final class PhoneMini extends FrameLayout {
         panel.getLayoutParams().width=card;
         panel.getLayoutParams().height=video;
         picture.getLayoutParams().height=video;
+        // Keep the two rows separate even in a short split-screen window.
+        int upper=Math.min(dp(48),video/2);
+        full.getLayoutParams().height=upper;
+        close.getLayoutParams().height=Math.min(dp(44),upper);
+        controls.getLayoutParams().height=Math.min(dp(48),video-upper);
         super.onMeasure(w,h);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
@@ -230,7 +240,8 @@ final class PhoneMini extends FrameLayout {
             if(!pip)YourTubeMotion.enter(overlay,0);
             fit();
         }
-        panel.setContentDescription("Player controls for "+video.getTitle());
+        String label="Player controls for "+video.getTitle();
+        if(!label.contentEquals(panel.getContentDescription()==null?"":panel.getContentDescription()))panel.setContentDescription(label);
         updateControls();
     }
     private void updateControls(){
@@ -250,12 +261,18 @@ final class PhoneMini extends FrameLayout {
     }
     View pictureView(){return picture;}
     void pip(boolean enabled){
+        // A system PiP transition can interrupt a drag before UP or CANCEL.
+        lastTap=-1;
+        secondTap=drag=false;
+        panel.animate().cancel();
+        snapX=snapY=Float.NaN;
         pip=enabled;
         removeCallbacks(fade);
         overlay.animate().cancel();
         overlay.setVisibility(enabled?GONE:VISIBLE);
         if(!enabled)reveal(true);
         progress.setVisibility(enabled?GONE:VISIBLE);
+        full.setVisibility(enabled?GONE:VISIBLE);
 
         panel.setClipToOutline(!enabled);
         requestLayout();
@@ -279,6 +296,7 @@ final class PhoneMini extends FrameLayout {
         engine=null;active=null;
     }
     void hide(){
+        if(active==null && engine==null && getVisibility()==GONE)return;
         lastTap=-1;secondTap=drag=false;
         panel.animate().cancel();
         overlay.animate().cancel();

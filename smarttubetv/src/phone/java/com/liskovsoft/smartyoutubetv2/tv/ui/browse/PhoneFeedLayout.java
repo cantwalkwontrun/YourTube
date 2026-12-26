@@ -21,9 +21,13 @@ final class PhoneFeedLayout extends LinearLayout {
         int width=MeasureSpec.getSize(widthSpec);
         columns=1;
         if(MeasureSpec.getMode(widthSpec)==MeasureSpec.EXACTLY){
-            for(int i=0;i<getChildCount();i++){
-                if(getChildAt(i).getLayoutParams() instanceof Card){
-                    columns=Math.max(1,width/Math.round(360*getResources().getDisplayMetrics().density));
+            // Compact feeds have no Card children. Avoid scanning the entire list
+            // on every append when the screen cannot fit a grid anyway.
+            int capacity=width/Math.max(1,Math.round(360*getResources().getDisplayMetrics().density));
+            for(int i=0,n=getChildCount();capacity>1 && i<n;i++){
+                View child=getChildAt(i);
+                if(child.getVisibility()!=GONE && child.getLayoutParams() instanceof Card){
+                    columns=capacity;
                     break;
                 }
             }
@@ -38,25 +42,31 @@ final class PhoneFeedLayout extends LinearLayout {
     }
 
     private int rows(int width,boolean measure){
-        int y=0;
-        for(int i=0;i<getChildCount();){
-            boolean card=getChildAt(i).getLayoutParams() instanceof Card;
-            int count=card?columns:1;
-            int height=0;
-            for(int col=0;col<count && i<getChildCount();col++,i++){
-                View child=getChildAt(i);
-                if(card && !(child.getLayoutParams() instanceof Card))break;
-                int index=getLayoutDirection()==LAYOUT_DIRECTION_RTL?count-1-col:col;
-                int left=index*width/count,right=(index+1)*width/count;
-                if(measure){
-                    int h=child.getLayoutParams().height;
-                    child.measure(MeasureSpec.makeMeasureSpec(right-left,MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(Math.max(0,h),h<0?MeasureSpec.UNSPECIFIED:MeasureSpec.EXACTLY));
-                }else child.layout(left,y,right,y+child.getMeasuredHeight());
-                height=Math.max(height,child.getMeasuredHeight());
+        boolean rtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
+        int y=0,col=0,height=0;
+        for(int i=0,n=getChildCount();i<n;i++){
+            View child=getChildAt(i);
+            if(child.getVisibility()==GONE)continue;
+            android.view.ViewGroup.LayoutParams params=child.getLayoutParams();
+            int count=params instanceof Card?columns:1;
+            // A full-width action starts a new row even after a partial card row.
+            if(count==1 && col>0){
+                y+=height;
+                col=height=0;
             }
-            y+=height;
+            int index=rtl?count-1-col:col;
+            int left=index*width/count,right=(index+1)*width/count;
+            if(measure){
+                int h=params.height;
+                child.measure(MeasureSpec.makeMeasureSpec(right-left,MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(Math.max(0,h),h<0?MeasureSpec.UNSPECIFIED:MeasureSpec.EXACTLY));
+            }else child.layout(left,y,right,y+child.getMeasuredHeight());
+            height=Math.max(height,child.getMeasuredHeight());
+            if(++col==count){
+                y+=height;
+                col=height=0;
+            }
         }
-        return y;
+        return y+height;
     }
 }

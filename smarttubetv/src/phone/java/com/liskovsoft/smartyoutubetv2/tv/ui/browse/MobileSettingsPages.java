@@ -48,7 +48,21 @@ final class MobileSettingsPages extends Dialog {
         getWindow().setWindowAnimations(0);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
-    void root(View view){stack.push(view);container.addView(view);show();YourTubeMotion.enter(view,dp(12));}
+    void root(View view){
+        focusControls(view);
+        stack.push(view);container.addView(view);show();YourTubeMotion.enter(view,dp(12));
+    }
+    // Include clickable controls supplied by individual settings pages.
+    private void focusControls(View view){
+        if(view.isClickable() && view.hasOnClickListeners() && !(view instanceof EditText)){
+            PhoneMotion.responsive(view);
+            return;
+        }
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)focusControls(group.getChildAt(i));
+        }
+    }
     void describe(String key,String text){descriptions.put(title(key),text);}
     private int dp(int value){return Math.round(value*getContext().getResources().getDisplayMetrics().density);}
     @Override public void onBackPressed(){
@@ -90,6 +104,7 @@ final class MobileSettingsPages extends Dialog {
             wrap.addView(reset,-1,-2);
         }
         scroll.addView(wrap,-1,-2);page.addView(scroll,-1,-1);
+        focusControls(page);
         stack.push(page);container.removeAllViews();container.addView(page);
         if(!replace)YourTubeMotion.enter(page,dp(12));
         else scroll.post(()->scroll.scrollTo(0,y));

@@ -304,7 +304,7 @@ public final class RepoUpdates {
         }
     }
     private static void installFailed(Context app) {
-        Toast.makeText(app,"Update cancelled or unavailable. Check for updates to retry.",Toast.LENGTH_LONG).show();
+        Toast.makeText(app,"Update cancelled or unavailable. Return to Settings and choose Verify online and install to retry.",Toast.LENGTH_LONG).show();
     }
     public static final class InstallResult extends BroadcastReceiver {
         @Override public void onReceive(Context context,Intent result) {
@@ -329,7 +329,7 @@ public final class RepoUpdates {
         }
         try {
             if (Build.VERSION.SDK_INT>=26 && !host.getPackageManager().canRequestPackageInstalls()) {
-                Toast.makeText(host,"Allow YourTube, then choose Check for updates again.",Toast.LENGTH_LONG).show();
+                Toast.makeText(host,"Allow YourTube, then choose Verify online and install again.",Toast.LENGTH_LONG).show();
                 host.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+host.getPackageName())),new android.os.Bundle());
                 return;
             }

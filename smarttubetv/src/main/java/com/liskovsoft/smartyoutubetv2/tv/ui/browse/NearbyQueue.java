@@ -8,8 +8,32 @@ import org.json.*;
 final class NearbyQueue {
     private String lastId, lastError;
 
+    static String confirmation(JSONObject command,JSONObject reply){
+        String op=command.optString("op");
+        if(op.isEmpty() || !op.equals(reply.optString("ack")) || reply.has("error"))return null;
+        switch(command.optString("action")){
+            case "add":return "Added to queue";
+            case "first":return "Playing next";
+            case "edit":case "editRow":return command.optLong("value",-1)==0?"Removed from queue":null;
+            case "clearQueue":return "Queue cleared";
+            case "clearUpcoming":return "Upcoming videos cleared";
+            default:return null;
+        }
+    }
+
     static boolean transport(String action){
         return "play".equals(action) || "pause".equals(action) || "seek".equals(action) || "next".equals(action);
+    }
+
+    // A socket can stall for several seconds without reconnecting. Do not send a burst
+    // of old button taps after it recovers, or navigate on the way to disconnecting.
+    static JSONObject nextPending(java.util.Queue<JSONObject> commands,long now,boolean remoteAllowed){
+        JSONObject cmd;
+        while((cmd=commands.peek())!=null && "remote".equals(cmd.optString("action"))){
+            if(remoteAllowed && NearbyVolume.fresh(now,cmd.optLong("queuedAt",-1)))break;
+            commands.remove();
+        }
+        return cmd;
     }
 
     static void expirePlayback(java.util.Queue<JSONObject> commands){
@@ -19,7 +43,7 @@ final class NearbyQueue {
             // A lost receipt may require a retry, but the launch gesture is no longer fresh.
             cmd.remove("showTv");
             String action=cmd.optString("action");
-            if(transport(action) || "open".equals(action) || "openRow".equals(action) ||
+            if("remote".equals(action) || transport(action) || "open".equals(action) || "openRow".equals(action) ||
                     "clearQueue".equals(action) || "clearUpcoming".equals(action))pending.remove();
         }
     }

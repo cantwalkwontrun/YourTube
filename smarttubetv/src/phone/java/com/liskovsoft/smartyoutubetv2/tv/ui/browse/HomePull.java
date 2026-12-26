@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.os.SystemClock;
 import android.view.*;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 import android.animation.ObjectAnimator;
 import android.widget.ImageView;
@@ -43,7 +44,7 @@ final class HomePull extends FrameLayout {
     private final float threshold;
     private float x,y;
     private int startTab=-1;
-    private boolean swiping;
+    private boolean swiping,checkingRail;
     private boolean eligible,dragging,refreshing;
     private long started;
     private final Runnable hide=this::finishRefresh;
@@ -73,25 +74,52 @@ final class HomePull extends FrameLayout {
         addView(scroll,new LayoutParams(-1,-1));
     }
 
+    // Follow the initial touch through translated and scrolled containers. A
+    // Profile row can move in the physical scroll direction regardless of RTL.
+    private static boolean railCanScroll(ViewGroup parent,float x,float y,int direction){
+        x+=parent.getScrollX();
+        y+=parent.getScrollY();
+        for(int i=parent.getChildCount()-1;i>=0;i--){
+            View child=parent.getChildAt(i);
+            if(child.getVisibility()!=VISIBLE)continue;
+            float localX=x-child.getX(),localY=y-child.getY();
+            if(localX<0 || localY<0 || localX>=child.getWidth() || localY>=child.getHeight())continue;
+            if(child instanceof HorizontalScrollView)return child.canScrollHorizontally(direction);
+            return child instanceof ViewGroup && railCanScroll((ViewGroup)child,localX,localY,direction);
+        }
+        return false;
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 eligible=home.visible() && !scroll.canScrollVertically(-1);
                 x=event.getX();y=event.getY();
+                checkingRail=true;
                 float edge=threshold/4;
                 startTab=x>edge && x<getWidth()-edge && !refreshing?home.tab():-1;
                 break;
             case MotionEvent.ACTION_MOVE:
                 float dy=event.getY()-y, dx=Math.abs(event.getX()-x);
-                if(startTab>=0){
+                if(checkingRail){
                     if(dx>slop && dx>Math.abs(dy)*1.6f){
-                        eligible=false;
+                        checkingRail=eligible=false;
+                        if(railCanScroll(this,x,y,event.getX()<x?1:-1)){
+                            // Keep this gesture on the row, including a diagonal
+                            // first move that the vertical ScrollView could claim.
+                            startTab=-1;
+                            scroll.requestDisallowInterceptTouchEvent(true);
+                            return false;
+                        }
+                        // A Profile opened from the header has no tab index.
+                        // Its horizontal lists still own diagonal swipes.
+                        if(startTab<0)return false;
                         swiping=true;
                         scroll.animate().cancel();
                         scroll.setTranslationY(0);
                         return true;
                     }
-                    if(Math.abs(dy)>slop)startTab=-1;
+                    if(Math.abs(dy)>slop){checkingRail=false;startTab=-1;}
                 }
                 if(!eligible) break;
                 if(dy < -slop || dx>Math.max(slop,dy) || scroll.canScrollVertically(-1) || !home.visible()){
@@ -103,7 +131,7 @@ final class HomePull extends FrameLayout {
                     return true;
                 }
                 break;
-            default: eligible=false;startTab=-1;
+            default: checkingRail=eligible=false;startTab=-1;
         }
         return false;
     }
@@ -113,10 +141,11 @@ final class HomePull extends FrameLayout {
     @Override public boolean onTouchEvent(MotionEvent e){
         if(swiping){
             float dx=e.getX()-x;
-            int target=startTab+(dx<0?1:-1);
+            int step=dx<0?1:-1;
+            int target=startTab+(getLayoutDirection()==LAYOUT_DIRECTION_RTL?-step:step);
             boolean allowed=target>=0 && target<home.tabCount() && home.tab()==startTab;
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE && e.getPointerCount()==1){
-                if(allowed && com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(this))
+                if(allowed && YourTubeMotion.enabled(this))
                     scroll.setTranslationX(dx*.25f);
                 else scroll.setTranslationX(0);
                 return true;
@@ -127,7 +156,7 @@ final class HomePull extends FrameLayout {
                 && Math.abs(dx)>=threshold*.75f && Math.abs(dx)>Math.abs(e.getY()-y)*1.4f;
             if(change)home.selectTab(target);
             scroll.animate().cancel();
-            if(com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(this)){
+            if(YourTubeMotion.enabled(this)){
                 if(change)scroll.setTranslationX(Math.copySign(threshold*.4f,-dx));
                 scroll.animate().translationX(0).setDuration(165)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
@@ -180,7 +209,7 @@ final class HomePull extends FrameLayout {
     private void settle(float offset){
         scroll.animate().cancel();
         if(scroll.getTranslationY()==offset)return;
-        if(com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(this))
+        if(YourTubeMotion.enabled(this))
             scroll.animate().translationY(offset).setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).setDuration(175).start();
         else scroll.setTranslationY(offset);
     }
@@ -190,7 +219,7 @@ final class HomePull extends FrameLayout {
     }
 
     void reset(){
-        dragging=eligible=swiping=false;
+        checkingRail=dragging=eligible=swiping=false;
         startTab=-1;
         scroll.setTranslationX(0);
         finishRefresh();

@@ -4,4 +4,10 @@
     <string name="yt_channel_more">…المزيد</string>
     <string name="yt_channel_subscribed">مشترك</string>
     <string name="yt_channel_subscribe">اشتراك</string>
+    <string name="yt_channel_subscribing">جارٍ الاشتراك…</string>
+    <string name="yt_channel_unsubscribing">جارٍ إلغاء الاشتراك…</string>
+    <string name="yt_cast_retry_details">"تعذّر تحميل التفاصيل. انقر لإعادة المحاولة"</string>
+    <string name="yt_cast_no_description">"لا يوجد وصف"</string>
+    <string name="yt_cast_description_more">"الوصف  ·  عرض المزيد"</string>
+    <string name="yt_cast_description_less">"الوصف  ·  عرض أقل"</string>
 </resources>

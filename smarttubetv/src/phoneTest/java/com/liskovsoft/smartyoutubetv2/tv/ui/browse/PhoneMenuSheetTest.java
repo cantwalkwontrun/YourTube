@@ -41,9 +41,66 @@ public class PhoneMenuSheetTest {
     }
 
     private void send(int action, int y) {
-        MotionEvent event = MotionEvent.obtain(0, time += 20, action, 160, y, 0);
+        send(action, 160, y);
+    }
+
+    private void send(int action, int x, int y) {
+        MotionEvent event = MotionEvent.obtain(0, time += 20, action, x, y, 0);
         sheet.dispatchTouchEvent(event);
         event.recycle();
+    }
+
+    @Test public void horizontalSwipeInsideOneRowCancelsTheActionAndLeavesSheetOpen() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 70, 40);
+        send(MotionEvent.ACTION_MOVE, 180, 40);
+        send(MotionEvent.ACTION_UP, 270, 40);
+        send(MotionEvent.ACTION_DOWN, 270, 40);
+        send(MotionEvent.ACTION_UP, 70, 40);
+        send(MotionEvent.ACTION_DOWN, 70, 40);
+        send(MotionEvent.ACTION_MOVE, 180, 40);
+        send(MotionEvent.ACTION_UP, 70, 40);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(0, dismissals);
+        assertEquals(0f, list.getTranslationY(), 0f);
+
+        send(MotionEvent.ACTION_DOWN, 70, 40);
+        send(MotionEvent.ACTION_UP, 72, 41);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, clicks);
+    }
+
+    private void secondPointer(View target, int action) {
+        MotionEvent.PointerProperties[] ids = new MotionEvent.PointerProperties[2];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+        for (int i = 0; i < 2; i++) {
+            ids[i] = new MotionEvent.PointerProperties();
+            ids[i].id = i;
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = 160;
+            coords[i].y = 40 + i * 64;
+        }
+        MotionEvent event = MotionEvent.obtain(0, time += 20,
+                action | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, ids, coords,
+                0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try { target.dispatchTouchEvent(event); }
+        finally { event.recycle(); }
+    }
+
+    @Test public void secondFingerCancelsBothMenuActionsUntilFreshTap() {
+        layout(4);
+        send(MotionEvent.ACTION_DOWN, 40);
+        secondPointer(sheet, MotionEvent.ACTION_POINTER_DOWN);
+        secondPointer(sheet, MotionEvent.ACTION_POINTER_UP);
+        send(MotionEvent.ACTION_UP, 40);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(0, clicks);
+        assertEquals(0, dismissals);
+        send(MotionEvent.ACTION_DOWN, 40);
+        send(MotionEvent.ACTION_UP, 40);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, clicks);
     }
 
     @Test public void dragFromActionCancelsItsClick() {
@@ -147,6 +204,41 @@ public class PhoneMenuSheetTest {
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals(0, clicks);
         assertEquals(0, dismissals);
+    }
+
+    @Test public void touchingGripAndHeaderTogetherCancelsTheSharedDrag() {
+        layout(4);
+        list.setMotionEventSplittingEnabled(true);
+        View.OnTouchListener drag = PhoneMotion.dragSheet(list, 48, 140, () -> dismissals++);
+        list.getChildAt(0).setOnTouchListener(drag);
+        list.getChildAt(1).setOnTouchListener(drag);
+        MotionEvent down = MotionEvent.obtain(0, time += 20, MotionEvent.ACTION_DOWN, 160, 40, 0);
+        try { list.dispatchTouchEvent(down); }
+        finally { down.recycle(); }
+        secondPointer(list, MotionEvent.ACTION_POINTER_DOWN);
+        secondPointer(list, MotionEvent.ACTION_POINTER_UP);
+        MotionEvent up = MotionEvent.obtain(0, time += 20, MotionEvent.ACTION_UP, 160, 180, 0);
+        try { list.dispatchTouchEvent(up); }
+        finally { up.recycle(); }
+        assertEquals(0, dismissals);
+        assertEquals(0, clicks);
+        assertEquals(0f, list.getTranslationY(), 0f);
+    }
+
+    @Test public void switchingFingersOnHeaderDoesNotDismiss() {
+        layout(4);
+        View handle = list.getChildAt(0);
+        handle.setOnTouchListener(PhoneMotion.dragSheet(list, 48, 140, () -> dismissals++));
+        MotionEvent down = MotionEvent.obtain(0, time += 20, MotionEvent.ACTION_DOWN, 160, 40, 0);
+        handle.dispatchTouchEvent(down);
+        down.recycle();
+        secondPointer(handle, MotionEvent.ACTION_POINTER_DOWN);
+        MotionEvent up = MotionEvent.obtain(0, time += 20, MotionEvent.ACTION_UP, 160, 104, 0);
+        handle.dispatchTouchEvent(up);
+        up.recycle();
+        assertEquals(0, dismissals);
+        assertEquals(0, clicks);
+        assertEquals(0f, list.getTranslationY(), 0f);
     }
 
     @Test public void headerDragUsesReleasePosition() {

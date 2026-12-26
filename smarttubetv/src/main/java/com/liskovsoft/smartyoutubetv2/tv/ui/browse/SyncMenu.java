@@ -295,14 +295,17 @@ public final class SyncMenu {
             List<String> ids=NearbyPair.peers();
             if(ids.isEmpty())return this::pairMenu;
             String[] names=new String[ids.size()];
-            for(int i=0;i<ids.size();i++)names[i]=NearbyPair.label(ids.get(i))+"   ·   "+ids.get(i).substring(0,6);
+            for(int i=0;i<ids.size();i++)names[i]=deviceLabel(ids.get(i));
             return ()->dialog("Paired devices").setItems(names,(d,i)->peer(ids.get(i))).setBackAction(this::menu).show();
         });
     }
+    private static String deviceLabel(String id){
+        return NearbyPair.label(id)+"   ·   "+id.substring(0,6);
+    }
     private void peer(String id){
-        String name=NearbyPair.label(id);
+        String name=deviceLabel(id);
         String[] actions={"Send settings","Receive settings","Sync changes","Choose what to sync","Forget device"};
-        dialog(name+"   ·   "+id.substring(0,6)).setMessage("Paired. Send or receive to copy current settings. Sync changes transfers edits since pairing.")
+        dialog(name).setMessage("Paired. Send or receive to copy current settings. Sync changes transfers edits since pairing.")
             .setItems(actions,(d,i)->{
                 if(!alive())return;
                 if(i==3){categories(0);return;}

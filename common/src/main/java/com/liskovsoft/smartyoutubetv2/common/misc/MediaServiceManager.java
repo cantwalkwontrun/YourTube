@@ -382,14 +382,18 @@ public class MediaServiceManager implements OnAccountChange {
     }
 
     public void applyHistoryState(Account account, int state) {
-        if (account != getSelectedAccount()) return;
+        long revision = historyRevision();
+        if (!sameHistoryProfile(account, getSelectedAccount(), revision)) return;
         historyProfile = AppPrefs.accountKey(account);
         Object request = new Object();
         historyRequest = request;
         if (state == GeneralData.HISTORY_ENABLED) {
             if (account == null) return;
             RxHelper.runAsyncUser(() -> {
-                if (request == historyRequest && account == getSelectedAccount()) mContentService.resumeHistoryFor(account);
+                Account current = getSelectedAccount();
+                if (request == historyRequest && sameHistoryProfile(account, current, revision)) {
+                    mContentService.resumeHistoryFor(current);
+                }
             });
         } else if (state == GeneralData.HISTORY_DISABLED) {
             // Local pause must never disable watch history on other clients.
@@ -415,10 +419,14 @@ public class MediaServiceManager implements OnAccountChange {
     }
 
     public void confirmClearSearchHistory(Context context, Runnable onSuccess) {
+        confirmClearSearchHistory(context, historyRevision(), onSuccess);
+    }
+
+    public void confirmClearSearchHistory(Context context, long revision, Runnable onSuccess) {
         Account owner = getSelectedAccount();
+        if (revision != historyRevision()) return;
         String warning = owner == null ? "Delete this profile's saved searches on this TV?" :
                 "Delete this profile's saved searches on this TV and in the signed-in YouTube account?";
-        long revision = historyRevision();
         com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.showConfirmationDialog(context, warning,
                 () -> clearSearchHistory(context, owner, revision, onSuccess));
     }
@@ -438,8 +446,15 @@ public class MediaServiceManager implements OnAccountChange {
         });
     }
 
-    public void removeSearchTag(String tag) {
-        RxHelper.runAsyncUser(() -> mContentService.removeSearchTag(tag));
+    public void removeSearchTag(String tag, long revision) {
+        Account owner = getSelectedAccount();
+        if (revision != historyRevision()) return;
+        RxHelper.runAsyncUser(() -> {
+            // Selection swaps the local search store under this same lock.
+            synchronized (mSignInService) {
+                if (sameHistoryProfile(owner, getSelectedAccount(), revision)) mContentService.removeSearchTag(tag);
+            }
+        });
     }
 
     public void updateHistory(Video video, long positionMs) {
@@ -452,6 +467,7 @@ public class MediaServiceManager implements OnAccountChange {
         }
 
         // Account selection can advance before the main thread reloads local history.
+        long revision = historyRevision();
         Account account = getSelectedAccount();
         if (!java.util.Objects.equals(expectedProfile, AppPrefs.accountKey(account))) return;
 
@@ -464,10 +480,10 @@ public class MediaServiceManager implements OnAccountChange {
         }
 
         mHistoryWrites.enqueue(video.videoId, Observable.defer(() -> {
-            if (account != getSelectedAccount()) return Observable.<Void>empty();
+            if (!sameHistoryProfile(account, getSelectedAccount(), revision)) return Observable.<Void>empty();
             return historyObservable
-                    .doOnError(error -> { if (account == getSelectedAccount()) setHistoryBroken(true); })
-                    .doOnComplete(() -> { if (account == getSelectedAccount()) setHistoryBroken(false); });
+                    .doOnError(error -> { if (sameHistoryProfile(account, getSelectedAccount(), revision)) setHistoryBroken(true); })
+                    .doOnComplete(() -> { if (sameHistoryProfile(account, getSelectedAccount(), revision)) setHistoryBroken(false); });
         }));
     }
 

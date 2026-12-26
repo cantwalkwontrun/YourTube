@@ -65,7 +65,6 @@ public final class CastIcon extends View {
     }
 
     private void link(Object account,String action) {
-        boolean youtube="YouTube app only".equals(action);
         if (!(getContext() instanceof android.app.Activity)) return;
         android.app.Activity host=(android.app.Activity)getContext();
         if (com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) return;
@@ -73,13 +72,11 @@ public final class CastIcon extends View {
             RemoteController receiver=PlaybackPresenter.instance(host).getController(RemoteController.class);
             if (isAttachedToWindow() && !host.isFinishing() && !host.isDestroyed() &&
                     account==MediaServiceManager.instance().getSelectedAccount() &&
-                    canLink(youtube,NearbyLink.casting(),NearbyLink.retryPaused()) &&
+                    canLink(RemoteSetup.SHOW_CODE.equals(action),NearbyLink.casting(),NearbyLink.retryPaused()) &&
                     (receiver==null || !receiver.ownsReceiver()) &&
                     !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) {
                 if (RemoteSetup.SHOW_CODE.equals(action)) RemoteSetup.showCode(host);
-                else if ("Bluetooth".equals(action)) RemoteSetup.bluetooth(host);
-                else if (!youtube) NearbyLink.choose(host);
-                else new com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.RemoteControlSettingsPresenter(host).linkWithCode();
+                else NearbyLink.choose(host);
             }
         });
     }
@@ -88,9 +85,9 @@ public final class CastIcon extends View {
         return session!=null && account==currentAccount && session==currentSession;
     }
 
-    static boolean canLink(boolean youtube,boolean casting,boolean paused){
+    static boolean canLink(boolean newPairing,boolean casting,boolean paused){
         // A paused TV keeps the interrupted cast until it can resume or disconnect.
-        return !casting || (!youtube && paused);
+        return !casting || (!newPairing && paused);
     }
 
     static boolean shouldRetryNearby(boolean paused, boolean receiverOwned) {
@@ -109,7 +106,7 @@ public final class CastIcon extends View {
         if (NearbyLink.ownsNearby(receiver)) {
             Object session=NearbyLink.castSession();
             Object video=PlaybackPresenter.instance(ctx).getVideo();
-            new YourTubeDialog.Builder(ctx).setTitle("YourTube Mobile")
+            new YourTubeDialog.Builder(ctx).setTitle(com.liskovsoft.smartyoutubetv2.tv.R.string.app_name)
                 .setPositiveButton("Disconnect device",(d,i)->{
                     if (video==PlaybackPresenter.instance(ctx).getVideo() &&
                             canDisconnect(account,session,MediaServiceManager.instance().getSelectedAccount(),NearbyLink.castSession()))
@@ -127,11 +124,14 @@ public final class CastIcon extends View {
         if (receiver == null || !receiver.isCastConnected()) {
             if (!(ctx instanceof android.app.Activity) ||
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled()) return;
-            String[] actions={RemoteSetup.SHOW_CODE,NearbyLink.hasPeer(ctx)?
-                    "Manage remote":"Bluetooth","YouTube app only"};
+            if(!NearbyLink.hasPeer(ctx)){
+                link(account,RemoteSetup.SHOW_CODE);
+                return;
+            }
+            String[] actions={RemoteSetup.SHOW_CODE,"Manage remote"};
             new YourTubeDialog.Builder(ctx).setTitle("Connect a phone")
                     .setMessage(NearbyLink.online()?"YourTube remote is ready. Tap Cast on your phone.":
-                            "In YourTube on your phone or tablet, tap Cast and scan or enter the TV code.")
+                            "Tap Cast in YourTube on your phone or tablet to scan this TV.")
                     .setItemIcon(SettingsIcons::attach)
                     .setItems(actions,(dialog,which)->link(account,actions[which]))
                     .setNegativeButton("Close",null).show();

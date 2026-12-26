@@ -51,9 +51,17 @@ final class NearbyTargets {
         String[] result=new String[names.size()];
         for(int i=0;i<names.size();i++){
             String n=names.get(i);
-            int number=index.containsKey(n)?index.get(n)+1:1;
+            if(totals.get(n)==1){
+                result[i]=n;
+                continue;
+            }
+            // The dialog clips long names at the end. Keep the number visible and
+            // skip labels already used by a device with its own numbered name.
+            int number=index.containsKey(n)?index.get(n):0;
+            do{
+                result[i]="("+(++number)+") "+n;
+            }while(totals.containsKey(result[i]));
             index.put(n,number);
-            result[i]=totals.get(n)>1?n+" ("+number+")":n;
         }
         return result;
     }

@@ -5,12 +5,15 @@ import android.content.Context;
 
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.SignInService;
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.googlecommon.service.oauth.YouTubeAccount;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsFragment;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.BaseMenuPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.SectionMenuPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.GeneralSettingsPresenter;
@@ -27,9 +30,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
+import io.reactivex.subjects.PublishSubject;
 import io.reactivex.plugins.RxJavaPlugins;
 import io.reactivex.android.plugins.RxAndroidPlugins;
 import io.reactivex.schedulers.Schedulers;
@@ -57,6 +63,7 @@ public class HistoryPreferenceTest {
         SignInService accounts = (SignInService) Proxy.newProxyInstance(SignInService.class.getClassLoader(),
                 new Class[]{SignInService.class}, (proxy, method, args) -> {
                     if ("getSelectedAccount".equals(method.getName())) return selected[0];
+                    if ("selectionRevision".equals(method.getName())) return 0L;
                     if ("isSigned".equals(method.getName())) return selected[0] != null;
                     return null;
                 });
@@ -124,6 +131,51 @@ public class HistoryPreferenceTest {
             signIn.set(manager, previousSignIn);
             service.set(manager, original);
             RxJavaPlugins.reset();
+        }
+    }
+
+    @Test public void queuedHistorySurvivesMetadataRefreshButExpiresAfterReselection() throws Exception {
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(RuntimeEnvironment.getApplication());
+        MediaServiceManager manager = MediaServiceManager.instance();
+        Field service = MediaServiceManager.class.getDeclaredField("mItemService");
+        Field signIn = MediaServiceManager.class.getDeclaredField("mSignInService");
+        service.setAccessible(true);
+        signIn.setAccessible(true);
+        Object original = service.get(manager), previousSignIn = signIn.get(manager);
+        Account owner = YouTubeAccount.fromToken("fixture"), refreshed = YouTubeAccount.fromToken("fixture");
+        Field name = YouTubeAccount.class.getDeclaredField("mName");
+        name.setAccessible(true);
+        name.set(owner, "fixture");
+        name.set(refreshed, "fixture");
+        Account[] selected = {owner};
+        long[] revision = {0L};
+        List<Float> writes = new ArrayList<>();
+        AtomicReference<PublishSubject<Void>> active = new AtomicReference<>(PublishSubject.create());
+        try {
+            signIn.set(manager, Proxy.newProxyInstance(SignInService.class.getClassLoader(),
+                    new Class[]{SignInService.class}, (proxy, method, args) -> {
+                        if ("getSelectedAccount".equals(method.getName())) return selected[0];
+                        if ("selectionRevision".equals(method.getName())) return revision[0];
+                        return null;
+                    }));
+            service.set(manager, Proxy.newProxyInstance(MediaItemService.class.getClassLoader(),
+                    new Class[]{MediaItemService.class}, (proxy, method, args) ->
+                            active.get().doOnSubscribe(d -> writes.add((Float) args[1]))));
+            Video video = Video.from("abcdefghij1");
+            manager.updateHistory(video, 1000);
+            manager.updateHistory(video, 2000);
+            selected[0] = refreshed;
+            active.get().onComplete();
+            assertEquals(Arrays.asList(1f, 2f), writes);
+            active.set(PublishSubject.create());
+            manager.updateHistory(video, 3000);
+            manager.updateHistory(video, 4000);
+            revision[0] += 2;
+            active.get().onComplete();
+            assertEquals(Arrays.asList(1f, 2f, 3f), writes);
+        } finally {
+            signIn.set(manager, previousSignIn);
+            service.set(manager, original);
         }
     }
 
@@ -240,6 +292,32 @@ public class HistoryPreferenceTest {
         }
     }
 
+    @Test public void tagMenuCannotMutateAnotherSearchScreen() throws Exception {
+        androidx.fragment.app.FragmentActivity host = org.robolectric.Robolectric
+                .buildActivity(androidx.fragment.app.FragmentActivity.class).setup().get();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
+        // Borrow the blank fragment's host without starting a search or making network requests.
+        androidx.fragment.app.Fragment attached = new androidx.fragment.app.Fragment();
+        host.getSupportFragmentManager().beginTransaction().add(attached, "blank").commitNow();
+        SearchTagsFragment original = new SearchTagsFragment(), replacement = new SearchTagsFragment();
+        Object fragmentHost = org.robolectric.util.ReflectionHelpers.getField(attached, "mHost");
+        org.robolectric.util.ReflectionHelpers.setField(original, "mHost", fragmentHost);
+        org.robolectric.util.ReflectionHelpers.setField(replacement, "mHost", fragmentHost);
+        SearchPresenter presenter = SearchPresenter.instance(host);
+        presenter.setView(original);
+        org.junit.Assert.assertSame(original, presenter.getView());
+        Method target = SearchPresenter.class.getDeclaredMethod("searchMenuView", java.lang.ref.WeakReference.class, long.class);
+        target.setAccessible(true);
+        java.lang.ref.WeakReference<SearchTagsFragment> origin = new java.lang.ref.WeakReference<>(original);
+        long revision = MediaServiceManager.instance().historyRevision();
+        org.junit.Assert.assertNull(target.invoke(presenter, origin, revision - 1));
+        presenter.setView(replacement);
+        org.junit.Assert.assertSame(replacement, presenter.getView());
+        org.junit.Assert.assertNull(target.invoke(presenter, origin, revision));
+        org.robolectric.util.ReflectionHelpers.setField(replacement, "mHost", null);
+        org.junit.Assert.assertNull(target.invoke(presenter, origin, revision));
+    }
+
     @Test public void searchClearHonorsSelectionAcrossConfirmationDispatchAndRefresh() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(context);
@@ -261,6 +339,7 @@ public class HistoryPreferenceTest {
         Account[] selected = {first};
         long[] revision = {9L};
         List<Account> clears = new ArrayList<>(), finishes = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
         Runnable finish = () -> finishes.add(selected[0]);
         TestScheduler worker = new TestScheduler(), ui = new TestScheduler();
         try {
@@ -272,6 +351,11 @@ public class HistoryPreferenceTest {
                     }));
             content.set(manager, Proxy.newProxyInstance(ContentService.class.getClassLoader(),
                     new Class[]{ContentService.class}, (proxy, method, args) -> {
+                        if ("removeSearchTag".equals(method.getName())) {
+                            org.junit.Assert.assertTrue(Thread.holdsLock(signIn.get(manager)));
+                            removed.add((String) args[0]);
+                            return null;
+                        }
                         assertEquals("clearSearchHistoryFor", method.getName());
                         assertEquals(revision[0], ((Long) args[1]).longValue());
                         clears.add((Account) args[0]);
@@ -280,6 +364,7 @@ public class HistoryPreferenceTest {
             RxJavaPlugins.setIoSchedulerHandler(s -> worker);
             RxAndroidPlugins.setMainThreadSchedulerHandler(s -> ui);
             // A stale confirmation and an intervening switch away and back both expire.
+            manager.removeSearchTag("stale", revision[0]);
             confirm.invoke(manager, context, first, 7L, finish);
             confirm.invoke(manager, context, first, 9L, finish);
             revision[0] += 2;
@@ -287,11 +372,15 @@ public class HistoryPreferenceTest {
             ui.triggerActions();
             assertEquals(Collections.emptyList(), clears);
             assertEquals(Collections.emptyList(), finishes);
+            assertEquals(Collections.emptyList(), removed);
             // Metadata refreshes may replace the selected object without switching profiles.
+            manager.removeSearchTag("stale menu", revision[0] - 2);
+            manager.removeSearchTag("current", revision[0]);
             confirm.invoke(manager, context, first, revision[0], finish);
             selected[0] = refreshed;
             worker.triggerActions();
             org.junit.Assert.assertSame(refreshed, clears.get(0));
+            assertEquals(Collections.singletonList("current"), removed);
             selected[0] = first;
             ui.triggerActions();
             org.junit.Assert.assertSame(first, finishes.get(0));

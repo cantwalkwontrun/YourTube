@@ -96,13 +96,14 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
                 }, mSignInService.getSelectedAccount() == null
         ));
 
+        List<String> names = AccountSettingsPresenter.accountNames(accounts);
         int index = -1;
 
         for (Account account : accounts) {
             index++;
             CharSequence icon = Utils.icon(icons != null && accounts.size() == icons.size() ? icons.get(index) : null);
             optionItems.add(UiOptionItem.from(
-                    AccountSettingsPresenter.accountLabel(account, icon), option -> {
+                    AccountSettingsPresenter.accountLabel(names.get(index), icon), option -> {
                         selectAccount(account);
                         settingsPresenter.closeDialog();
                     }, account.isSelected()

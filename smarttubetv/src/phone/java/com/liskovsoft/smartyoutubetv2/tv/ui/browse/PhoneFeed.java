@@ -4,6 +4,7 @@ import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import io.reactivex.Observable;
+import io.reactivex.disposables.Disposable;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import java.util.*;
@@ -11,6 +12,36 @@ import java.util.*;
 /** One window of views per feed, with the remaining remote cursors held by its page. */
 final class PhoneFeed {
     static final int SIZE=40;
+
+    // Keep just the requests intersecting the retained window across Home appends.
+    static final class Branding implements Disposable {
+        private boolean disposed;
+        private final Map<Integer,Disposable> batches=new LinkedHashMap<>();
+        void add(int first,int end,Disposable next){
+            if(disposed){next.dispose();return;}
+            Iterator<Map.Entry<Integer,Disposable>> it=batches.entrySet().iterator();
+            while(it.hasNext()){
+                Map.Entry<Integer,Disposable> batch=it.next();
+                if(batch.getKey()<=first || batch.getKey()==end){
+                    batch.getValue().dispose();
+                    it.remove();
+                }
+            }
+            batches.put(end,next);
+        }
+        @Override public void dispose(){
+            for(Disposable batch:batches.values())batch.dispose();
+            disposed=true;
+            batches.clear();
+        }
+        @Override public boolean isDisposed(){return disposed;}
+    }
+
+    static int eagerEnd(int start,int anchor,boolean scrolled,boolean compact,int columns,int end){
+        // A pixel-only restore needs the old height. Otherwise inflate just past the anchor.
+        if(scrolled && anchor<start)return end;
+        return Math.min(end,Math.max(start,anchor)+(compact?12:6*columns));
+    }
 
     enum TitleSource {
         DEFAULT, ORIGINAL, COMMUNITY;
@@ -81,14 +112,14 @@ final class PhoneFeed {
     }
     boolean more(int count){return start+SIZE<count || !cursors.isEmpty();}
 
-    static io.reactivex.Observable<List<MediaItem>> playlistResults(ContentService api,
-            io.reactivex.Observable<MediaGroup> source,String term){
+    static Observable<List<MediaItem>> playlistResults(ContentService api,
+            Observable<MediaGroup> source,String term){
         return source.observeOn(io.reactivex.schedulers.Schedulers.io()).map(group->playlists(api,group,term));
     }
 
     static List<MediaItem> playlists(ContentService api,MediaGroup group,String term){
         List<MediaItem> found=new ArrayList<>();
-        java.util.Map<String,Integer> positions=new java.util.HashMap<>();
+        Map<String,Integer> positions=new HashMap<>();
         Set<String> seen=new HashSet<>();
         while(group!=null && !Thread.currentThread().isInterrupted()){
             if(group.getMediaItems()!=null)for(MediaItem item:group.getMediaItems()){
@@ -101,8 +132,8 @@ final class PhoneFeed {
             }
             String key=group.getNextPageKey();
             if(key==null || key.isEmpty() || !seen.add(key))break;
-            group=api.continueGroup(group);
-            if(group==null)throw new IllegalStateException("Playlist page unavailable");
+            // A repeated terminal page ends the list. Only actual fetch failures should trigger Retry.
+            group=api.continueFeed(group);
         }
         return found;
     }

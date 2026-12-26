@@ -141,12 +141,7 @@ final class PhoneDownloads {
                     if(file(dir,id,".mp4").exists() && file(dir,id,".json").exists()){request.delete();continue;}
                     // Keep scanning for completed pairs even when another job needs a connection.
                     if(offline || PhoneOffline.disconnected(app)){offline=true;continue;}
-                    Video v=Video.from(id);
-                    v.title=record.optString("title",id);
-                    v.author=record.optString("author",null);
-                    v.channelId=record.optString("channel",null);
-                    v.cardImageUrl=record.optString("thumbnail",null);
-                    v.isAuthorVerified=record.optBoolean("verified");
+                    Video v=requestVideo(record,id,owner);
                     submit(app,v,record.getInt("height"),record.getBoolean("exact"),owner,generation,true);
                 }catch(Exception invalid){request.delete();}
             }
@@ -170,8 +165,91 @@ final class PhoneDownloads {
         });
         return Arrays.asList(files);
     }
+    private static Video requestVideo(JSONObject record,String id,String owner){
+        Video v=Video.from(id);
+        v.downloadOwner=owner;
+        // Older request files have no ID. A subsequent replacement always gets a new one.
+        v.downloadRequestId=record.optString("requestId","");
+        v.playDownload=false;
+        v.title=record.optString("title",id);
+        v.author=record.optString("author",null);
+        v.channelId=record.optString("channel",null);
+        v.cardImageUrl=record.optString("thumbnail",null);
+        v.isAuthorVerified=record.optBoolean("verified");
+        return v;
+    }
+    // Read pending requests on the same I/O worker as the saved library. They must never
+    // enter the playback, ordering or deletion lists for completed files.
+    static List<Video> page(Context c){
+        String owner=DownloadStore.owner();
+        long generation=MediaServicePrefs.INSTANCE.getGeneration();
+        if(!AccountsData.instance(c).isPasswordAccepted())return Collections.emptyList();
+        List<Video> rows=new ArrayList<>(list(c));
+        rows.addAll(paused(DownloadStore.directory(c,owner),owner));
+        return owner.equals(DownloadStore.owner()) && generation==MediaServicePrefs.INSTANCE.getGeneration()
+                && AccountsData.instance(c).isPasswordAccepted()?rows:Collections.emptyList();
+    }
+    static List<Video> paused(File dir,String owner){
+        List<Video> paused=new ArrayList<>();
+        for(File request:requests(dir)){
+            String id=request.getName().substring(0,11);
+            if(active.containsKey(owner+":"+id) || file(dir,id,".mp4").isFile() && file(dir,id,".json").isFile())continue;
+            try{
+                JSONObject record=read(request);
+                if(owner.equals(record.optString("scope")) && record.has("height") && record.has("exact"))
+                    paused.add(requestVideo(record,id,owner));
+            }catch(Exception unavailable){/* A transfer may have finished while reading. */}
+        }
+        return paused;
+    }
+    static void discardPaused(Context context,Video row){
+        Context app=context.getApplicationContext();
+        String owner=DownloadStore.owner();
+        long generation=MediaServicePrefs.INSTANCE.getGeneration();
+        if(row.playDownload || !owner.equals(row.downloadOwner) || !AccountsData.instance(app).isPasswordAccepted())return;
+        EDITS.execute(()->{
+            if(generation!=MediaServicePrefs.INSTANCE.getGeneration() || !owner.equals(DownloadStore.owner())
+                    || !AccountsData.instance(app).isPasswordAccepted())return;
+            boolean removed=discardPaused(DownloadStore.directory(app,owner),owner,row);
+            changed();
+            if(!removed)message(app,"Download changed or could not be cancelled");
+        });
+    }
+    private static boolean matchesRequest(JSONObject record,String owner,Video row){
+        return !row.playDownload && owner.equals(row.downloadOwner) && owner.equals(record.optString("scope"))
+            && record.optString("requestId","").equals(row.downloadRequestId);
+    }
+    static boolean discardPaused(File dir,String owner,Video row){
+        String id=row.videoId;
+        if(id==null || !id.matches("[a-zA-Z0-9_-]{11}"))return false;
+        String key=owner+":"+id;
+        if(active.putIfAbsent(key,"Cancelling")!=null)return false;
+        try{
+            File request=file(dir,id,".request");
+            return matchesRequest(read(request),owner,row) && request.delete();
+        }catch(Exception unavailable){return false;}
+        finally{active.remove(key);}
+    }
+    static void retry(Context context,Video row){
+        Context app=context.getApplicationContext();
+        String owner=DownloadStore.owner(),id=row.videoId;
+        if(row.playDownload || !owner.equals(row.downloadOwner) || !AccountsData.instance(app).isPasswordAccepted())return;
+        long generation=MediaServicePrefs.INSTANCE.getGeneration();
+        EDITS.execute(()->{
+            try{
+                if(active.containsKey(owner+":"+id))return;
+                JSONObject record=read(file(DownloadStore.directory(app,owner),id,".request"));
+                if(generation!=MediaServicePrefs.INSTANCE.getGeneration() || !owner.equals(DownloadStore.owner())
+                        || !AccountsData.instance(app).isPasswordAccepted())return;
+                if(!matchesRequest(record,owner,row)){changed();return;}
+                if(PhoneOffline.disconnected(app)){message(app,"Connect to the internet to retry");return;}
+                submit(app,requestVideo(record,id,owner),record.getInt("height"),record.getBoolean("exact"),owner,generation,true);
+            }catch(Exception unavailable){changed();}
+        });
+    }
     static void persist(File dir,Video v,String owner,int height,boolean exact)throws IOException,JSONException{
-        JSONObject record=new JSONObject().put("scope",owner).put("height",height).put("exact",exact)
+        JSONObject record=new JSONObject().put("scope",owner).put("requestId",UUID.randomUUID().toString())
+            .put("height",height).put("exact",exact)
             .put("title",v.title).put("channel",v.channelId).put("author",v.author)
             .put("thumbnail",v.cardImageUrl).put("verified",v.isAuthorVerified);
         File staging=file(dir,v.videoId,".request.tmp");

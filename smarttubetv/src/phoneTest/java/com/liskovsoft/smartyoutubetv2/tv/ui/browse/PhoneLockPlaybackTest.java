@@ -159,12 +159,18 @@ public class PhoneLockPlaybackTest {
             PlaybackStateCompat paused=new PlaybackStateCompat.Builder()
                     .setState(PlaybackStateCompat.STATE_PAUSED,1000,0f).build();
             a.publish(true,metadata,playing);
+            PendingIntent oldNext=shadowOf(manager).getNotification(PhoneMedia.ID).actions[2].actionIntent;
             b.publish(true,metadata,playing);
+            PendingIntent newNext=shadowOf(manager).getNotification(PhoneMedia.ID).actions[2].actionIntent;
+            assertNotEquals(oldNext,newNext);
+            assertEquals(first,shadowOf(oldNext).getSavedIntent().getParcelableExtra("token"));
+            assertEquals(second,shadowOf(newNext).getSavedIntent().getParcelableExtra("token"));
             b.publish(true,metadata,paused);
             a.publish(true,metadata,paused);
             a.close();
             Notification notice=shadowOf(manager).getNotification(PhoneMedia.ID);
             assertNotNull(notice);
+            assertEquals(newNext,notice.actions[2].actionIntent);
             assertEquals("Play",notice.actions[1].title);
             Intent play=shadowOf(notice.actions[1].actionIntent).getSavedIntent();
             assertEquals(second,play.getParcelableExtra("token"));

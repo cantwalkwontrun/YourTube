@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 final class PhonePlayerOverlay extends FrameLayout {
     private final FrameLayout chrome;
     private final AccessibilityManager accessibility;
+    private int centreHeight;
     private boolean shown, playing, touching;
     private final Runnable hide = () -> {
         if (playing && !touching && (isInTouchMode() || !hasFocus()) && !exploring()) reveal(false);
@@ -40,8 +41,10 @@ final class PhonePlayerOverlay extends FrameLayout {
 
     void bind(LinearLayout tools, LinearLayout centre, LinearLayout bottom) {
         chrome.removeAllViews();
+        centreHeight=0;
         for(int i=0;i<centre.getChildCount();i++){
             View button=centre.getChildAt(i);
+            centreHeight=Math.max(centreHeight,button.getLayoutParams().height);
             if(!button.isClickable()) continue;
             GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0xcc000000,0x99000000,0});
@@ -50,14 +53,33 @@ final class PhonePlayerOverlay extends FrameLayout {
             shade.setGradientRadius(button.getLayoutParams().width/2f);
             button.setBackground(shade);
         }
-        // Move the labels toward the track while keeping the seek bar above them for touch.
-        View info=bottom.getChildAt(0);
-        View seek=bottom.getChildAt(1);
-        info.setTranslationY(seek.getLayoutParams().height/4f);
         chrome.addView(tools,new LayoutParams(-1,-2,Gravity.TOP));
         chrome.addView(centre,new LayoutParams(-2,-2,Gravity.CENTER));
         chrome.addView(bottom,new LayoutParams(-1,-2,Gravity.BOTTOM));
         reveal(true);
+    }
+
+    @Override protected void onMeasure(int width,int height){
+        if(chrome.getChildCount()==3 && MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){
+            // Reserve both 48 dp action rows. Grow the timeline target when space permits.
+            float density=getResources().getDisplayMetrics().density;
+            int target=Math.round(48*density);
+            int available=MeasureSpec.getSize(height)-2*target-centreHeight;
+            LinearLayout bottom=(LinearLayout)chrome.getChildAt(2);
+            bottom.getChildAt(1).getLayoutParams().height=Math.min(target,Math.max(Math.round(22*density),available));
+        }
+        super.onMeasure(width,height);
+    }
+
+    @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+        super.onLayout(changed,left,top,right,bottom);
+        if(chrome.getChildCount()!=3)return;
+        // Avoid pushing Next underneath Speed on a short portrait video.
+        View centre=chrome.getChildAt(1);
+        int ideal=(chrome.getHeight()-centre.getHeight())/2;
+        int limit=chrome.getChildAt(2).getTop()-centre.getHeight();
+        int y=Math.max(chrome.getChildAt(0).getBottom(),Math.min(ideal,limit));
+        centre.offsetTopAndBottom(y-centre.getTop());
     }
 
     void playing(boolean value){

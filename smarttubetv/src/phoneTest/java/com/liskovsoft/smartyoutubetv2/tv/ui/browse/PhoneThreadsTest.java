@@ -6,8 +6,20 @@ import static org.junit.Assert.*;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.app.Application;
+import android.app.Activity;
+import android.app.Dialog;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowValueAnimator;
+import org.robolectric.util.ReflectionHelpers;
+import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
+import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CommentsController;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.Config;
@@ -26,6 +38,37 @@ public class PhoneThreadsTest {
                 CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(proxy,method,args)->null);
         new PhoneThreads(list,receiver);
         assertSame(list,scroll.getChildAt(0));
+    }
+    private static CommentGroup emptyPage(String next){
+        return new CommentGroup(){
+            public java.util.List<CommentItem> getComments(){return java.util.Collections.emptyList();}
+            public String getNextCommentsKey(){return next;}
+        };
+    }
+    @Test public void failedPageRetriesItsCursorButACycleEndsTheList(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        LinearLayout list=new LinearLayout(host);
+        host.setContentView(list);
+        java.util.List<String> loads=new java.util.ArrayList<>();
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(proxy,method,args)->{
+                    if(method.getName().equals("onLoadMore"))loads.add(((CommentGroup)args[0]).getNextCommentsKey());
+                    if(method.getName().equals("getErrorMessage"))return "No comments";
+                    return null;
+                });
+        PhoneThreads threads=new PhoneThreads(list,receiver);
+        String[] pages={"A",null,"B","A"};
+        String[] labels={"More comments","Retry comments","More comments","No comments"};
+        for(int i=0;i<pages.length;i++){
+            threads.onCommentGroup(pages[i]==null?null:emptyPage(pages[i]));
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(1,list.getChildCount());
+            android.widget.TextView item=(android.widget.TextView)list.getChildAt(0);
+            assertEquals(labels[i],item.getText().toString());
+            if(i<pages.length-1)assertTrue(item.performClick());
+            else assertFalse(item.isClickable());
+        }
+        assertEquals(java.util.Arrays.asList("A","A","B"),loads);
     }
     @Test public void replyVotesWorkWithoutANestedThread(){
         Application app=RuntimeEnvironment.getApplication();
@@ -49,6 +92,129 @@ public class PhoneThreadsTest {
         vote.getChildAt(1).performClick();
         assertEquals(java.util.Arrays.asList("onCommentLongClicked","onCommentDislike"),calls);
     }
+    @Test @Config(qualifiers="w360dp-h740dp-port-mdpi")
+    public void replySheetDismissesFromAnActionWithoutHidingTheReply(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        ShadowValueAnimator.setDurationScale(0f);
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->null);
+        LinearLayout list=new LinearLayout(host);
+        PhoneThreads threads=new PhoneThreads(list,receiver);
+        CommentItem reply=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                    if(m.getReturnType()==boolean.class)return false;
+                    if(m.getName().equals("getId"))return "reply-id";
+                    if(m.getName().equals("getAuthorName"))return "Author";
+                    return null;
+                });
+        View row=ReflectionHelpers.callInstanceMethod(threads,"comment",from(CommentItem.class,reply),from(int.class,1));
+        list.removeAllViews();
+        list.addView(row);
+        host.setContentView(list);
+        java.util.ArrayList<View> options=new java.util.ArrayList<>();
+        row.findViewsWithText(options,"Comment options for Author",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        View menu=options.get(0);
+        assertTrue(menu.isFocusable());
+        menu.performClick();
+        Dialog dialog=ShadowDialog.getLatestDialog();
+        ViewGroup root=dialog.findViewById(android.R.id.content);
+        ScrollView sheet=(ScrollView)root.getChildAt(0);
+        sheet.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400,View.MeasureSpec.AT_MOST));
+        sheet.layout(0,0,360,sheet.getMeasuredHeight());
+        ViewGroup items=(ViewGroup)sheet.getChildAt(0);
+        View hide=items.getChildAt(items.getChildCount()-1);
+        assertTrue(hide.isFocusable());
+        int start=hide.getTop()+hide.getHeight()/2;
+        long time=0;
+        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP}){
+            MotionEvent e=MotionEvent.obtain(0,time+=20,action,140,action==MotionEvent.ACTION_DOWN?start:start+70,0);
+            sheet.dispatchTouchEvent(e);
+            e.recycle();
+        }
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(dialog.isShowing());
+        assertEquals(View.VISIBLE,row.getVisibility());
+        menu.performClick();
+        dialog=ShadowDialog.getLatestDialog();
+        // Let the new window attach so Android can track Back across down and up.
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(dialog.isShowing());
+        assertTrue(dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK)));
+        assertTrue(dialog.isShowing());
+        assertTrue(dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_BACK)));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(dialog.isShowing());
+        assertEquals(View.VISIBLE,row.getVisibility());
+
+        // Advancing to the next video detaches the old conversation and its options.
+        menu.performClick();
+        dialog=ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing());
+        host.setContentView(new View(host));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(dialog.isShowing());
+        menu.performClick();
+        Dialog latest=ShadowDialog.getLatestDialog();
+        assertTrue(latest==null || !latest.isShowing());
+    }
+
+    @Test @Config(qualifiers="w320dp-h640dp-port-mdpi")
+    public void narrowRepliesKeepTheirTargetAndReceiveVotesWithoutAnId(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->null);
+        LinearLayout list=new LinearLayout(host);
+        PhoneThreads threads=new PhoneThreads(list,receiver);
+        boolean[] liked={false};
+        CommentItem reply=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                    if(m.getName().equals("getNestedCommentsKey"))return "nested";
+                    if(m.getName().equals("getLikeCount"))return "123456789";
+                    if(m.getName().equals("getReplyCount"))return "9";
+                    if(m.getName().equals("isLiked"))return liked[0];
+                    if(m.getReturnType()==boolean.class)return m.getName().equals("canVote");
+                    return null;
+                });
+        View row=ReflectionHelpers.callInstanceMethod(threads,"comment",from(CommentItem.class,reply),from(int.class,1));
+        list.removeAllViews();
+        list.addView(row);
+        host.setContentView(list);
+        java.util.ArrayList<View> labels=new java.util.ArrayList<>();
+        row.findViewsWithText(labels,"9 replies",View.FIND_VIEWS_WITH_TEXT);
+        View toggle=labels.get(0);
+        LinearLayout tools=(LinearLayout)toggle.getParent();
+        for(int width:new int[]{208,440}){
+            row.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            assertTrue(toggle.getMeasuredWidth()>=48);
+            assertEquals(width==208?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL,tools.getOrientation());
+        }
+        View like=((ViewGroup)tools.getChildAt(0)).getChildAt(0);
+        assertFalse(like.isSelected());
+        liked[0]=true;
+        threads.onSync(reply);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(like.isSelected());
+    }
+
+    @Test public void reopeningAThreadWithoutAnIdRestoresTheConfirmedVote(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        CommentsController controller=new CommentsController(host,null);
+        CommentsReceiver receiver=controller.inlineComments();
+        CommentItem original=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->
+                    m.getName().equals("getNestedCommentsKey")?"thread-cursor":null);
+        CommentItem confirmed=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->null);
+        java.util.Map<String,CommentItem> votes=ReflectionHelpers.getField(controller,"confirmedVotes");
+        votes.put("thread-cursor",confirmed);
+        assertSame(confirmed,receiver.confirmed(original));
+        assertSame(confirmed,controller.inlineComments().confirmed(original));
+        controller.onNewVideo(null);
+        assertSame(original,receiver.confirmed(original));
+    }
+
     @Test public void replyLabels(){
         assertEquals("1 reply",PhoneThreads.replyLabel("1"));
         assertEquals("48 replies",PhoneThreads.replyLabel("48"));

@@ -6,7 +6,11 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.Rem
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
+import android.content.res.ColorStateList;
 import android.view.*;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.youtubeapi.lounge.CastName;
 import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
@@ -24,6 +28,13 @@ import static android.view.ViewGroup.LayoutParams.*;
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.YourTubeSurface.*;
 
 final class SettingsPanel {
+    private static final ColorStateList STATUS = statusColors(MUTED);
+    private static final ColorStateList STATUS_ON = statusColors(0xffff6875);
+    private static ColorStateList statusColors(int normal) {
+        return new ColorStateList(new int[][]{{android.R.attr.state_pressed},{android.R.attr.state_focused},{}},
+                new int[]{WHITE,WHITE,normal});
+    }
+
     final YourTubeSurface ui;
     final FeedOptions options;
     final FeedFilter f;
@@ -185,7 +196,12 @@ final class SettingsPanel {
         int icon=radioChecked!=null ? SettingsIcons.choiceIcon(ui.host,section,name) : 0;
         if(icon!=0)SettingsIcons.attachResource(text,icon,ui.px(24),ui.px(13));
         else SettingsIcons.attach(text,name,ui.px(24),ui.px(13));
-        TextView status = ui.label(value,18,MUTED,true);
+        TextView status = ui.label(value,18,WHITE,true);
+        // A pointer can press the row without moving D-pad focus to it.
+        if (!options.highContrast) {
+            status.setDuplicateParentStateEnabled(true);
+            status.setTextColor("On".equals(value)?STATUS_ON:STATUS);
+        }
         // Keep short toggle values alongside their label. Longer values get their own
         // line when enlarged, and rows can grow instead of clipping translated text.
         boolean stacked = status.getPaint().measureText(value) > ui.px(options.font()>1.1f ? 88 : 200);
@@ -207,10 +223,7 @@ final class SettingsPanel {
         YourTubeMotion.responsive(row,false);
         boolean contrast=options.highContrast;
         ui.filledFocus(row,contrast?0xff08090c:PANEL);
-        int valueColor=contrast?WHITE:"On".equals(value)?0xffff6875:MUTED;
-        status.setTextColor(valueColor);
         row.setOnFocusChangeListener((v,on) -> {
-            status.setTextColor(on ? WHITE : valueColor);
             if (on) { currentSection.setText(group); selected=key; describe(name,help); }
         });
         String readable=value.replace("›","").trim();
@@ -287,12 +300,77 @@ final class SettingsPanel {
         }),labels);
     }
 
+    private boolean editableSection(int id) {
+        if (id==MediaGroup.TYPE_SETTINGS) return false;
+        if (id!=MediaGroup.TYPE_NEWS) return true;
+        // Match BrowsePresenter.initSectionMapping. An unavailable destination
+        // should not have a switch or match a sidebar settings search.
+        String country=com.liskovsoft.sharedutils.locale.LocaleUtility.getCurrentLocale(ui.host).getCountry();
+        return !"RU".equals(country) && !"BY".equals(country);
+    }
+
+    private void sidebarSections() {
+        if (!active() || GeneralData.instance(ui.host).isChildModeEnabled()) return;
+        SidebarService sidebar=SidebarService.instance(ui.host);
+        // Like History, the sidebar follows the viewer even with shared settings.
+        AppPrefs prefs=AppPrefs.instance(ui.host);
+        String scope=prefs.historyScope();
+        LinearLayout list=ui.line(true);
+        boolean[] changed={false};
+        List<Map.Entry<Integer,Integer>> entries=new ArrayList<>(sidebar.getDefaultSections().entrySet());
+        Collections.sort(entries,(a,b)->Boolean.compare(SidebarService.defaultTvSection(b.getValue()),
+                SidebarService.defaultTvSection(a.getValue())));
+        for (Map.Entry<Integer,Integer> entry:entries) {
+            int id=entry.getValue();
+            if (!editableSection(id)) continue;
+            androidx.appcompat.widget.SwitchCompat toggle=new androidx.appcompat.widget.SwitchCompat(
+                    new androidx.appcompat.view.ContextThemeWrapper(ui.host,androidx.appcompat.R.style.Theme_AppCompat));
+            toggle.setText(entry.getKey());
+            toggle.setTag(id);
+            toggle.setChecked(sidebar.isSectionPinned(id));
+            toggle.setTextColor(WHITE);
+            toggle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,ui.px(18)*options.font());
+            toggle.setMinHeight(ui.px(54));
+            toggle.setPaddingRelative(ui.px(14),ui.px(6),ui.px(14),ui.px(6));
+            toggle.setSwitchPadding(ui.px(16));
+            ui.focusStyle(toggle,PANEL);
+            toggle.setOnCheckedChangeListener((button,checked)->{
+                if (!active() || GeneralData.instance(ui.host).isChildModeEnabled() ||
+                        !scope.equals(prefs.historyScope())) {
+                    toggle.setChecked(sidebar.isSectionPinned(id));
+                    return;
+                }
+                sidebar.enableSection(id,checked);
+                changed[0]=true;
+            });
+            list.addView(toggle,MATCH_PARENT,WRAP_CONTENT);
+        }
+        YourTubeDialog dialog=new YourTubeDialog.Builder(ui.host)
+                .setTitle(com.liskovsoft.smartyoutubetv2.common.R.string.side_panel_sections)
+                .setView(list).setPositiveButton(android.R.string.ok,null).create();
+        // Rebuilding Leanback headers after every press closes the editor and loses focus.
+        dialog.setOnDismissListener(d->{
+            if (changed[0] && active() && scope.equals(prefs.historyScope()))
+                ui.presenter.updateSections();
+        });
+        dialog.show();
+        list.getChildAt(0).requestFocus();
+    }
+
     private void appearance() {
         heading(ui.host.getString(R.string.yt_display));
         toggle(ui.host.getString(R.string.yt_sidebar),!options.pinSidebar,
                 ui.host.getString(R.string.yt_slide,ui.host.getString(ui.rtl()?R.string.yt_right:R.string.yt_left)),
                 ()->options.pinSidebar=!options.pinSidebar);
         GeneralData general=GeneralData.instance(ui.host);
+        if (!general.isChildModeEnabled()) {
+            StringBuilder terms=new StringBuilder("left bar navigation side panel");
+            for (Map.Entry<Integer,Integer> entry:SidebarService.instance(ui.host).getDefaultSections().entrySet())
+                if (editableSection(entry.getValue())) terms.append(' ').append(ui.host.getString(entry.getKey()));
+            row(ui.host.getString(com.liskovsoft.smartyoutubetv2.common.R.string.side_panel_sections),"›",
+                    "Show or hide sections in the sidebar. Profile and Settings stay available.",
+                    this::sidebarSections,terms.toString());
+        }
         choice(ui.host.getString(R.string.yt_clock),ui.host.getString(R.string.yt_clock_help),
                 general.is24HourLocaleEnabled()?0:1, ui.host.getResources().getStringArray(R.array.yt_clocks),i->{
                     general.set24HourLocaleEnabled(i==0);
@@ -467,8 +545,8 @@ final class SettingsPanel {
         for (SettingsItem item:legacy) if (item.imageResId==drawable.settings_dearrow)
             row("DeArrow advanced","›","Original language and fallback thumbnail choices.",()->pages.open(item),nested(item));
         heading("Queue and casting");
-        row(RemoteSetup.SHOW_CODE,"›","Link YourTube on a phone or tablet. Scan the QR code or enter the TV code.",
-                ()->RemoteSetup.showCode(ui.host),"link with tv code pair phone tablet scan qr wifi wi-fi remote");
+        row(RemoteSetup.SHOW_CODE,"›","On your phone or tablet, tap Cast in YourTube to scan this QR code or enter the TV code.",
+                ()->RemoteSetup.showCode(ui.host),"link with tv code add device pair phone tablet scan qr wifi wi-fi remote nearby link watch on tv");
         row("Cast name",CastName.get(ui.host,CastName.DEFAULT),
             "Name this TV for casting from YouTube. Use a room name, up to 40 characters. Enter YourTube to reset.",
             this::editCastName,"device name rename TV receiver screen name installation name");
@@ -569,7 +647,8 @@ final class SettingsPanel {
             rows.addView(clear,MATCH_PARENT,ui.px(60));
         }
         if (restore) {
-            View v=rows.findViewWithTag(selected);
+            // Resuming a confirmation must not leave the destructive action armed.
+            View v=pages.confirmation()?preferredRow:rows.findViewWithTag(selected);
             if (v!=null) v.requestFocus();
             else if (!rows.requestFocus(View.FOCUS_DOWN)) search.requestFocus();
         }

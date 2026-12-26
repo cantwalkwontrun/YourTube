@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import androidx.fragment.app.FragmentActivity;
 import java.lang.reflect.Constructor;
 import java.util.Collections;
 import java.util.Queue;
@@ -23,6 +24,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowLooper;
@@ -123,13 +125,63 @@ public class RemoteSetupTest {
         ShadowLooper.shadowMainLooper().idleFor(600,TimeUnit.MILLISECONDS);
     }
 
-    private void waitForSavedPeer(){
-        if(mobile())RemoteSetup.connect(host);
+    private void waitForSavedPeer(){waitForSavedPeer(host);}
+
+    private void waitForSavedPeer(Activity screen){
+        if(mobile()){
+            RemoteSetup.connect(screen);
+            ShadowLooper.shadowMainLooper().idleFor(650,TimeUnit.MILLISECONDS);
+        }
         else{
-            RemoteSetup.manage(host);
+            RemoteSetup.manage(screen);
             find(dialog(),"Retry").performClick();
         }
         assertNotNull(find(dialog(),"Connecting to "+device.getName()));
+    }
+
+    @Test public void quickSavedConnectionNeverFlashesRecoverySheet() throws Exception {
+        if(!mobile())return;
+        NearbyLink link=saved();
+        Dialog before=ShadowDialog.getLatestDialog();
+        RemoteSetup.connect(host);
+        RemoteSetup.connect(host);
+        ShadowLooper.shadowMainLooper().idleFor(250,TimeUnit.MILLISECONDS);
+        assertSame(before,ShadowDialog.getLatestDialog());
+        handshake(link,true,true);
+        assertSame(before,ShadowDialog.getLatestDialog());
+        assertEquals(1,commands(link).size());
+        assertFalse(RemoteSetup.connecting(host));
+        assertTrue(NearbyLink.startingCast());
+        assertEquals("connect",commands(link).remove().getString("action"));
+        assertFalse(NearbyLink.startingCast());
+    }
+
+    @Test public void pausingBeforePromptCancelsSavedCast() throws Exception {
+        if(!mobile())return;
+        NearbyLink link=saved();
+        ActivityController<FragmentActivity> screen=Robolectric.buildActivity(FragmentActivity.class).setup();
+        try{
+            RemoteSetup.connect(screen.get());
+            assertTrue(RemoteSetup.connecting(screen.get()));
+            screen.pause();
+            assertFalse(RemoteSetup.connecting(screen.get()));
+            handshake(link,true,true);
+            assertTrue(commands(link).isEmpty());
+        }finally{screen.stop().destroy();}
+    }
+
+    @Test public void stopBeforePromptCancelsSavedCast() throws Exception {
+        if(!mobile())return;
+        NearbyLink link=saved();
+        ActivityController<FragmentActivity> screen=Robolectric.buildActivity(FragmentActivity.class).setup();
+        try{
+            Dialog before=ShadowDialog.getLatestDialog();
+            RemoteSetup.connect(screen.get());
+            screen.pause().stop().restart().start().resume();
+            handshake(link,true,true);
+            assertSame(before,ShadowDialog.getLatestDialog());
+            assertTrue(commands(link).isEmpty());
+        }finally{screen.pause().stop().destroy();}
     }
 
     @Test public void castWaitsForTheSelectedPeerAndRequestsControlOnce() throws Exception {
@@ -144,6 +196,51 @@ public class RemoteSetupTest {
             assertTrue(connect.getBoolean("showTv"));
         }
         assertTrue(commands(link).isEmpty());
+    }
+
+    @Test public void stoppedHostCannotLaunchTvWhenHandshakeArrives() throws Exception {
+        NearbyLink link=saved();
+        ActivityController<FragmentActivity> screen=Robolectric.buildActivity(FragmentActivity.class).setup();
+        try{
+            waitForSavedPeer(screen.get());
+            Dialog waiting=ShadowDialog.getLatestDialog();
+            screen.pause().stop();
+            handshake(link,true,true);
+            assertFalse(waiting.isShowing());
+            assertTrue(commands(link).isEmpty());
+            assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        }finally{screen.destroy();}
+    }
+
+    @Test public void rapidStopAndResumeDoesNotRestorePendingCast() throws Exception {
+        NearbyLink link=saved();
+        ActivityController<FragmentActivity> screen=Robolectric.buildActivity(FragmentActivity.class).setup();
+        try{
+            waitForSavedPeer(screen.get());
+            Dialog waiting=ShadowDialog.getLatestDialog();
+            ShadowLooper.shadowMainLooper().idle();
+            assertTrue(waiting.isShowing());
+            // Stop and return before the next scheduled connection check.
+            screen.pause().stop().restart().start().resume();
+            handshake(link,true,true);
+            assertFalse(waiting.isShowing());
+            assertTrue(commands(link).isEmpty());
+            assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        }finally{screen.pause().stop().destroy();}
+    }
+
+    @Test public void stoppedPhoneCannotLaunchAlreadyOnlineTv() throws Exception {
+        if(!mobile())return;
+        NearbyLink link=saved();
+        handshake(link,true,true);
+        ActivityController<FragmentActivity> screen=Robolectric.buildActivity(FragmentActivity.class).setup();
+        try{
+            screen.pause().stop();
+            RemoteSetup.connect(screen.get());
+            ShadowLooper.shadowMainLooper().idle();
+            assertTrue(commands(link).isEmpty());
+            assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        }finally{screen.destroy();}
     }
 
     @Test public void cancellingBeforeHandshakeCannotLaunchTv() throws Exception {
@@ -210,11 +307,13 @@ public class RemoteSetupTest {
         assertTrue(adapter.isEnabled());
     }
 
-    @Test public void castIconOffersTheTwoAppsWithDistinctIcons(){
+    @Test public void castIconKeepsGooglePairingOutOfYourTubeLinks() throws Exception {
+        saved();
         new CastIcon(host).showOptions();
         View sheet=dialog();
         assertNotNull(find(sheet,"Show QR and TV code").getCompoundDrawablesRelative()[0]);
-        assertNotNull(find(sheet,"YouTube app only").getCompoundDrawablesRelative()[0]);
+        assertNull(find(sheet,"YouTube app only"));
+        assertNotNull(find(sheet,"Manage remote"));
         assertNotEquals(SettingsIcons.preference(host,"Show QR and TV code"),SettingsIcons.preference(host,"YouTube app only"));
         assertNull(find(sheet,"Nearby link"));
     }
@@ -262,6 +361,33 @@ public class RemoteSetupTest {
         find(dialog(),"Cancel").performClick();
         assertFalse(NearbyLink.hasPeer(host));
         assertNull(shadowOf(host).getNextStartedActivityForResult());
+    }
+
+    @Test public void revokedBluetoothPermissionDoesNotHideForgetLink() throws Exception {
+        saved();
+        RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
+                ReflectionHelpers.ClassParameter.from(Activity.class,host),
+                ReflectionHelpers.ClassParameter.from(boolean.class,false));
+        setup.openBluetooth(host,false,false);
+        assertNotNull(find(dialog(),mobile()?"Scan TV QR code":"Show QR and TV code"));
+        find(dialog(),"Forget link").performClick();
+        assertTrue(NearbyLink.hasPeer(host));
+        find(dialog(),"Forget link").performClick();
+        assertFalse(NearbyLink.hasPeer(host));
+    }
+
+    @Test public void castStartingDuringNumberEntryExplainsWhyLinkCannotChange() throws Exception {
+        if(!mobile())return;
+        NearbyLink link=saved();
+        RemoteSetup.connectCode(host);
+        android.widget.EditText input=(android.widget.EditText)find(dialog(),"");
+        input.setText("00001 012 345");
+        ReflectionHelpers.setField(link,"casting",true);
+        find(dialog(),"Link").performClick();
+        assertEquals("Disconnect casting before changing the remote link.",
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        assertSame(link,NearbyLink.current());
+        assertTrue(commands(link).isEmpty());
     }
 
     @Test public void savedBluetoothLinkCanSwitchWithoutEnablingBluetooth() throws Exception {
@@ -323,7 +449,10 @@ public class RemoteSetupTest {
         ctor.setAccessible(true);
         NearbyLink link=ctor.newInstance(host);
         ReflectionHelpers.setStaticField(NearbyLink.class,"link",link);
-        if(mobile())RemoteSetup.connect(host);
+        if(mobile()){
+            RemoteSetup.connect(host);
+            ShadowLooper.shadowMainLooper().idleFor(650,TimeUnit.MILLISECONDS);
+        }
         else{
             RemoteSetup.manage(host);
             find(dialog(),"Retry").performClick();
@@ -400,6 +529,22 @@ public class RemoteSetupTest {
         assertNull(shadowOf(host).getNextStartedActivityForResult());
     }
 
+    @Test public void firstLinkOpensOnlyThePrivateScanner(){
+        if(!mobile())return;
+        RemoteSetup.scanCode(host);
+        android.content.Intent scan=shadowOf(host).getNextStartedActivityForResult().intent;
+        assertEquals(PairScannerActivity.class.getName(),scan.getComponent().getClassName());
+        assertEquals(host.getPackageName(),scan.getComponent().getPackageName());
+        assertTrue(scan.getBooleanExtra(PairScanner.REMOTE,false));
+        assertNull(scan.getData());
+        assertNull(scan.getAction());
+        RemoteSetup.scanResult(host,PairScanner.REMOTE_REQUEST,Activity.RESULT_OK,
+                scan.putExtra(PairScanner.TOKEN,"https://www.youtube.com/activate"));
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(NearbyLink.hasPeer(host));
+        assertNull(shadowOf(host).getNextStartedActivityForResult());
+    }
+
     @Test public void aLateScannerResultCannotConsumeANewerRequest(){
         if(!mobile())return;
         RemoteSetup.manage(host);
@@ -447,6 +592,23 @@ public class RemoteSetupTest {
         assertTrue(commands(link).isEmpty());
     }
 
+    @Test public void fastPairingDoesNotFlashFinishingDialog(){
+        if(!mobile())return;
+        RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
+                ReflectionHelpers.ClassParameter.from(Activity.class,host),
+                ReflectionHelpers.ClassParameter.from(boolean.class,true));
+        RemoteWifiSetup wifi=new RemoteWifiSetup(host,setup);
+        Dialog progress=new YourTubeDialog.Builder(host).setTitle("Link over Wi-Fi").show();
+        ReflectionHelpers.setField(wifi,"dialog",progress);
+        boolean accepted=ReflectionHelpers.callInstanceMethod(wifi,"beginCommit");
+        assertTrue(accepted);
+        assertFalse(progress.isShowing());
+        ShadowLooper.shadowMainLooper().idleFor(200,TimeUnit.MILLISECONDS);
+        ReflectionHelpers.callInstanceMethod(wifi,"dismiss");
+        ShadowLooper.shadowMainLooper().idleFor(600,TimeUnit.MILLISECONDS);
+        assertSame(progress,ShadowDialog.getLatestDialog());
+    }
+
     @Test public void stoppingAfterApprovalKeepsTheQueuedCompletion(){
         RemoteSetup setup=ReflectionHelpers.callConstructor(RemoteSetup.class,
                 ReflectionHelpers.ClassParameter.from(Activity.class,host),
@@ -461,15 +623,23 @@ public class RemoteSetupTest {
         assertTrue(completed[0]);
     }
 
-    @Test public void attachedCastHasDirectYourTubePairing(){
+    @Test public void savedTvCastRequiresConfirmationBeforeDiscardingPendingActions() throws Exception {
         if(mobile())return;
+        NearbyLink link=saved();
+        commands(link).offer(new JSONObject().put("action","add"));
         CastIcon icon=new CastIcon(host);
         host.setContentView(icon);
         assertTrue(icon.isAttachedToWindow());
         assertTrue(icon.performClick());
-        assertNotNull(find(dialog(),"Show QR and TV code"));
-        assertNotNull(find(dialog(),"Bluetooth"));
-        assertNotNull(find(dialog(),"YouTube app only"));
+        View options=dialog();
+        assertNotNull(find(options,"Manage remote"));
+        assertNull(find(options,"Bluetooth"));
+        assertNull(find(options,"YouTube app only"));
+        find(options,"Show QR and TV code").performClick();
+        assertNotNull(find(dialog(),"Replace the remote link?"));
+        find(dialog(),"Cancel").performClick();
+        assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
+        assertEquals("add",commands(link).element().getString("action"));
     }
 
     private String readTvQr(Dialog pairing){
@@ -602,8 +772,10 @@ public class RemoteSetupTest {
         shadowOf(adapter).setEnabled(false);
         CastIcon icon=new CastIcon(host);
         host.setContentView(icon);
-        icon.performClick();
-        find(dialog(),"Show QR and TV code").performClick();
+        assertTrue(icon.isAttachedToWindow());
+        assertFalse(NearbyLink.hasPeer(host));
+        // First-time TV pairing goes straight to the invitation on a single click.
+        assertTrue(icon.performClick());
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
         try{
             while(FakeListener.invitation==null && System.nanoTime()<end){

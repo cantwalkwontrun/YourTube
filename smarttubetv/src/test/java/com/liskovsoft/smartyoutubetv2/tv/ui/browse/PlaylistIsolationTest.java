@@ -1,6 +1,12 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import android.app.Activity;
 import android.app.Application;
+import android.content.DialogInterface;
+import android.view.View;
+import android.widget.CheckBox;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import org.robolectric.shadows.ShadowDialog;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import com.liskovsoft.youtubeapi.playlist.*;
@@ -29,6 +35,72 @@ import static org.junit.Assert.*;
 public class PlaylistIsolationTest {
     private final String id="abcdefghijk";
     @Before public void setup(){ GlobalPreferences.instance(RuntimeEnvironment.getApplication()); }
+    @Test public void queueEditorReturnsToPickerOnlyForSameAccount(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        try {
+            boolean[] valid={true};
+            int[] reopened={0};
+            for(boolean sameAccount:new boolean[]{true,false}){
+                PlaylistSave.createQueue(host,Collections.singleton(id),()->valid[0],()->reopened[0]++);
+                YourTubeDialog editor=(YourTubeDialog)ShadowDialog.getLatestDialog();
+                editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                assertTrue(editor.isShowing());
+                valid[0]=sameAccount;
+                editor.onBackPressed();
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertEquals(1,reopened[0]);
+            }
+        }finally{host.finish();}
+    }
+
+    @Test public void switchingAwayAndBackInvalidatesPendingQueueEditor(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        MediaServicePrefs prefs=MediaServicePrefs.INSTANCE;
+        try {
+            int[] reopened={0};
+            prefs.onAccountChanged(fake("alpha"));
+            PlaylistSave.createQueue(host,Collections.singleton(id),()->true,()->reopened[0]++);
+            YourTubeDialog editor=(YourTubeDialog)ShadowDialog.getLatestDialog();
+            assertTrue(editor.isShowing());
+            prefs.onAccountChanged(fake("bravo"));
+            prefs.onAccountChanged(fake("alpha"));
+            editor.onBackPressed();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(0,reopened[0]);
+        } finally {host.finish();}
+    }
+
+    @Test public void cancellingPlaylistCreationPreservesPendingPickerChoices() throws Exception {
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        Constructor<PlaylistSave> ctor=PlaylistSave.class.getDeclaredConstructor(Activity.class,String.class);
+        ctor.setAccessible(true);
+        PlaylistSave save=ctor.newInstance(host,id);
+        Method choose=PlaylistSave.class.getDeclaredMethod("choose",List.class);
+        choose.setAccessible(true);
+        List<PlaylistInfo> entries=new ArrayList<>();
+        for(int n=0;n<2;n++)entries.add(YouTubePlaylistInfo.from(
+                PlaylistGroupServiceImpl.createPlaylistGroup("PL"+n,"Test list "+n,(String)null),false));
+        choose.invoke(save,entries);
+        YourTubeDialog picker=(YourTubeDialog)ShadowDialog.getLatestDialog();
+        try {
+            ArrayList<View> rows=new ArrayList<>();
+            picker.getWindow().getDecorView().findViewsWithText(rows,"Test list",View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(2,rows.size());
+            for(View row:rows)row.performClick();
+            for(boolean back:new boolean[]{false,true}){
+                picker.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+                YourTubeDialog editor=(YourTubeDialog)ShadowDialog.getLatestDialog();
+                assertNotSame(picker,editor);
+                if(back)editor.onBackPressed();
+                else editor.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                assertFalse(editor.isShowing());
+                assertTrue(picker.isShowing());
+                for(View row:rows)assertTrue(((CheckBox)row).isChecked());
+                for(PlaylistInfo entry:entries)assertFalse(entry.isSelected());
+            }
+        } finally {picker.dismiss();host.finish();}
+    }
+
     @SuppressWarnings("unchecked")
     @Test public void missingWatchLaterReadbackCannotVerifySave() throws Exception {
         PlaylistServiceWrapper wrapper = new PlaylistServiceWrapper();

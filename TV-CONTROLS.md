@@ -4,6 +4,9 @@ Install the signed build that matches the Android OS ABI. Use armv7 for armeabi-
 
 ## Sidebar and layout
 
+- New TV profiles start with Home, Subscriptions, History, Playlists and Settings. Profile stays above the list. Existing profiles keep their saved sections and pins.
+- Open **Settings → Screen and player → Sidebar sections** to show or hide destinations. Press **OK** on each switch, then **Back** to return. Settings stays available.
+
 - The sidebar slides away when focus moves into Home or Settings. At the first column press **Left** to return to the sidebar. Press **Right** or **OK** on the current section to return. Directions are mirrored for right-to-left layouts.
 - Turn off **Auto-hide sidebar** under **Screen and player** to keep navigation visible. **Reduce motion** skips the slide. The navigation sidebar and the optional queue preview sidebar are independent.
 - **Grid size** sets the maximum number of videos per row on Home. **Automatic** shows up to three. If fewer videos fit at the chosen text size, the grid uses fewer columns. **Library grid size** changes thumbnail size on other browsing pages. Larger percentages show fewer videos across.

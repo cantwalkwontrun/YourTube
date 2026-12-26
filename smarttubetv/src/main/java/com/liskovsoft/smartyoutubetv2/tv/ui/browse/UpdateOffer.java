@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
 final class UpdateOffer {
@@ -80,7 +81,7 @@ final class UpdateOffer {
     }
     private static String version(String value){return value.matches("^[vV].*")?value:"v"+value;}
     private Dialog open(String current,String next,String notes,Runnable install){
-        Dialog dialog=new Dialog(host,android.R.style.Theme_Material_Dialog_NoActionBar);
+        Dialog dialog=YourTubeDialog.trackedDialog(host,android.R.style.Theme_Material_Dialog_NoActionBar);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         LinearLayout panel=box(LinearLayout.VERTICAL);

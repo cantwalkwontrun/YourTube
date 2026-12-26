@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import android.view.View;
 import android.widget.LinearLayout;
 import org.junit.Test;
@@ -13,6 +15,52 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class PhonePagesTest {
+    @Test public void removingFromHistorySearchSurvivesBackAndLeavesHomeIntact(){
+        PhonePages pages=new PhonePages();
+        Video target=Video.from("historyItem");
+        Video other=Video.from("anotherItem");
+        PhonePages.Page home=pages.visit(0,"");
+        home.items.add(target);
+        PhonePages.Page history=pages.visit(3,"");
+        history.items.add(Video.from(target.videoId));
+        history.items.add(other);
+        PhonePages.Page search=pages.visit(HistorySearch.PAGE,"clip");
+        search.items.add(target);
+        pages.visit(4,"creator");
+        pages.removeHistoryItem(target.videoId);
+        assertTrue(pages.back(0).items.isEmpty());
+        assertEquals(java.util.Collections.singletonList(other),pages.back(0).items);
+        assertSame(target,home.items.get(0));
+    }
+
+    @Test public void historyRemovalNeedsAMatchingItemWithADirectToken(){
+        PhonePages pages=new PhonePages();
+        Video target=Video.from("historyItem");
+        String[] token={" "};
+        target.mediaItem=(MediaItem)java.lang.reflect.Proxy.newProxyInstance(
+            MediaItem.class.getClassLoader(),new Class<?>[]{MediaItem.class},(proxy,method,args)->{
+                if(method.getName().equals("getVideoId"))return "historyItem";
+                if(method.getName().equals("getFeedbackToken"))return token[0];
+                return null;
+            });
+        PhonePages.Page history=pages.visit(3,"");
+        assertFalse(PhoneHistoryRemoval.available(history,target));
+        token[0]="history action";
+        assertTrue(PhoneHistoryRemoval.available(history,target));
+        java.util.List<Video> rows=new java.util.ArrayList<>();
+        rows.add(target);
+        assertTrue(PhoneHistoryRemoval.available(history,target,rows));
+        Video refreshed=Video.from(target.videoId);
+        refreshed.mediaItem=target.mediaItem;
+        rows.set(0,refreshed);
+        assertEquals(target,refreshed);
+        assertFalse(PhoneHistoryRemoval.available(history,target,rows));
+        assertTrue(PhoneHistoryRemoval.available(history,refreshed,rows));
+        assertTrue(PhoneHistoryRemoval.available(pages.visit(HistorySearch.PAGE,"clip"),target));
+        assertFalse(PhoneHistoryRemoval.available(pages.visit(0,""),target));
+        target.videoId="anotherItem";
+        assertFalse(PhoneHistoryRemoval.available(history,target));
+    }
     @Test public void newTabsAreOptionalAndRemembered(){
         PhoneTabs tabs=new PhoneTabs("7,1,0");
         for(int id:new int[]{PhoneTabs.SHORTS,PhoneTabs.PROFILE,PhoneTabs.TRENDING}){
@@ -33,6 +81,51 @@ public class PhonePagesTest {
         nav.visit(1,"");
         assertSame(downloads,nav.visit(tabs.page(2),""));
     }
+    @Test public void profileShortcutsKeepTheirOriginWhenHidden(){
+        PhoneTabs tabs=new PhoneTabs("0,12");
+        PhonePages pages=new PhonePages();
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        profile.position=new PhonePages.Position(240,null,0);
+        for(int id:new int[]{PhoneTabs.SHORTS,PhoneTabs.DOWNLOADS,1,2,3}){
+            PhonePages.Page hidden=pages.visit(id,"",null,tabs);
+            assertTrue(pages.hasParent());
+            pages.visit(4,"channel",null,tabs);
+            assertSame(hidden,pages.back(tabs.page(0)));
+            assertSame(profile,pages.back(tabs.page(0)));
+            assertEquals(240,pages.current.position.y);
+            assertFalse(pages.hasParent());
+            tabs.toggle(id);
+            assertSame(hidden,pages.visit(id,"",null,tabs));
+            assertFalse(pages.hasParent());
+            pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        }
+    }
+
+    @Test public void clearingSearchOnHiddenHistoryLeavesOneStepBackToProfile(){
+        PhoneTabs tabs=new PhoneTabs("0,12");
+        PhonePages pages=new PhonePages();
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        PhonePages.Page history=pages.visit(3,"",null,tabs);
+        pages.visit(HistorySearch.PAGE,"clip",null,tabs);
+        assertSame(history,pages.visit(3,"",null,tabs));
+        assertSame(profile,pages.back(tabs.page(0)));
+        assertFalse(pages.hasParent());
+    }
+
+    @Test public void reopeningHiddenHomeFromAChannelReturnsOnceToItsOrigin(){
+        PhoneTabs tabs=new PhoneTabs("12");
+        PhonePages pages=new PhonePages();
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        PhonePages.Page home=pages.visit(0,"",null,tabs);
+        home.position=new PhonePages.Position(320,null,0);
+        pages.visit(0,"clip",null,tabs);
+        pages.visit(4,"creator",null,tabs);
+        assertSame(home,pages.visit(0,"",null,tabs));
+        assertEquals(320,pages.current.position.y);
+        assertSame(profile,pages.back(tabs.page(0)));
+        assertFalse(pages.hasParent());
+    }
+
     @Test public void neverLoseLastTab(){
         PhoneTabs tabs=new PhoneTabs("7,7,99");
         tabs.toggle(7);
@@ -85,6 +178,46 @@ public class PhonePagesTest {
         assertSame(home,nav.back(0));
     }
 
+    @Test public void clearingPlaylistSearchDoesNotStackTwoUnfilteredLists(){
+        PhoneTabs tabs=new PhoneTabs("0,12");
+        PhonePages pages=new PhonePages();
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        PhonePages.Page lists=pages.visit(2,"",null,tabs);
+        assertSame(lists,pages.visit(PhonePages.PLAYLIST_RESULTS,"",null,tabs));
+        pages.visit(PhonePages.PLAYLIST_RESULTS,"mix",null,tabs);
+        assertSame(lists,pages.visit(PhonePages.PLAYLIST_RESULTS,"",null,tabs));
+        assertSame(profile,pages.back(tabs.page(0)));
+        assertFalse(pages.hasParent());
+    }
+
+    @Test public void switchingSearchScopesBackAndForthRestoresTheOriginalResults(){
+        for(int scope:new int[]{0,PhonePages.PLAYLIST_RESULTS}){
+            PhonePages pages=new PhonePages();
+            PhonePages.Page origin=pages.visit(scope==0?0:2,"");
+            PhonePages.Page results=pages.visit(scope,"clip");
+            results.position=new PhonePages.Position(180,null,0);
+            for(int i=0;i<3;i++){
+                pages.visit(scope==0?PhonePages.PLAYLIST_RESULTS:0,"clip");
+                assertSame(results,pages.visit(scope,"clip"));
+                assertEquals(180,pages.current.position.y);
+            }
+            assertSame(origin,pages.back(0));
+            assertFalse(pages.hasParent());
+        }
+    }
+
+    @Test public void changingTheQueryInAnotherScopePreservesBothSearches(){
+        PhonePages pages=new PhonePages();
+        PhonePages.Page home=pages.visit(0,"");
+        PhonePages.Page first=pages.visit(0,"first");
+        pages.visit(PhonePages.PLAYLIST_RESULTS,"first");
+        PhonePages.Page second=pages.visit(PhonePages.PLAYLIST_RESULTS,"second");
+        pages.visit(0,"second");
+        assertSame(second,pages.back(0));
+        assertSame(first,pages.back(0));
+        assertSame(home,pages.back(0));
+    }
+
     @Test public void restoreSameVideoAfterRowHeightsChange(){
         Application app=RuntimeEnvironment.getApplication();
         LinearLayout feed=new LinearLayout(app);
@@ -109,5 +242,24 @@ public class PhonePagesTest {
         for(int i=0;i<3;i++)assertSame(playlist,pages.visit(6,""));
         assertEquals(320,pages.current.position.y);
         assertSame(results,pages.back(2));
+    }
+
+    @Test public void profileShortcutsRestoreBothRowsAndSkipCycles(){
+        PhonePages pages=new PhonePages();
+        PhoneTabs tabs=new PhoneTabs("0,3,2,7,12");
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"",null,tabs);
+        profile.profileHistoryX=157;
+        profile.profileListsX=330;
+        for(int number:new int[]{3,2,PhoneTabs.DOWNLOADS,PhoneTabs.SHORTS,1}){
+            assertEquals(number,pages.fromProfile(number).number);
+            assertSame(profile,pages.back(0));
+            assertFalse(pages.hasParent());
+            assertEquals(157,profile.profileHistoryX);
+            assertEquals(330,profile.profileListsX);
+        }
+        PhonePages.Page history=pages.visit(3,"",null,tabs);
+        pages.visit(PhoneTabs.PROFILE,"",null,new PhoneTabs("0,3"));
+        assertSame(history,pages.fromProfile(3));
+        assertFalse(pages.hasParent());
     }
 }

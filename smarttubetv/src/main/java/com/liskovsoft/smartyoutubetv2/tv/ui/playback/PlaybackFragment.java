@@ -711,6 +711,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mMediaSessionConnector.setPlayer(local ? mPlayer : null);
     }
 
+    static boolean suppressAfrPause(boolean play, boolean resumed, long sinceSwitchMs) {
+        // During a mode change Android may pause the temporarily hidden activity.
+        return !play && !resumed && sinceSwitchMs >= 0 && sinceSwitchMs < 5_000;
+    }
+
     private void createMediaSession() {
         if (getContext() == null) {
             // Fix Android 4.4 bug: java.lang.IllegalArgumentException: MediaButtonReceiver component may not be null
@@ -789,14 +794,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
             @Override
             public boolean dispatchSetPlayWhenReady(Player player, boolean playWhenReady) {
-                // Fix exoplayer pause after activity is resumed (AFR switching).
-                // It's tied to activity state transitioning because window has different mode.
-                // NOTE: may be a problems with background playback or bluetooth button events
-                if (System.currentTimeMillis() - getPlayerData().getAfrSwitchTimeMs() < 5_000) {
-                    return false;
-                }
-
                 if (player != mPlayer || !PhoneScreen.localMediaAllowed()) return false;
+                if (suppressAfrPause(playWhenReady, isResumed(),
+                        System.currentTimeMillis() - getPlayerData().getAfrSwitchTimeMs())) return false;
                 PlaybackFragment.this.setPlaybackFromUser(playWhenReady);
                 return true;
             }

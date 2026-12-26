@@ -124,9 +124,9 @@ public final class SettingsIcons {
         if(name.contains("live"))return R.drawable.yt_pref_live;
         if(name.contains("mixes") || name.contains("music"))return R.drawable.yt_pref_music;
         if(name.contains("upcoming") || name.contains("date") && !name.contains("update"))return R.drawable.yt_pref_calendar;
-        if(name.contains("backup") || name.contains("sync") || name.contains("download") || name.contains("update"))return R.drawable.yt_pref_download;
+        if(name.contains("download") || name.contains("update"))return R.drawable.yt_pref_download;
         if(name.contains("watched") || name.contains("views") || name.contains("visibility"))return R.drawable.yt_pref_eye;
-        if(name.contains("password") || name.contains("parental") || name.contains("privacy") || name.contains("paid"))return R.drawable.yt_pref_lock;
+        if(name.contains("parental") || name.contains("privacy") || name.contains("paid"))return R.drawable.yt_pref_lock;
         if(name.contains("featured") || name.contains("ai-labelled"))return R.drawable.yt_pref_star;
         if(name.contains("search"))return R.drawable.yt_pref_search;
         if(name.contains("menu") || name.contains("playlist") || name.contains("queue") || name.contains("up next") || name.contains("library"))return R.drawable.yt_pref_list;

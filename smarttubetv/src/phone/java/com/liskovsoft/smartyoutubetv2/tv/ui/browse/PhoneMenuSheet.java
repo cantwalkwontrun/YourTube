@@ -11,7 +11,7 @@ import android.widget.ScrollView;
 final class PhoneMenuSheet extends ScrollView {
     private final Runnable dismiss;
     private final int slop, threshold;
-    private float originX, originY, downY, offset;
+    private float originX, originY, downX, downY, offset;
     private boolean dragging, ignore, closing;
 
     PhoneMenuSheet(Context context, Runnable dismiss) {
@@ -23,10 +23,19 @@ final class PhoneMenuSheet extends ScrollView {
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        // Cancel a pending row click if the swipe first crosses slop on release.
-        // Once ScrollView owns a drag, UP goes straight to its fling handler.
-        return super.onInterceptTouchEvent(event) || (event.getActionMasked() == MotionEvent.ACTION_UP
-                && !ignore && Math.abs(event.getRawY() - downY) > slop);
+        // Cancel the row as soon as a swipe leaves tap slop, even if it later
+        // returns to the start. Fast gestures may cross slop only on release.
+        int action = event.getActionMasked();
+        return super.onInterceptTouchEvent(event) || (!ignore
+                && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
+                && (Math.abs(event.getRawX() - downX) > slop || Math.abs(event.getRawY() - downY) > slop));
+    }
+
+    private void cancelRow(MotionEvent event) {
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        try { super.dispatchTouchEvent(cancel); }
+        finally { cancel.recycle(); }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -35,30 +44,32 @@ final class PhoneMenuSheet extends ScrollView {
         if (content == null) return super.dispatchTouchEvent(event);
         float x = event.getRawX(), y = event.getRawY();
         int action = event.getActionMasked();
+        // Android can split a second pointer onto a different action. Cancel
+        // the original press and consume the rest of this gesture as a unit.
+        if (ignore && action != MotionEvent.ACTION_DOWN) return true;
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            ignore = true;
+            if (dragging) PhoneMotion.settle(content, 0, 140, null);
+            else cancelRow(event);
+            dragging = false;
+            return true;
+        }
         float dy = y - originY;
         // A fast swipe can cross touch slop only on UP. Cancel the row before it clicks.
         if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
-                && !ignore && !dragging && !canScrollVertically(-1)
+                && !dragging && !canScrollVertically(-1)
                 && dy > slop && dy > Math.abs(x - originX)) {
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
+            cancelRow(event);
             offset = PhoneMotion.grab(content);
             dragging = true;
         }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                originX = x;
+                downX = originX = x;
                 downY = originY = y;
                 dragging = ignore = false;
                 break;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                ignore = true;
-                if (dragging) PhoneMotion.settle(content, 0, 140, null);
-                break;
             case MotionEvent.ACTION_MOVE:
-                if (ignore) break;
                 if (dragging) {
                     content.setTranslationY(Math.max(0, offset + dy - slop));
                     return true;
@@ -74,10 +85,8 @@ final class PhoneMenuSheet extends ScrollView {
             case MotionEvent.ACTION_CANCEL:
                 if (dragging) {
                     dragging = false;
-                    if (!ignore) {
-                        closing = event.getActionMasked() == MotionEvent.ACTION_UP && y - originY >= threshold;
-                        PhoneMotion.settle(content, closing ? getHeight() : 0, 150, closing ? dismiss : null);
-                    }
+                    closing = action == MotionEvent.ACTION_UP && dy >= threshold;
+                    PhoneMotion.settle(content, closing ? getHeight() : 0, 150, closing ? dismiss : null);
                     return true;
                 }
                 break;

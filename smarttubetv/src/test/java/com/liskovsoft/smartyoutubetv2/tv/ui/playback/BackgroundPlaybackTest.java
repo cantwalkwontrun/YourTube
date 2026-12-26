@@ -7,6 +7,10 @@ import org.robolectric.util.ReflectionHelpers;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import java.lang.reflect.Field;
 import android.view.KeyEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.FeedOptions;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import org.junit.Test;
@@ -19,6 +23,14 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class)
 public class BackgroundPlaybackTest {
+    @Test public void refreshRateSwitchOnlyFiltersTemporaryBackgroundPause(){
+        assertTrue(PlaybackFragment.suppressAfrPause(false,false,100));
+        assertFalse(PlaybackFragment.suppressAfrPause(true,false,100));
+        assertFalse(PlaybackFragment.suppressAfrPause(false,true,100));
+        assertFalse(PlaybackFragment.suppressAfrPause(false,false,5000));
+        assertFalse(PlaybackFragment.suppressAfrPause(false,false,-1));
+    }
+
     private static final class RecordingFragment extends PlaybackFragment {
         boolean destroyed;
         boolean released;
@@ -420,6 +432,69 @@ public class BackgroundPlaybackTest {
             ReflectionHelpers.setField(sampler, "sampledVsyncTimeNs", previous);
             display.release();
             texture.release();
+        }
+    }
+
+    @Test public void speedCursorDoesNotSelectAnUnconfirmedRate() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        class Probe extends PlaybackFragment {
+            Video item = Video.from("fixture");
+            float speed = 1f;
+            @Override public Video getVideo() { return item; }
+            @Override public boolean isEngineInitialized() { return true; }
+            @Override public long getDurationMs() { return 60000; }
+            @Override public long getPositionMs() { return 0; }
+            @Override public float getSpeed() { return speed; }
+            @Override public void setSpeed(float speed) { this.speed = speed; }
+            @Override public boolean getPlayWhenReady() { return false; }
+            @Override public boolean isPlaying() { return false; }
+        }
+        Probe player = new Probe();
+        CinemaControls controls = new CinemaControls(host,player);
+        controls.setVisibility(View.VISIBLE);
+        ReflectionHelpers.setField(controls,"playingId",player.item.videoId);
+        ReflectionHelpers.setField(controls,"action",3);
+        tapControl(controls,KeyEvent.KEYCODE_DPAD_CENTER);
+        tapControl(controls,KeyEvent.KEYCODE_DPAD_RIGHT);
+        LinearLayout picker = ReflectionHelpers.getField(controls,"picker");
+        assertEquals(1f,player.speed,0f);
+        assertTrue(picker.getChildAt(3).isSelected());
+        assertFalse(picker.getChildAt(4).isSelected());
+        tapControl(controls,KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals(1.25f,player.speed,0f);
+        tapControl(controls,KeyEvent.KEYCODE_DPAD_CENTER);
+        assertFalse(picker.getChildAt(3).isSelected());
+        assertTrue(picker.getChildAt(4).isSelected());
+    }
+
+    private static void tapControl(CinemaControls controls,int key) {
+        assertTrue(controls.handle(new KeyEvent(KeyEvent.ACTION_DOWN,key)));
+        assertTrue(controls.handle(new KeyEvent(KeyEvent.ACTION_UP,key)));
+    }
+
+    @Test public void queueTitlesReserveTwoLinesAtMaximumTextSize() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        Video item = Video.from("fixture");
+        item.title = "A long title for a video\nwith a second line";
+        item.cardImageUrl = "file:///android_asset/queue-test.png";
+        for (float unit : new float[]{1f,1.5f}) {
+            CinemaControls controls = new CinemaControls(host,new PlaybackFragment());
+            ReflectionHelpers.setField(controls,"unit",unit);
+            ReflectionHelpers.<FeedOptions>getField(controls,"prefs").text=3;
+            ReflectionHelpers.callInstanceMethod(controls,"buildCards",
+                    ReflectionHelpers.ClassParameter.from(java.util.List.class,java.util.Collections.singletonList(item)),
+                    ReflectionHelpers.ClassParameter.from(int.class,0),ReflectionHelpers.ClassParameter.from(int.class,4),
+                    ReflectionHelpers.ClassParameter.from(boolean.class,false),ReflectionHelpers.ClassParameter.from(boolean.class,false));
+            LinearLayout strip = ReflectionHelpers.getField(controls,"strip");
+            strip.measure(View.MeasureSpec.makeMeasureSpec(Math.round(1100*unit),View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            strip.layout(0,0,strip.getMeasuredWidth(),strip.getMeasuredHeight());
+            LinearLayout card = (LinearLayout)strip.getChildAt(0);
+            TextView caption = (TextView)card.getChildAt(1);
+            assertEquals(2,caption.getMinLines());
+            assertEquals(2,caption.getMaxLines());
+            assertTrue(caption.getHeight()>=caption.getLayout().getHeight());
+            assertTrue(caption.getBottom()<=card.getChildAt(2).getTop());
         }
     }
 

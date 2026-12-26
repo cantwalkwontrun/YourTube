@@ -1,7 +1,7 @@
 <resources>
     <string name="yt_remote_enter">الربط برمز التلفزيون</string>
     <string name="yt_remote_manual">أدخل الرقم بجانب رمز QR في تطبيق YourTube على التلفزيون.</string>
-    <string name="yt_remote_scan">على التلفزيون، اختر البث ثم Show QR and TV code. امسح رمز QR هنا.</string>
+    <string name="yt_remote_scan">اختر البث في تطبيق YourTube على التلفزيون، ثم امسح رمز QR هنا.</string>
     <string name="yt_remote_code">رمز تلفزيون YourTube</string>
     <string name="yt_pair_scan">مسح رمز QR</string>
     <string name="yt_pair_manual">إدخال نص الاقتران</string>
@@ -16,7 +16,12 @@
     <string name="yt_pair_show_qr">إظهار رمز QR</string>
     <string name="yt_pair_expires">تنتهي الصلاحية خلال %1$d:%2$02d</string>
     <string name="yt_signin_heading">تسجيل الدخول إلى YouTube</string>
-    <string name="yt_remote_wrong_qr">هذا الرمز للنسخ الاحتياطي. افتح Cast ← Show QR and TV code على التلفزيون.</string>
+    <string name="yt_remote_wrong_qr">هذا الرمز للنسخ الاحتياطي. اختر البث في تطبيق YourTube على التلفزيون.</string>
     <string name="yt_pair_wrong_qr">هذا رمز للتحكم بالتلفزيون. افتح Cast لاستخدامه أو امسح رمز النسخ الاحتياطي هنا.</string>
     <string name="yt_google_code_info">هذا الرمز لتطبيق YouTube من Google فقط. لربط YourTube ارجع إلى Cast ← Show QR and TV code.</string>
+    <string name="yt_scan_settings">فتح إعدادات التطبيق</string>
+    <string name="yt_scan_access">الوصول إلى الكاميرا معطّل.</string>
+    <string name="yt_scan_unknown">رمز QR غير معروف.</string>
+    <string name="yt_pair_tv_steps">افتح YourTube على هاتفك على الشبكة نفسها وانقر على Cast.\nامسح الرمز باستخدام YourTube أو اختر %1$s.</string>
+    <string name="yt_pair_tv_number">افتح YourTube على هاتفك على الشبكة نفسها وانقر على Cast.\nرمز QR غير متاح. اختر %1$s وأدخل هذا الرقم.</string>
 </resources>

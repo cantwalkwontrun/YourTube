@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 import android.app.Activity;
 import android.app.Dialog;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.widget.*;
 import android.view.*;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
@@ -36,7 +37,7 @@ final class TvTranscript {
         if (host.isFinishing() || host.isDestroyed()) return;
         int theme = android.os.Build.VERSION.SDK_INT >= 21
                 ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Holo_NoActionBar;
-        Dialog dialog = new Dialog(host, theme);
+        Dialog dialog = YourTubeDialog.trackedDialog(host, theme);
         LinearLayout root = new LinearLayout(host);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xf5111111);

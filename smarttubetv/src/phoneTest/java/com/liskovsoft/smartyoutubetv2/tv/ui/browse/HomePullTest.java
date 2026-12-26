@@ -20,7 +20,15 @@ public class HomePullTest {
 
     @Before public void setup(){
         Activity a=Robolectric.buildActivity(Activity.class).setup().get();
-        scroll=new ScrollView(a);
+        scroll=new ScrollView(a){
+            // ShadowViewGroup only records this call. Exercise Android's real
+            // intercept flags so the outer scroll cannot steal a diagonal drag.
+            @Override public void requestDisallowInterceptTouchEvent(boolean disallow){
+                org.robolectric.shadow.api.Shadow.directlyOn(this,ViewGroup.class,
+                        "requestDisallowInterceptTouchEvent",
+                        org.robolectric.util.ReflectionHelpers.ClassParameter.from(boolean.class,disallow));
+            }
+        };
         Button button=new Button(a);
         button.setMinimumHeight(2000);
         scroll.addView(button,-1,2000);
@@ -51,11 +59,97 @@ public class HomePullTest {
         touch(MotionEvent.ACTION_MOVE,240);
     }
     private void swipe(int from,int to,int end){
+        swipe(from,to,end,120);
+    }
+    private void swipe(int from,int to,int end,int endY){
         for(int i=0;i<=4;i++){
             MotionEvent event=MotionEvent.obtain(0,10*i,i==0?MotionEvent.ACTION_DOWN:i==4?end:MotionEvent.ACTION_MOVE,
-                from+(to-from)*i/4f,120,0);
+                from+(to-from)*i/4f,120+(endY-120)*i/4f,0);
             pull.dispatchTouchEvent(event);event.recycle();
         }
+    }
+    private HorizontalScrollView[] profile(int history,int playlists){
+        home=false;
+        tab=1;
+        scroll.removeAllViews();
+        android.content.Context context=scroll.getContext();
+        PhoneFeedLayout feed=new PhoneFeedLayout(context);
+        scroll.addView(feed,-1,-2);
+        feed.addView(new Button(context),-1,280);
+        HorizontalScrollView[] rails={new HorizontalScrollView(context),new HorizontalScrollView(context)};
+        for(int i=0;i<rails.length;i++){
+            LinearLayout cards=new LinearLayout(context);
+            int count=i==0?history:playlists;
+            for(int j=0;j<count;j++)cards.addView(new Button(context),168,130);
+            rails[i].addView(cards,-2,-2);
+            feed.addView(rails[i],-1,130);
+            feed.addView(new Button(context),-1,50);
+        }
+        feed.addView(new View(context),-1,900);
+        pull.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600,View.MeasureSpec.EXACTLY));
+        pull.layout(0,0,360,600);
+        scroll.scrollTo(0,200);
+        return rails;
+    }
+    @Test
+    public void horizontalProfileSwipeStaysOnTheTouchedRow(){
+        HorizontalScrollView[] rails=profile(7,7);
+        swipe(260,60,MotionEvent.ACTION_UP,40);
+        assertTrue(rails[0].getScrollX()>0);
+        assertEquals(0,rails[1].getScrollX());
+        assertEquals(200,scroll.getScrollY());
+        assertEquals(1,tab);
+        scroll.scrollTo(0,380);
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertTrue(rails[1].getScrollX()>0);
+        assertEquals(1,tab);
+        assertEquals(0,requests);
+    }
+    @Test public void profileOpenedFromHeaderKeepsDiagonalSwipesOnTheRow(){
+        HorizontalScrollView row=profile(7,7)[0];
+        tab=-1;
+        swipe(260,60,MotionEvent.ACTION_UP,40);
+        assertTrue(row.getScrollX()>0);
+        assertEquals(200,scroll.getScrollY());
+        assertEquals(-1,tab);
+    }
+    @Test public void rtlProfileRowScrollsInPhysicalDirectionBeforeSwitchingTabs(){
+        pull.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        HorizontalScrollView row=profile(7,7)[0];
+        row.scrollTo(row.getChildAt(0).getWidth(),0);
+        // Robolectric caches getScrollX separately from the framework's RTL layout offset.
+        int right=row.getChildAt(0).getWidth()-row.getWidth();
+        assertTrue(row.canScrollHorizontally(-1));
+        assertFalse(row.canScrollHorizontally(1));
+        swipe(60,260,MotionEvent.ACTION_UP);
+        assertTrue(row.canScrollHorizontally(1));
+        assertTrue(row.getScrollX()<right);
+        assertEquals(1,tab);
+    }
+    @Test public void profileRowEdgeShortRowAndHeaderStillAllowTabSwipes(){
+        profile(7,1);
+        swipe(60,260,MotionEvent.ACTION_UP);
+        assertEquals(0,tab);
+        pull.reset();
+        scroll.scrollTo(0,380);
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(1,tab);
+        pull.reset();
+        scroll.scrollTo(0,0);
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(2,tab);
+    }
+    @Test public void verticalSwipeOnProfileRowScrollsThePage(){
+        HorizontalScrollView row=profile(7,7)[0];
+        touch(MotionEvent.ACTION_DOWN,120);
+        touch(MotionEvent.ACTION_MOVE,90);
+        touch(MotionEvent.ACTION_MOVE,25);
+        touch(MotionEvent.ACTION_UP,25);
+        assertTrue(scroll.getScrollY()>200);
+        assertEquals(0,row.getScrollX());
+        assertEquals(1,tab);
+        assertEquals(0,requests);
     }
     @Test public void circularArrowTracksTheDragAndClearsOnCancel(){
         drag();
@@ -72,6 +166,22 @@ public class HomePullTest {
         swipe(260,60,MotionEvent.ACTION_UP);assertEquals(3,tab);
         swipe(60,260,MotionEvent.ACTION_UP);assertEquals(2,tab);
         assertEquals(0,requests);
+    }
+    @Test public void rtlSwipesFollowMirroredTabsAndKeepPullToRefresh(){
+        pull.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        assertEquals(View.LAYOUT_DIRECTION_RTL,pull.getLayoutDirection());
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(0,tab);
+        swipe(60,260,MotionEvent.ACTION_UP);
+        assertEquals(1,tab);
+        swipe(60,260,MotionEvent.ACTION_CANCEL);
+        assertEquals(1,tab);
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(0,tab);
+        assertEquals(0,requests);
+        drag();touch(MotionEvent.ACTION_UP,240);
+        assertEquals(1,requests);
+        assertEquals(0,tab);
     }
     @Test public void ignoreEdgesSmallSwipesAndCancellation(){
         tab=1;

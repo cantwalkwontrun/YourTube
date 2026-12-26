@@ -93,6 +93,16 @@ public class AccountsDataTest {
         }
     }
 
+    @Test public void duplicateAccountLabelsStayDistinctWithMaskedEmailAndNoAvatar() {
+        Account first = YouTubeAccount.from(Helpers.mergeData(1, "Alex", null, false, "test", "alex@example.org"));
+        Account second = YouTubeAccount.from(Helpers.mergeData(2, "Alex", null, true, "test", "alexa@example.org"));
+        Account other = YouTubeAccount.from(Helpers.mergeData(3, "1 · Alex", null, false, "test", "a@example.org"));
+        java.util.List<String> labels = AccountSettingsPresenter.accountNames(java.util.Arrays.asList(first, second, other));
+        assertEquals(java.util.Arrays.asList("2 · Alex (a•••)", "3 · Alex (a•••)", "1 · Alex (a•••)"), labels);
+        assertEquals(labels.get(1), AccountSettingsPresenter.accountLabel(labels.get(1), null));
+        assertEquals("Alex (a•••)", AccountSettingsPresenter.accountNames(java.util.Collections.singletonList(first)).get(0));
+    }
+
     @Test public void missingAvatarsCompleteOnceInOrder() {
         int[] calls = {0};
         GlideIconFetcher.fetchDrawables(RuntimeEnvironment.getApplication(), java.util.Arrays.asList(null, ""), result -> {

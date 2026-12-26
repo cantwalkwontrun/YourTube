@@ -6,6 +6,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NearbyQueueTest {
+    @Test public void onlyConfirmedQueueMutationsShowFeedback() throws Exception {
+        JSONObject cmd=new JSONObject().put("op","one").put("action","add");
+        JSONObject reply=new JSONObject().put("ack","other");
+        assertNull(NearbyQueue.confirmation(cmd,reply));
+        reply.put("ack","one");
+        assertEquals("Added to queue",NearbyQueue.confirmation(cmd,reply));
+        cmd.put("action","editRow").put("value",1);
+        assertNull(NearbyQueue.confirmation(cmd,reply));
+        cmd.put("value",0);
+        assertEquals("Removed from queue",NearbyQueue.confirmation(cmd,reply));
+        reply.put("error","Queue changed");
+        assertNull(NearbyQueue.confirmation(cmd,reply));
+    }
+
     @Test public void combinedFilterBudgetIncludesPhoneDelta() throws Exception {
         char[] data=new char[42000];
         java.util.Arrays.fill(data,'界');
@@ -38,6 +52,23 @@ public class NearbyQueueTest {
         assertEquals("pause",got.getJSONObject("cmd").getString("action"));
         assertTrue(receipts.alreadyApplied("edit",new JSONObject()));
         assertEquals(large.length,filters.getString("channels").length());
+    }
+
+    @Test public void stalledSocketDropsLateTapsWithoutDiscardingQueueChanges() throws Exception {
+        java.util.Queue<JSONObject> commands=new java.util.concurrent.ArrayBlockingQueue<>(8);
+        for(String key:new String[]{"select","back","volume","search"})
+            commands.add(new JSONObject().put("action","remote").put("id",key).put("queuedAt",100));
+        JSONObject edit=new JSONObject().put("action","editRow");
+        JSONObject fresh=new JSONObject().put("action","remote").put("id","down").put("queuedAt",4500);
+        commands.add(edit);
+        commands.add(fresh);
+        assertSame(edit,NearbyQueue.nextPending(commands,4600,true));
+        assertSame(edit,commands.remove());
+        assertSame(fresh,NearbyQueue.nextPending(commands,4600,true));
+        assertSame(fresh,commands.peek());
+        commands.add(new JSONObject().put("action","disconnect"));
+        assertEquals("disconnect",NearbyQueue.nextPending(commands,4600,false).getString("action"));
+        assertEquals(1,commands.size());
     }
 
     @Test public void reconnectKeepsSessionRequestWithoutRelaunchingTv() throws Exception {

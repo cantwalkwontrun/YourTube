@@ -46,8 +46,11 @@ final class PhonePages {
         MediaGroup historyCursor;
         private boolean olderHistoryLoaded;
         int channelOffset;
+        int profileHistoryX=-1,profileListsX=-1;
+        int profileHistoryHeight,profileListsHeight;
         PhoneChannelHeader.Data channel;
         MediaItem playlist;
+        String playlistTitle;
 
         void historyLoaded(MediaGroup from,MediaGroup next){
             // The last batch has no next cursor, even if older rows are on screen.
@@ -93,22 +96,59 @@ final class PhonePages {
     private final ArrayDeque<Page> parents=new ArrayDeque<>();
     Page current;
 
+    void removeHistoryItem(String videoId){
+        removeHistoryItem(tabs[3],videoId);
+        removeHistoryItem(current,videoId);
+        for(Page parent:parents)removeHistoryItem(parent,videoId);
+    }
+    private static void removeHistoryItem(Page page,String videoId){
+        if(page==null || (page.number!=3 && page.number!=HistorySearch.PAGE))return;
+        for(int i=page.items.size()-1;i>=0;i--){
+            if(videoId.equals(page.items.get(i).videoId))page.items.remove(i);
+        }
+    }
     void invalidateHome(){
         Page home=tabs[0];
         if(home!=null){home.items.clear();home.feed.reset();home.position=null;}
     }
 
-    Page visit(int number,String query){return visit(number,query,null);}
-    Page visit(int number,String query,MediaItem playlist){
+    Page visit(int number,String query){return visit(number,query,null,null);}
+    Page fromProfile(int number){
+        return visit(number,"",null,null,true);
+    }
+    Page visit(int number,String query,MediaItem playlist,PhoneTabs navigation){
+        return visit(number,query,playlist,navigation,false);
+    }
+    private Page visit(int number,String query,MediaItem playlist,PhoneTabs navigation,boolean fromProfile){
         Page next=new Page(number,query);
         next.playlist=playlist;
         if(next.tab()){
-            parents.clear();
             if(tabs[number]==null)tabs[number]=next;
-            return current=tabs[number];
+            next=tabs[number];
+            // Shortcuts to hidden tabs share the cache but keep their origin on Back.
+            if(!fromProfile && (navigation==null || navigation.index(number)>=0)){
+                parents.clear();
+                return current=next;
+            }
+            // A shortcut can reopen a hidden tab from several levels below it.
+            if(parents.contains(next)){
+                while(parents.peek()!=next)parents.pop();
+                return current=parents.pop();
+            }
         }
         if(current!=null){
             if(current.number==number && current.query.equals(query) && current.samePlaylist(playlist))return current;
+            Page previous=parents.peek();
+            // Clearing the Playlist tab's filter shows the same list as the tab itself.
+            if(number==PLAYLIST_RESULTS && query.isEmpty() && tabs[2]!=null){
+                if(current==tabs[2])return current;
+                if(current.number==PLAYLIST_RESULTS && previous==tabs[2])return current=parents.pop();
+            }
+            // Toggling the same search back to its previous scope restores those results.
+            if(!query.isEmpty() && query.equals(current.query) &&
+                    (number==0 && current.number==PLAYLIST_RESULTS || number==PLAYLIST_RESULTS && current.number==0)){
+                if(previous!=null && previous.number==number && query.equals(previous.query))return current=parents.pop();
+            }
             // Refining an inline search should keep Back one step from the original feed.
             if(current.number==number && (number==HistorySearch.PAGE || number==PLAYLIST_RESULTS ||
                     (number==0 && !current.query.isEmpty())))return current=next;

@@ -331,8 +331,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         int bootSectionId = getSidebarService().getBootSectionId();
 
-        // Empty Home on first run fix. Switch to something non-empty.
-        if (!getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
+        // A previously selected boot destination may have been hidden in Settings.
+        mBootSectionIndex = 0;
+        if (getSidebarService().isSectionPinned(MediaGroup.TYPE_MUSIC) &&
+                !getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
             bootSectionId = MediaGroup.TYPE_MUSIC;
         }
 

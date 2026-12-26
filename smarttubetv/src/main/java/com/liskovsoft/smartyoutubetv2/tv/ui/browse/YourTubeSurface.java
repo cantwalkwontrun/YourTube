@@ -46,6 +46,28 @@ final class YourTubeSurface extends LinearLayout {
     private final LibraryFeed library=new LibraryFeed();
     private int sectionId=Integer.MIN_VALUE;
     private Video selectedLibrary;
+    private final Map<Integer,String> libraryPositions=new HashMap<>();
+    private String libraryOwner;
+    private boolean remembersLibrary() {
+        GeneralData prefs=GeneralData.instance(host);
+        return presenter.isSubscriptionsSection() && prefs.isRememberSubscriptionsPositionEnabled() ||
+                presenter.isPinnedSection() && prefs.isRememberPinnedPositionEnabled();
+    }
+    private int restoredLibraryIndex() {
+        if (!remembersLibrary() || !options.prefs.castScope().equals(libraryOwner)) return -1;
+        String id=libraryPositions.get(sectionId);
+        // GeneralData is shared unless separate profiles are enabled. Never use an
+        // unowned saved item, or add a saved card to the freshly loaded feed.
+        if (id==null && options.prefs.isMultiProfilesEnabled() && libraryOwner.equals(options.prefs.activeScope())) {
+            Video saved=GeneralData.instance(host).getSelectedItem(sectionId);
+            if (saved!=null && !saved.isCollectionCard()) id=saved.videoId;
+        }
+        if (!TextUtils.isEmpty(id)) for (int i=0;i<cards.size();i++) {
+            Video item=cards.get(i);
+            if (id.equals(item.videoId) && !item.isCollectionCard()) return i;
+        }
+        return -1;
+    }
     private boolean libraryPage() {
         return !settings && presenter.getCurrentSection()!=null && !presenter.isHomeSection() && !presenter.isSettingsSection();
     }
@@ -77,12 +99,21 @@ final class YourTubeSurface extends LinearLayout {
     }
     private void retryEmpty() {
         if (source.isEmpty() && groups.isEmpty()) {presenter.refresh(false);return;}
+        GridView target=grid;
+        String[] actions=hasNextPage()?new String[]{"Load more videos","Refresh Home","Change filters"}:
+                new String[]{"Refresh Home","Change filters"};
         new com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog.Builder(host)
             .setTitle("No matching videos")
-            .setItems(new String[]{"Load more videos","Change filters"},(dialog,index)->{
-                if (index==1) navigate(MediaGroup.TYPE_SETTINGS);
+            .setItems(actions,(dialog,index)->{
+                if (paused || changingSection || target!=grid || !presenter.isHomeSection() || !cards.isEmpty()) return;
+                if ("Change filters".equals(actions[index])) navigate(MediaGroup.TYPE_SETTINGS);
+                else if ("Refresh Home".equals(actions[index])) presenter.refresh(false);
                 else if (!requestPage(null)) Toast.makeText(host,"No more pages available",Toast.LENGTH_SHORT).show();
             }).setNegativeButton("Close",null).show();
+    }
+    private boolean hasNextPage() {
+        for (VideoGroup group:groups) if (!TextUtils.isEmpty(group.getNextPageKey())) return true;
+        return false;
     }
     private boolean waitingForHome, redrawPending, revealing, changingSection;
     private void stageFeed() {
@@ -168,11 +199,8 @@ final class YourTubeSurface extends LinearLayout {
             empty.setOnClickListener(v->presenter.refresh(false));
         } else {
             empty.setText(source.isEmpty() && groups.isEmpty() ? "No videos received. Select to retry" :
-                    "No matches. Load more or change filters");
-            if (!source.isEmpty() && options.activeFilters()>0) {
-                empty.setText(getContext().getString(R.string.yt_ui_no_matches));
-                empty.setOnClickListener(v->navigate(MediaGroup.TYPE_SETTINGS));
-            } else empty.setOnClickListener(v -> retryEmpty());
+                    hasNextPage() ? "No matches. Load more or change filters" : getContext().getString(R.string.yt_ui_no_matches));
+            empty.setOnClickListener(v -> retryEmpty());
         }
     }
     private final Runnable redraw = ()->{redrawPending=false;filter();};
@@ -378,6 +406,7 @@ final class YourTubeSurface extends LinearLayout {
         selectedId = null;
         openAccounts=false;
         homeChannels.clear();
+        libraryPositions.clear();
         previewSection=false;
         lastSelection = 0;
         forgetFeed();
@@ -562,7 +591,15 @@ final class YourTubeSurface extends LinearLayout {
                         return true;
                     }
                     if (!currentNav.isFocused()) showSidebar();
-                    else navigate(MediaGroup.TYPE_HOME);
+                    else {
+                        int destination=MediaGroup.TYPE_SETTINGS;
+                        for (BrowseSection item:sidebar.items()) {
+                            if (item.getId()==MediaGroup.TYPE_HOME) {destination=MediaGroup.TYPE_HOME;break;}
+                            if (destination==MediaGroup.TYPE_SETTINGS) destination=item.getId();
+                        }
+                        if (destination==MediaGroup.TYPE_SETTINGS) {backDown=false;return false;}
+                        navigate(destination);
+                    }
                 }
                 return true;
             }
@@ -579,7 +616,18 @@ final class YourTubeSurface extends LinearLayout {
         if (presenter.getCurrentSection() != null && presenter.getCurrentSection().getId() == id) {
             View returnTo=lastContent;
             lastContent=null;
+            // Never re-arm Confirm after a detour through the sidebar, even if
+            // the original confirmation row is still attached.
+            if (panel!=null && panel.active() && panel.pages.confirmation()) {
+                if (panel.preferredRow!=null) panel.preferredRow.requestFocus();
+                return;
+            }
             if (returnTo!=null && returnTo.isAttachedToWindow() && returnTo.isShown() && returnTo.requestFocus()) return;
+            // Resuming on the sidebar rebuilds the rows. Restore by tag.
+            if (panel!=null && panel.active() && returnTo!=null && returnTo.getTag()!=null) {
+                View row=panel.rows.findViewWithTag(returnTo.getTag());
+                if (row!=null && row.requestFocus()) return;
+            }
             if (first != null) first.requestFocus();
             return;
         }
@@ -794,6 +842,9 @@ final class YourTubeSurface extends LinearLayout {
     }
     private void layoutSurface(boolean prefs) {
         scale=options.factor(host);
+        String owner=options.prefs.castScope();
+        if (!owner.equals(libraryOwner)) libraryPositions.clear();
+        libraryOwner=owner;
         int inset=px(10*options.margin);
         setPadding(inset,inset,inset,inset);
         settings = prefs;
@@ -986,9 +1037,12 @@ final class YourTubeSurface extends LinearLayout {
         if(refreshTop!=null && !refreshTop.loading)refreshTop.drawProgress(0,false);
     }
     private final Runnable pullTick=this::advancePull;
+    private boolean pullEligible(){
+        return canRefreshHome() && grid.hasFocus() && hasWindowFocus();
+    }
     private void advancePull(){
         if(upSince<0 || fired)return;
-        if(!canRefreshHome() || !grid.hasFocus() || !hasWindowFocus()){stopPull();return;}
+        if(!pullEligible()){stopPull();return;}
         long held=android.os.SystemClock.uptimeMillis()-upSince;
         if(held>=FeedExposure.HOLD_MS){fired=true;reloadHome();return;}
         refreshTop.drawProgress(FeedExposure.progress(held),false);
@@ -997,9 +1051,12 @@ final class YourTubeSurface extends LinearLayout {
     private boolean pullKey(KeyEvent e){
         if(e.getKeyCode()!=KeyEvent.KEYCODE_DPAD_UP){if(upSince>=0)stopPull();return false;}
         if(e.getAction()==KeyEvent.ACTION_UP && upSince>=0){
-            boolean tap=!fired && !e.isCanceled() && FeedExposure.tap(e.getEventTime()-upSince);
+            // Key-up can arrive before the frame that would complete the hold.
+            long held=e.getEventTime()-upSince;
+            boolean pending=!fired && !e.isCanceled() && pullEligible();
             stopPull();
-            if(tap){
+            if(pending && held>=FeedExposure.HOLD_MS)reloadHome();
+            else if(pending && FeedExposure.tap(held)){
                 View target=voiceButton!=null?voiceButton:searchTarget;
                 if(target!=null)target.requestFocus();
             }
@@ -1226,6 +1283,9 @@ final class YourTubeSurface extends LinearLayout {
                 if (libraryPage()) {
                     if (selectedLibrary==v && lastSelection==i) return;
                     selectedLibrary=v;
+                    if (remembersLibrary() && v.hasVideo() && !v.isCollectionCard())
+                        libraryPositions.put(sectionId,v.videoId);
+                    else libraryPositions.remove(sectionId);
                 }
                 selectedId = v.videoId;
                 lastSelection = i;
@@ -1308,6 +1368,9 @@ final class YourTubeSurface extends LinearLayout {
             for (int i=0;i<cards.size();i++) if (cards.get(i)==selectedLibrary) {
                 if (index<0 || i==lastSelection) index=i;
             }
+            // A same-section refresh can rebuild every Video. Prefer the exact
+            // occurrence, then the remembered ID when the section allows it.
+            if (index<0 && !cards.isEmpty()) index=restoredLibraryIndex();
         } else {
         homeChannels.clear();
         // Use one history snapshot for this pass, never across playback or profile changes.
@@ -1325,6 +1388,8 @@ final class YourTubeSurface extends LinearLayout {
         }
         }
         boolean none = cards.isEmpty();
+        // Removing the last card hides the footer as well as the grid.
+        if (none && refreshEnd!=null && refreshEnd.hasFocus()) initial=true;
         if (none && waitingForHome) stageFeed();
         if (none) updateEmptyAction(); else offline.setVisibility(GONE);
         empty.setVisibility(none ? (waitingForHome ? INVISIBLE : VISIBLE) : GONE);

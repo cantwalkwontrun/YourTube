@@ -79,6 +79,10 @@ public final class PhoneCastService extends Service {
         }
     }
 
+    static boolean currentRequest(String action){
+        return route!=null && route.matches(action) && route.owner==NearbyLink.mediaOwner();
+    }
+
     static final class Route {
         private final Context app;
         final NearbyVolume.Target owner;
@@ -86,7 +90,13 @@ public final class PhoneCastService extends Service {
         // local playback and from replacement sessions, even after process restart.
         private final String buttonIdentity=CHANNEL+"."+java.util.UUID.randomUUID();
         private int button;
+        private PendingIntent buttonTap;
+        private int queuePosition=-1;
         final MediaSession session;
+        private final PendingIntent details;
+        private final String detailsAction=BrowseActivity.CAST_DETAILS+buttonIdentity;
+
+        boolean matches(String action){return !closed && detailsAction.equals(action);}
         VolumeProvider provider;
         private RequestManager images;
         private JSONObject snapshot;
@@ -102,10 +112,15 @@ public final class PhoneCastService extends Service {
             this.app=app.getApplicationContext();
             this.owner=owner;
             session=new MediaSession(app,"YourTube TV");
+            // Both the media session card and older notifications enter the same existing task.
+            Intent open=new Intent(app,BrowseActivity.class).setAction(detailsAction);
+            details=PendingIntent.getActivity(app,ID,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
+            session.setSessionActivity(details);
             // This handler also delivers remote volume adjustments without a window.
             session.setCallback(new MediaSession.Callback(){
                 @Override public void onPlay(){send("play",0);}
                 @Override public void onPause(){send("pause",0);}
+                @Override public void onSkipToNext(){if(snapshot!=null && PhoneCastBar.canSkip(snapshot))send("next",0);}
                 @Override public void onSeekTo(long ms){
                     if(duration>0)send("seek",Math.max(0,Math.min(duration,ms)));
                 }
@@ -169,9 +184,13 @@ public final class PhoneCastService extends Service {
             duration=length;
             if(refresh)publishMetadata();
 
-            int next=id.isEmpty()?PlaybackState.STATE_NONE:reply.optBoolean("moving")?PlaybackState.STATE_PLAYING:
-                    reply.optBoolean("playing")?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED;
+            // Pending pause can be acknowledged before the last decoded frame stops moving.
+            boolean moving=reply.optBoolean("moving");
+            boolean playRequested=reply.optBoolean("playing",moving);
+            int next=id.isEmpty()?PlaybackState.STATE_NONE:!playRequested?PlaybackState.STATE_PAUSED:
+                    moving?PlaybackState.STATE_PLAYING:PlaybackState.STATE_BUFFERING;
             long actions=id.isEmpty()?0:PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;
+            if(!id.isEmpty() && PhoneCastBar.canSkip(reply))actions|=PlaybackState.ACTION_SKIP_TO_NEXT;
             long position=PlaybackState.PLAYBACK_POSITION_UNKNOWN;
             if(duration>0){
                 actions|=PlaybackState.ACTION_SEEK_TO;
@@ -185,7 +204,10 @@ public final class PhoneCastService extends Service {
             session.setPlaybackState(playback);
             if(!session.isActive())session.setActive(true);
             int action=legacyButton(Build.VERSION.SDK_INT,next);
-            boolean changedButton=button!=action;
+            int positionInQueue=reply.optInt("queuePosition",-1);
+            boolean changedButton=button!=action || action!=0 && (changed || positionInQueue!=queuePosition);
+            if(changedButton)cancelButton();
+            queuePosition=positionInQueue;
             button=action;
             return refresh || changedButton;
         }
@@ -226,27 +248,38 @@ public final class PhoneCastService extends Service {
         void decorate(Context app,Notification.Builder builder){
             Notification.MediaStyle style=new Notification.MediaStyle().setMediaSession(session.getSessionToken());
             if(button!=0){
-                Intent intent=new Intent(app,PhoneMediaButton.class).setAction(buttonIdentity)
-                        .putExtra("token",session.getSessionToken()).putExtra("action",button);
-                PendingIntent tap=PendingIntent.getBroadcast(app,ID+button,intent,
-                        Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
+                if(buttonTap==null){
+                    Intent intent=new Intent(app,PhoneMediaButton.class).setAction(buttonIdentity)
+                            .putExtra("token",session.getSessionToken()).putExtra("action",button);
+                    buttonTap=PendingIntent.getBroadcast(app,ID+button,intent,
+                            Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
+                }
                 boolean pause=button==1;
                 builder.addAction(pause?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,
-                        pause?"Pause":"Play",tap);
+                        pause?"Pause":"Play",buttonTap);
                 style.setShowActionsInCompactView(0);
             }
-            builder.setStyle(style)
+            builder.setContentIntent(details).setStyle(style)
                     .setContentTitle(metadata.getString(MediaMetadata.METADATA_KEY_TITLE))
                     .setContentText(metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
                     .setLargeIcon(art);
         }
 
+        // A previously displayed play/pause button must not control a different
+        // queue item that happens to share this Android media session.
+        private void cancelButton(){
+            if(buttonTap!=null)buttonTap.cancel();
+            buttonTap=null;
+        }
+
         void close(){
             if(closed)return;
             closed=true;
+            cancelButton();
             clearArt();
             session.setActive(false);
             session.release();
+            details.cancel();
         }
     }
 
@@ -260,9 +293,6 @@ public final class PhoneCastService extends Service {
         builder.setSmallIcon(R.drawable.yt_pref_cast).setContentTitle("YourTube")
                 .setShowWhen(false).setOngoing(true).setOnlyAlertOnce(true);
         if(route!=null)route.decorate(this,builder);
-        Intent open=getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if(open!=null)builder.setContentIntent(PendingIntent.getActivity(this,ID,open,
-                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0)));
         return builder.build();
     }
 

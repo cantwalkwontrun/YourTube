@@ -44,6 +44,7 @@ public final class Video {
     public String title;
     public transient boolean playDownload, insertedDownload;
     public transient String downloadOwner;
+    public transient String downloadRequestId;
     public transient String downloadHandle;
     public transient boolean offlineSkipsAvailable;
     public transient java.util.List<com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment> offlineSegments;
@@ -183,6 +184,7 @@ public final class Video {
         video.playDownload=item.playDownload;
         video.insertedDownload=item.insertedDownload;
         video.downloadOwner=item.downloadOwner;
+        video.downloadRequestId=item.downloadRequestId;
         video.downloadHandle=item.downloadHandle;
         video.offlineSkipsAvailable=item.offlineSkipsAvailable;
         video.offlineSegments=item.offlineSegments;

@@ -235,6 +235,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
                             && split>0 && label.endsWith(")"))
                         t.setText(withDetail(label.substring(0,split),label.substring(split+2,label.length()-1)));
                 }else t.setText(TextUtils.concat(name==null?"":name,radio && checked?"  ✓":""));
+                if(radio)t.setSelected(checked);
                 t.setTextColor(radio&&checked?0xffff756a:-1);
             };
             ((View)(toggle?t.getParent():t)).setTag(update);update.run();

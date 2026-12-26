@@ -16,7 +16,7 @@ final class PhoneCollapse {
     private final Rect target;
     private final Runnable commit,cleanup;
     private ValueAnimator animator;
-    private float progress;
+    private float progress,dragOrigin;
     private boolean finished, minimising;
     private final float pivotX,pivotY;
     private final boolean animated;
@@ -56,9 +56,24 @@ final class PhoneCollapse {
         details.setAlpha(Math.max(0,1-2*fraction));
         backdrop.setAlpha(Math.min(1,4*fraction));
     }
+    boolean returning(){return animator!=null && !finished && !minimising;}
+
+    private void stopAnimation(){
+        animator.removeAllListeners();
+        animator.removeAllUpdateListeners();
+        animator.cancel();
+        animator=null;
+    }
+
     void drag(float distance){
-        if(animator==null && !finished)
-            apply(Math.max(0,Math.min(1,distance/Math.max(surface.getHeight(),target.top-surface.getTop()))));
+        if(finished || minimising)return;
+        if(animator!=null){
+            // The new gesture measures distance from its own Down, not the full-size player.
+            stopAnimation();
+            dragOrigin=progress;
+        }
+        float travel=Math.max(surface.getHeight(),target.top-surface.getTop());
+        apply(Math.max(0,Math.min(1,dragOrigin+distance/travel)));
     }
     void release(){finish(progress>=.22f);}
     void finish(boolean minimise){
@@ -66,8 +81,7 @@ final class PhoneCollapse {
         if(animator!=null){
             if(!minimise)return;
             // Back can arrive while a short swipe is animating back to full size.
-            animator.removeAllListeners();
-            animator.cancel();
+            stopAnimation();
         }
         minimising=minimise;
         if(!animated){
@@ -99,10 +113,8 @@ final class PhoneCollapse {
             return;
         }
         if(backdrop.getParent()==null)return;
-        if(animator!=null){
-            animator.removeAllListeners();
-            animator.cancel();
-        }
+        finished=true;
+        if(animator!=null)stopAnimation();
         apply(0);
         surface.setPivotX(pivotX);
         surface.setPivotY(pivotY);

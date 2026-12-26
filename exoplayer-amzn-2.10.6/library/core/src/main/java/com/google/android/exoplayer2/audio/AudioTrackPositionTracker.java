@@ -173,11 +173,14 @@ import java.lang.reflect.Method;
   private long pendingHeadUs;
   private long sampledHeadUs;
   private long verifiedPcmLatencyUs;
+  private long keepLatencyUntilHeadUs = C.TIME_UNSET;
+  private boolean canExtendLatencyGrace;
   private long smoothedPlayheadOffsetUs;
   private long lastPlayheadSampleTimeUs;
 
   private @Nullable Method getLatencyMethod;
   private long latencyUs;
+  private boolean invalidDriverLatency;
   private boolean hasData;
 
   private boolean isOutputPcm;
@@ -229,7 +232,10 @@ import java.lang.reflect.Method;
       boolean applyDolbyPassThroughQuirk) { // AMZN_CHANGE_ONELINE
     this.audioTrack = audioTrack;
     resetSyncParams();
+    invalidDriverLatency = false;
     verifiedPcmLatencyUs = 0;
+    keepLatencyUntilHeadUs = C.TIME_UNSET;
+    canExtendLatencyGrace = false;
     this.outputPcmFrameSize = outputPcmFrameSize;
     this.bufferSize = bufferSize;
     this.applyDolbyPassThroughQuirk = applyDolbyPassThroughQuirk; // AMZN_CHANGE_ONELINE
@@ -328,7 +334,9 @@ import java.lang.reflect.Method;
         // Changing from a measured delay (even zero) to a different driver estimate
         // at the instant a timestamp stalls would move the picture abruptly.
         boolean useMeasuredDelay = isOutputPcm && shouldUseAudioTimestamp() && !isLatencyQuirkEnabled
-            && (pcmClockConfirmed || latencyUs == 0);
+            && (pcmClockConfirmed || sampledHeadUs < keepLatencyUntilHeadUs
+                // Without a driver estimate, keep the last measured delay until a new stamp wins.
+                || ((getLatencyMethod == null || invalidDriverLatency) && latencyUs == 0));
         long delayUs = useMeasuredDelay ? verifiedPcmLatencyUs : latencyUs;
         positionUs -= delayUs;
         if (monitorHead) {
@@ -581,6 +589,14 @@ import java.lang.reflect.Method;
       // replacement over moving frames so a single stale timestamp cannot move the clock.
       if (pendingOffsetUs == C.TIME_UNSET
           || Math.abs(offsetUs - pendingOffsetUs) > MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US) {
+        // The first advancing stamp switches the poller to its 500 ms interval.
+        // Cover its verification poll and one head sample, once per measured delay.
+        // A moving but inconsistent clock must not extend this deadline repeatedly.
+        if (canExtendLatencyGrace && headUs < keepLatencyUntilHeadUs) {
+          keepLatencyUntilHeadUs =
+              headUs + MIN_LATENCY_SAMPLE_INTERVAL_US + MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US;
+          canExtendLatencyGrace = false;
+        }
         pendingOffsetUs = offsetUs;
         pendingHeadUs = headUs;
         return;
@@ -618,7 +634,8 @@ import java.lang.reflect.Method;
         // Sanity check that the latency is non-negative.
         latencyUs = Math.max(latencyUs, 0);
         // Sanity check that the latency isn't too large.
-        if (latencyUs > MAX_LATENCY_US) {
+        invalidDriverLatency = latencyUs > MAX_LATENCY_US;
+        if (invalidDriverLatency) {
           listener.onInvalidLatency(latencyUs);
           latencyUs = 0;
         }
@@ -635,7 +652,13 @@ import java.lang.reflect.Method;
   }
 
   private void resetSyncParams() {
-    // Keep the last measured delay during the gap, but validate the next route from scratch.
+    // Preserve even a measured zero through pause/underrun until timestamps settle.
+    // Bound the grace period by played audio, not wall time spent paused. A new track
+    // clears it immediately and a fresh confirmation always supersedes the old delay.
+    if (pcmClockConfirmed) {
+      keepLatencyUntilHeadUs = sampledHeadUs + MIN_LATENCY_SAMPLE_INTERVAL_US;
+      canExtendLatencyGrace = true;
+    }
     pcmClockOffsetUs = C.TIME_UNSET;
     pendingOffsetUs = C.TIME_UNSET;
     pcmClockAligned = false;

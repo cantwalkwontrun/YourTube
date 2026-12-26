@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Arrays;
@@ -40,6 +41,68 @@ public class PhoneDownloadsTest {
         assertTrue(request.getBoolean("exact"));
         assertTrue(PhoneDownloads.requests(temp.newFolder("guest")).isEmpty());
     }
+    @Test public void pausedRowsSurviveOfflineReopeningAndStaySeparateFromCompletedFiles()throws Exception{
+        File dir=temp.newFolder("paused");
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video v=
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("a1234567890");
+        v.title="My paused video";
+        v.author="Creator";
+        PhoneDownloads.persist(dir,v,"A",720,true);
+        assertTrue(PhoneDownloads.paused(dir,"B").isEmpty());
+        for(int i=0;i<2;i++){
+            assertEquals(1,PhoneDownloads.paused(dir,"A").size());
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video paused=PhoneDownloads.paused(dir,"A").get(0);
+            assertEquals(v.videoId,paused.videoId);
+            assertEquals(v.title,paused.title);
+            assertEquals(v.author,paused.author);
+            assertEquals("A",paused.downloadOwner);
+            assertFalse(paused.playDownload);
+        }
+        assertTrue(new File(dir,v.videoId+".mp4").createNewFile());
+        assertTrue(new File(dir,v.videoId+".json").createNewFile());
+        assertTrue(PhoneDownloads.paused(dir,"A").isEmpty());
+        assertEquals(1,PhoneDownloads.requests(dir).size());
+    }
+
+    @Test public void discardPausedRequestKeepsOtherRequestsAndCompletedVideos()throws Exception{
+        File dir=temp.newFolder("discard");
+        String a="aaaaaaaaaaa",b="bbbbbbbbbbb";
+        for(String id:Arrays.asList(a,b))
+            PhoneDownloads.persist(dir,com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from(id),"A",720,true);
+        java.util.List<Video> rows=PhoneDownloads.paused(dir,"A");
+        Video first=rows.get(0),second=rows.get(1);
+        saved(dir,b,"A");
+        assertFalse(PhoneDownloads.discardPaused(dir,"B",first));
+        assertFalse(PhoneDownloads.discardPaused(dir,"A",Video.from("../"+a)));
+        assertEquals(1,PhoneDownloads.paused(dir,"A").size());
+        assertTrue(PhoneDownloads.discardPaused(dir,"A",first));
+        assertFalse(PhoneDownloads.discardPaused(dir,"A",first));
+        assertTrue(PhoneDownloads.paused(dir,"A").isEmpty());
+        assertEquals(1,PhoneDownloads.requests(dir).size());
+        assertTrue(PhoneDownloads.discardPaused(dir,"A",second));
+        assertEquals(Arrays.asList(b),PhoneDownloads.orderedIds(dir));
+    }
+
+    @Test public void olderRequestWithoutIdCanStillBeCancelled()throws Exception{
+        File dir=temp.newFolder("legacy");
+        JSONObject request=new JSONObject().put("scope","A").put("height",720).put("exact",true);
+        java.nio.file.Files.write(new File(dir,"abcdefghijk.request").toPath(),request.toString().getBytes("UTF-8"));
+        Video old=PhoneDownloads.paused(dir,"A").get(0);
+        assertTrue(PhoneDownloads.discardPaused(dir,"A",old));
+    }
+
+    @Test public void staleCancelCannotDeleteNewRequestForSameVideo()throws Exception{
+        File dir=temp.newFolder("replaced");
+        Video video=Video.from("abcdefghijk");
+        PhoneDownloads.persist(dir,video,"A",720,true);
+        Video old=PhoneDownloads.paused(dir,"A").get(0);
+        assertTrue(PhoneDownloads.discardPaused(dir,"A",old));
+        PhoneDownloads.persist(dir,video,"A",720,true);
+        assertFalse(PhoneDownloads.discardPaused(dir,"A",old));
+        Video current=PhoneDownloads.paused(dir,"A").get(0);
+        assertTrue(PhoneDownloads.discardPaused(dir,"A",current));
+    }
+
     @Test public void adaptiveBudgetReservesBothTracksOutputAndMuxMargin()throws Exception{
         long mb=1024L*1024;
         try{PhoneDownloads.checkAdaptiveSpace(266*mb,100*mb);fail();}

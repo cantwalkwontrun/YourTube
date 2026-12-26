@@ -6,7 +6,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,7 +35,9 @@ final class PhoneChannelHeader extends LinearLayout {
     private final TextView initial,name,stats,description;
     private final ImageView avatar,banner;
     private final TextView follow;
-    private final boolean compact;
+    private final LinearLayout identity,actions;
+    private final FrameLayout circle;
+    private boolean compact,subscribed;
     private String bannerUrl;
     private String loadedUrl;
 
@@ -44,7 +45,6 @@ final class PhoneChannelHeader extends LinearLayout {
         super(host);
         this.host=host;
         setOrientation(VERTICAL);
-        compact=host.getResources().getConfiguration().screenHeightDp<500;
         setPadding(dp(16),dp(6),dp(16),dp(8));
         banner=new ImageView(host);
         banner.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -55,14 +55,13 @@ final class PhoneChannelHeader extends LinearLayout {
         banner.setBackground(shape);
         banner.setClipToOutline(true);
         banner.setVisibility(GONE);
-        LayoutParams art=new LayoutParams(-1,dp(Math.min(104,Math.max(44,
-                (getResources().getConfiguration().screenWidthDp-32)/6))));
+        LayoutParams art=new LayoutParams(-1,dp(44));
         art.bottomMargin=dp(12);
         addView(banner,art);
-        LinearLayout identity=new LinearLayout(host);
+        identity=new LinearLayout(host);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         addView(identity,-1,-2);
-        FrameLayout circle=new FrameLayout(host);
+        circle=new FrameLayout(host);
         GradientDrawable bg=new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(0xff303139);
@@ -74,8 +73,7 @@ final class PhoneChannelHeader extends LinearLayout {
         circle.addView(initial,-1,-1);
         avatar=new ImageView(host);
         circle.addView(avatar,-1,-1);
-        int diameter=dp(compact?52:78);
-        identity.addView(circle,diameter,diameter);
+        identity.addView(circle,dp(78),dp(78));
         LinearLayout labels=new LinearLayout(host);
         labels.setOrientation(VERTICAL);
         LayoutParams space=new LayoutParams(0,-2,1);
@@ -89,29 +87,72 @@ final class PhoneChannelHeader extends LinearLayout {
         stats.setMaxLines(3);
         stats.setPadding(0,dp(4),0,0);
         labels.addView(stats,-1,-2);
-        LinearLayout actions=new LinearLayout(host);
+        actions=new LinearLayout(host);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         addView(actions,-1,-2);
         description=text(large?16:14,contrast?-1:0xffdedfe4);
         description.setMaxLines(1);
         description.setGravity(Gravity.CENTER_VERTICAL);
         description.setPadding(0,0,dp(6),0);
-        actions.addView(description,new LayoutParams(0,dp(44),1));
+        actions.addView(description,new LayoutParams(0,dp(48),1));
         TextView more=text(14,-1);
         more.setTypeface(Typeface.DEFAULT_BOLD);
         more.setText(R.string.yt_channel_more);
         more.setGravity(Gravity.CENTER);
         more.setOnClickListener(v->description.performClick());
-        actions.addView(more,dp(56),dp(44));
-        follow=text(14,-1);
+        actions.addView(more,dp(56),dp(48));
+        follow=new androidx.appcompat.widget.AppCompatTextView(new androidx.appcompat.view.ContextThemeWrapper(
+                host,androidx.appcompat.R.style.Theme_AppCompat)){
+            @Override public void setEnabled(boolean enabled){
+                super.setEnabled(enabled);
+                if(follow!=null)updateLabel();
+            }
+        };
+        follow.setTextSize(14);
+        follow.setMaxLines(2);
+        follow.setEllipsize(TextUtils.TruncateAt.END);
+        follow.setMinHeight(dp(48));
+        follow.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         follow.setTypeface(Typeface.DEFAULT_BOLD);
         follow.setGravity(Gravity.CENTER);
         follow.setPadding(dp(15),0,dp(15),0);
         follow.setVisibility(GONE);
-        if(compact)identity.addView(follow,-2,dp(38));
-        else addView(follow,-1,dp(38));
+        addView(follow,-1,-2);
+        android.content.res.Configuration config=getResources().getConfiguration();
+        fit(dp(config.screenWidthDp),dp(config.screenHeightDp));
         PhoneMotion.responsive(follow);
         PhoneMotion.responsive(description);
+    }
+
+    // BrowseActivity survives rotation and split-screen changes. Keep the same button and
+    // listener so resizing cannot cancel or re-enable an in-flight subscription action.
+    void fit(int width,int height){
+        if(width<=0 || height<=0)return;
+        int bannerHeight=Math.min(dp(104),Math.max(dp(44),(width-dp(32))/6));
+        if(banner.getLayoutParams().height!=bannerHeight){
+            banner.getLayoutParams().height=bannerHeight;
+            banner.forceLayout();
+        }
+        boolean shortWindow=height<dp(500);
+        if(compact!=shortWindow){
+            compact=shortWindow;
+            circle.getLayoutParams().width=circle.getLayoutParams().height=dp(compact?52:78);
+            circle.forceLayout();
+            name.setMaxLines(compact?1:2);
+            stats.setMaxLines(compact?1:3);
+            banner.setVisibility(!compact && !TextUtils.isEmpty(bannerUrl)?VISIBLE:GONE);
+            actions.setVisibility(!compact && !TextUtils.isEmpty(description.getText())?VISIBLE:GONE);
+        }
+        boolean inline=compact && width>=dp(480);
+        if(inline!=(follow.getParent()==identity)){
+            boolean focused=follow.isFocused();
+            ((LinearLayout)follow.getParent()).removeView(follow);
+            (inline?identity:this).addView(follow,inline?-2:-1,-2);
+            updateLabel();
+            if(focused)follow.requestFocus();
+        }
+        int limit=inline?width/2:Integer.MAX_VALUE;
+        if(follow.getMaxWidth()!=limit)follow.setMaxWidth(limit);
     }
 
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -130,16 +171,23 @@ final class PhoneChannelHeader extends LinearLayout {
         GradientDrawable pill=new GradientDrawable();
         pill.setCornerRadius(dp(21));
         pill.setColor(state?0xff292929:0xffffffff);
-        follow.setBackground(pill);
+        follow.setBackground(new android.graphics.drawable.InsetDrawable(pill,0,dp(5),0,dp(5)));
         follow.setTextColor(state?0xffffffff:0xff101010);
-        follow.setText(state?R.string.yt_channel_subscribed:R.string.yt_channel_subscribe);
-        follow.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,state?R.drawable.phone_subscribed:0,0);
-        follow.setCompoundDrawablePadding(state?dp(8):0);
+        subscribed=state;
+        updateLabel();
+        follow.setOnClickListener(listener);
+    }
+
+    private void updateLabel(){
+        if(follow.isEnabled())follow.setText(subscribed?R.string.yt_channel_subscribed:R.string.yt_channel_subscribe);
+        else follow.setText(subscribed?R.string.yt_channel_unsubscribing:R.string.yt_channel_subscribing);
+        boolean check=subscribed && follow.isEnabled();
+        follow.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,check?R.drawable.phone_subscribed:0,0);
+        follow.setCompoundDrawablePadding(check?dp(8):0);
         // Balance the trailing icon so the full-width label stays centered.
         int inset=dp(15);
-        int iconSpace=follow.getCompoundPaddingEnd()-follow.getPaddingEnd();
-        follow.setPaddingRelative(inset+(compact?0:iconSpace),0,inset,0);
-        follow.setOnClickListener(listener);
+        int iconSpace=check?follow.getCompoundDrawablesRelative()[2].getBounds().width()+follow.getCompoundDrawablePadding():0;
+        follow.setPaddingRelative(inset+(follow.getParent()==identity?0:iconSpace),0,inset,0);
     }
 
     void bind(Data data) {
@@ -149,11 +197,9 @@ final class PhoneChannelHeader extends LinearLayout {
         name.setText(title);
         VerifiedUploader.bindChannelTitle(name,data.verified);
         String art=profile==null?null:profile.getBannerUrl();
-        if(!compact && !TextUtils.isEmpty(art) && !art.equals(bannerUrl)){
-            bannerUrl=art;
-            banner.setVisibility(VISIBLE);
-            Glide.with(host).load(art).centerCrop().into(banner);
-        }
+        if(!TextUtils.isEmpty(art) && !art.equals(bannerUrl))Glide.with(host).load(art).centerCrop().into(banner);
+        bannerUrl=art;
+        banner.setVisibility(compact || TextUtils.isEmpty(art)?GONE:VISIBLE);
         initial.setText(title.substring(0,title.offsetByCodePoints(0,1)));
         String url=profile!=null && !TextUtils.isEmpty(profile.getCardImageUrl())?profile.getCardImageUrl():data.avatar;
         if(!TextUtils.isEmpty(url) && !TextUtils.equals(loadedUrl,url)){
@@ -164,7 +210,7 @@ final class PhoneChannelHeader extends LinearLayout {
         stats.setText(detail);
         stats.setVisibility(TextUtils.isEmpty(detail)?GONE:VISIBLE);
         String about=profile==null || profile.getDescription()==null?"":profile.getDescription().trim();
-        ((View)description.getParent()).setVisibility(about.isEmpty() || compact?GONE:VISIBLE);
+        actions.setVisibility(about.isEmpty() || compact?GONE:VISIBLE);
         name.setOnClickListener(about.isEmpty()?null:v->description.performClick());
         description.setText(about.replaceAll("\\s+"," "));
         description.setOnClickListener(v->new YourTubeDialog.Builder(host).setTitle(name.getText())

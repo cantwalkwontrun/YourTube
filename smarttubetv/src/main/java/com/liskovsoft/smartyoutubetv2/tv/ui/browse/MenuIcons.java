@@ -68,7 +68,21 @@ public final class MenuIcons {
         switch(name){
             case "sign in":case "sign in to youtube":return R.drawable.yt_person_plus;
             case "sign out":return R.drawable.yt_person_minus;
-            case "switch account":return R.drawable.yt_pref_user;
+            case "account settings":case "switch account":case "profile":return R.drawable.yt_pref_user;
+            case "downloads":case "download quality":return R.drawable.yt_pref_download;
+            case "subscriptions":return R.drawable.yt_pref_channels;
+            case "history":case "watch history":return R.drawable.yt_pref_history;
+            case "previous videos":return R.drawable.yt_action_up;
+            case "more videos":return R.drawable.yt_action_down;
+            case "home filters":return R.drawable.yt_pref_filter;
+            case "live chat":case "comments":return R.drawable.yt_pref_chat;
+            case "live chat - close":return R.drawable.yt_action_close;
+            case "live chat disconnected - retry":return R.drawable.yt_action_refresh;
+            case "back to video details":return R.drawable.yt_action_back;
+            case "captions":case "closed captions":return R.drawable.yt_cc;
+            case "voice search":return R.drawable.yt_pref_mic;
+            case "search":return R.drawable.yt_pref_search;
+            case "remote":return R.drawable.yt_pref_cast;
             case "unlock account":return R.drawable.yt_pref_lock;
             case "choose a channel":case "channel profiles and statistics":return R.drawable.yt_pref_channels;
             case "contributor account":case "this channel":return R.drawable.yt_pref_user;
@@ -101,7 +115,7 @@ public final class MenuIcons {
             case "sponsorblock for this channel":case "sponsorblock channel profile":
             case "skip actions and repeats":case "segments and chapters":return R.drawable.yt_sponsor;
             case "reveal original":case "compare dearrow":return R.drawable.yt_action_compare;
-            case "manage queue":case "playback queue":case "open playlist":return R.drawable.yt_pref_list;
+            case "playlists":case "manage queue":case "playback queue":case "open playlist":return R.drawable.yt_pref_list;
             case "more video options":case "video options":case "more options":return R.drawable.yt_action_more;
             case "video description":case "video info":return R.drawable.yt_pref_info;
             case "move up":case "move section up":return R.drawable.yt_action_up;
@@ -137,7 +151,7 @@ public final class MenuIcons {
             case "vote":case "vote or correct category":return R.drawable.yt_action_check;
             case "undo":case "undo last skip":return R.drawable.yt_action_undo;
             case "download":case "downloaded":return R.drawable.yt_pref_download;
-            case "yourtube remote":case "link a tv":case "manage tv":case "watch on tv":
+            case "pairing options":case "yourtube remote":case "link a tv":case "manage tv":case "watch on tv":
             case "cast only":case "cast options":return R.drawable.yt_pref_cast;
         }
         if(context!=null){

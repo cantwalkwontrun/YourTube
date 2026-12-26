@@ -34,6 +34,35 @@ public class FilterFlowRegressionTest {
         item.layout(0,0,width,item.getMeasuredHeight());
     }
     @Test @SuppressWarnings("unchecked")
+    public void unchangedFiltersKeepHomeViewsAndExternalChangesApplyOnce() throws Exception {
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);page.setInt(screen,0);
+        ((PhonePages)field("pages")).visit(0,"");
+        ((List<Video>)field("videos")).add(sample(1));
+        FeedOptions options=(FeedOptions)field("options");
+        FeedOptions external=new FeedOptions(host);
+        Method redraw=PhoneScreen.class.getDeclaredMethod("redraw");
+        Method poll=PhoneScreen.class.getDeclaredMethod("refreshFiltersIfChanged");
+        redraw.setAccessible(true);poll.setAccessible(true);
+        options.save(host);
+        redraw.invoke(screen);
+        View original=feed.getChildAt(0);
+        assertNotNull(original);
+        poll.invoke(screen);
+        assertSame(original,feed.getChildAt(0));
+        external.read();
+        external.f.shorts=!external.f.shorts;
+        external.save(host);
+        poll.invoke(screen);
+        View updated=feed.getChildAt(0);
+        assertNotSame(original,updated);
+        assertEquals(external.f.shorts,options.f.shorts);
+        poll.invoke(screen);
+        assertSame(updated,feed.getChildAt(0));
+    }
+
+    @Test @SuppressWarnings("unchecked")
     public void filteredHomeContinuesUntilFirstVisibleCard() throws Exception {
         com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Field page=PhoneScreen.class.getDeclaredField("page");

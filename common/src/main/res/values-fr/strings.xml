@@ -481,6 +481,7 @@
     <string name="login_from_browser">Se connecter à partir du navigateur</string>
     <string name="disable_remote_history">Désactiver l’historique lors de l’utilisation de la télécommande</string>
     <string name="keyboard_fix">Correction de l’affichage du clavier par la pression de la touche OK (G20s et autres)</string>
+    <string name="yt_search_failed">Échec de la recherche. Réessayez.</string>
     <string name="nothing_found">Rien n’a été trouvé</string>
     <string name="auto_frame_rate_desc">Cette option supprime les tremblements sur les scènes où la caméra se déplace rapidement, par exemple le streaming sportif</string>
     <string name="channel_filter_hint">Filtrer les chaînes</string>

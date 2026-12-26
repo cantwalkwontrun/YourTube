@@ -273,6 +273,98 @@ public class AudioClockTest {
         }
     }
 
+    @Test public void firstFrameAfterPauseKeepsMeasuredDelayUntilNewRouteIsConfirmed(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        assertEquals(140_000,sample(320,320,10),10_000);
+        assertEquals(360_000,sample(360,360,40),10_000);
+    }
+
+    @Test public void underrunKeepsMeasuredZeroWhileReacquiringTimestamps(){
+        sample(50,50,10);
+        sample(90,90,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",180_000L);
+        ReflectionHelpers.callInstanceMethod(tracker,"mayHandleBuffer",from(long.class,4800L));
+        Speaker.head=4800;
+        ReflectionHelpers.callInstanceMethod(tracker,"mayHandleBuffer",from(long.class,4800L));
+        assertFalse(advancing());
+        assertEquals(120_000,sample(120,120,10),10_000);
+    }
+
+    @Test public void settingTrackClearsPreviousSpeakerDelayImmediately(){
+        sample(240,60,10);
+        sample(280,100,40);
+        AudioTrack track=ReflectionHelpers.getField(tracker,"audioTrack");
+        ReflectionHelpers.callInstanceMethod(tracker,"setAudioTrack",from(AudioTrack.class,track),
+                from(int.class,C.ENCODING_PCM_16BIT),from(int.class,4),from(int.class,4096),
+                from(boolean.class,false));
+        poller=ReflectionHelpers.getField(tracker,"audioTimestampPoller");
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        assertEquals(40_000,sample(60,40,10),10_000);
+    }
+
+    @Test public void staleFirstResumeStampKeepsSpeakerDelayThroughVerificationPoll(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        sample(320,100,10);
+        sample(360,180,40);
+        // The corrected stamp needs a second poll. Jumping ahead here would freeze
+        // the renderer when the next reading confirms the initial 180 ms delay.
+        assertEquals(600_000,sample(780,600,420),10_000);
+        assertEquals(680_000,sample(860,680,500),10_000);
+    }
+
+    @Test public void inconsistentResumeStampsCannotRenewGraceRepeatedly(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        sample(320,100,10);
+        sample(360,180,40);
+        sample(860,730,500);
+        assertEquals(890_000,sample(910,780,50),10_000);
+    }
+
+    public static int invalidLatencyMs(){return 10_000;}
+
+    @Test public void rejectedDriverReadingIsNotAValidZeroDelay() throws Exception {
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        sample(320,100,10);
+        ReflectionHelpers.setField(tracker,"getLatencyMethod",AudioClockTest.class.getMethod("invalidLatencyMs"));
+        ReflectionHelpers.setField(tracker,"lastLatencySampleTimeUs",System.nanoTime()/1000-600_000L);
+        assertEquals(740_000,sample(920,100,600),10_000);
+        assertEquals(Boolean.TRUE,ReflectionHelpers.getField(tracker,"invalidDriverLatency"));
+    }
+
+    @Test public void unavailableDriverLatencyPreservesLastKnownDelayAfterResume(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        sample(320,100,10);
+        assertEquals(740_000,sample(920,100,600),10_000);
+    }
+
+    @Test public void stalledTimestampAfterResumeCannotPinPreviousOutputDelay(){
+        sample(240,60,10);
+        sample(280,100,40);
+        ReflectionHelpers.setField(tracker,"latencyUs",20_000L);
+        ReflectionHelpers.callInstanceMethod(tracker,"pause");
+        ReflectionHelpers.callInstanceMethod(tracker,"start");
+        assertEquals(140_000,sample(320,100,10),10_000);
+        assertEquals(900_000,sample(920,100,600),10_000);
+    }
+
     @Test public void fallbackMustNotJumpToAConflictingDriverLatency(){
         sample(240,60,10);
         sample(280,100,40);

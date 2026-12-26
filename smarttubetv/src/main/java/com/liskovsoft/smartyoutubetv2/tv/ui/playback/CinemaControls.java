@@ -272,11 +272,12 @@ final class CinemaControls extends FrameLayout {
             lp.setMargins(px(4),0,px(4),0);
             parent.addView(v,lp);
         } else v=(TextView)views.get(slot);
-        if (!create && v.isSelected()==focus && TextUtils.equals(description,v.getContentDescription())) return;
-        boolean animate=focus && !v.isSelected();
+        if (!create && v.isActivated()==focus && TextUtils.equals(description,v.getContentDescription())) return;
+        boolean animate=focus && !v.isActivated();
         v.setText(label);
         v.setContentDescription(description);
-        v.setSelected(focus);
+        v.setActivated(focus);
+        if (parent==buttons) v.setSelected(focus);
         v.setTextColor(focus?Color.BLACK:WHITE);
         if (drawable!=0) {
             android.graphics.drawable.Drawable glyph=androidx.core.content.ContextCompat.getDrawable(host,drawable).mutate();
@@ -340,7 +341,8 @@ final class CinemaControls extends FrameLayout {
         boolean main=mode==Mode.MAIN;
         boolean pause=player.getPlayWhenReady();
         boolean cc=player.getButtonState(R.id.lb_control_closed_captioning)==1;
-        String speed=speed(displaySpeed());
+        float shownSpeed=displaySpeed();
+        String speed=speed(shownSpeed);
         chip(buttons,"",main && action==0,56,R.drawable.yt_previous,0,"Previous video");
         chip(buttons,"",main && action==1,56,pause?R.drawable.yt_pause:R.drawable.yt_play,1,pause?"Pause":"Play");
         chip(buttons,"",main && action==2,56,R.drawable.yt_next,2,"Next video");
@@ -355,9 +357,12 @@ final class CinemaControls extends FrameLayout {
             int start=CinemaPolicy.speedStart(rate);
             for (int i=1;i<=12;i++) {
                 String label=speed(i*.25f);
-                boolean applied=Math.abs(displaySpeed()-i*.25f)<.001f;
+                boolean applied=Math.abs(shownSpeed-i*.25f)<.001f;
                 chip(picker,(applied?"✓ ":"")+label,i==rate,106,0,i,label.replace("×"," times")+(applied?", applied":""));
-                rateViews.get(i-1).setVisibility(i>=start && i<start+7?VISIBLE:GONE);
+                // The cursor can preview a different speed before OK confirms it.
+                View option=rateViews.get(i-1);
+                option.setSelected(applied);
+                option.setVisibility(i>=start && i<start+7?VISIBLE:GONE);
             }
             rateViews.get(rate-1).requestFocus();
         } else if (main) {
@@ -479,9 +484,10 @@ final class CinemaControls extends FrameLayout {
             TextView caption=text(videoTitle(v,i),18);
             caption.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             caption.setSingleLine(false);
-            caption.setMaxLines(2);
+            caption.setLines(2);
+            caption.setMinimumHeight(px(48));
             caption.setEllipsize(TextUtils.TruncateAt.END);
-            card.addView(caption,MATCH_PARENT,px(48));
+            card.addView(caption,MATCH_PARENT,WRAP_CONTENT);
             com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata meta=
                     new com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata(v);
             String byline=meta.channel.isEmpty()?meta.views:meta.views.isEmpty()?meta.channel:meta.channel+" ∙ "+meta.views;
@@ -490,7 +496,8 @@ final class CinemaControls extends FrameLayout {
             detail.setTypeface(Typeface.DEFAULT);
             detail.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata.CHANNEL);
             detail.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            card.addView(detail,MATCH_PARENT,px(23));
+            detail.setMinimumHeight(px(23));
+            card.addView(detail,MATCH_PARENT,WRAP_CONTENT);
             if(!byline.isEmpty())card.setContentDescription(card.getContentDescription()+", "+byline+
                     (meta.verified && !meta.channel.isEmpty() ? ", "+getContext().getString(R.string.queue_verified_channel) : ""));
         }
@@ -580,7 +587,7 @@ final class CinemaControls extends FrameLayout {
                 occurrence=0;
                 if (item!=null) for (int i=0;i<cursor;i++) if (TextUtils.equals(items.get(i).videoId,item.videoId)) occurrence++;
             }
-            if (selected!=item && isConfirm(activeKey)) activeKey=-1;
+            if (selected!=item && com.liskovsoft.sharedutils.helpers.KeyHelpers.isConfirmKey(activeKey)) activeKey=-1;
             selected=item;
             if (moving!=selected) moving=null;
             // Metadata can arrive without a change to the order of the phone queue.
@@ -765,11 +772,6 @@ final class CinemaControls extends FrameLayout {
         }
     }
 
-    private static boolean isConfirm(int key) {
-        return key==KEYCODE_DPAD_CENTER || key==KEYCODE_ENTER || key==KEYCODE_BUTTON_A ||
-                key==KEYCODE_NUMPAD_ENTER || key==KEYCODE_SPACE;
-    }
-
     boolean openForAccessibility() {
         if (host.isFinishing() || player.isOverlayShown() || !player.isEngineInitialized() ||
                 player.getVideo()==null || player.isInPIPMode()) return false;
@@ -808,7 +810,7 @@ final class CinemaControls extends FrameLayout {
             close();
             return false;
         }
-        boolean ok=isConfirm(key);
+        boolean ok=com.liskovsoft.sharedutils.helpers.KeyHelpers.isConfirmKey(key);
         boolean side=key==KEYCODE_DPAD_LEFT || key==KEYCODE_DPAD_RIGHT;
         boolean vertical=key==KEYCODE_DPAD_DOWN || key==KEYCODE_DPAD_UP;
         if (e.getAction()==ACTION_UP) {

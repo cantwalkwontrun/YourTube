@@ -6,6 +6,7 @@ import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.SearchOptions;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -25,6 +26,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import io.reactivex.disposables.Disposable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -118,33 +120,40 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     public void onTagLongClicked(Tag item) {
-        if (getView() == null) {
-            return;
-        }
+        SearchView view = getView();
+        if (view == null || restricted()) return;
 
+        WeakReference<SearchView> origin = new WeakReference<>(view);
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
-
-        appendRemoveSearchTagButton(settingsPresenter, item);
-        appendClearSearchHistoryButton(settingsPresenter);
-
-        settingsPresenter.showDialog(getContext().getString(R.string.settings_search));
-    }
-
-    private void appendRemoveSearchTagButton(AppDialogPresenter settingsPresenter, Tag item) {
+        MediaServiceManager manager = MediaServiceManager.instance();
+        long revision = manager.historyRevision();
         settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.remove_from_search_history), option -> {
-            MediaServiceManager.instance().removeSearchTag(item.tag);
-            getView().removeSearchTag(item);
+            SearchView current = searchMenuView(origin, revision);
+            if (current != null) {
+                manager.removeSearchTag(item.tag, revision);
+                current.removeSearchTag(item);
+            }
             settingsPresenter.closeDialog();
         }));
-    }
-
-    private void appendClearSearchHistoryButton(AppDialogPresenter settingsPresenter) {
         settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.clear_search_history), option -> {
-            MediaServiceManager.instance().confirmClearSearchHistory(getContext(), () -> {
-                if (getView() != null) getView().clearSearchTags();
+            if (searchMenuView(origin, revision) == null) {
+                settingsPresenter.closeDialog();
+                return;
+            }
+            manager.confirmClearSearchHistory(getContext(), revision, () -> {
+                SearchView active = searchMenuView(origin, revision);
+                if (active == null) return;
+                active.clearSearchTags();
                 settingsPresenter.closeDialog();
             });
         }));
+        settingsPresenter.showDialog(getContext().getString(R.string.settings_search));
+    }
+
+    private SearchView searchMenuView(WeakReference<SearchView> origin, long revision) {
+        SearchView current = getView();
+        return current != null && current == origin.get() && revision == MediaServiceManager.instance().historyRevision()
+                && !restricted() ? current : null;
     }
 
     @Override
@@ -183,31 +192,38 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         // Consume the intent at submission, even if the request fails or returns no playable results.
         mPlayback.submit(searchText);
+        boolean[] found = {false};
         mLoadAction = contentService.getSearchObserve(searchText,
                 mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions)
                 .subscribe(
                         mediaGroups -> {
                             Log.d(TAG, "Receiving search results");
                             for (MediaGroup mediaGroup : mediaGroups) {
+                                if (getView() == null) return;
                                 VideoGroup group = VideoGroup.from(mediaGroup);
+                                if (!group.isEmpty()) found[0] = true;
                                 Video play = mPlayback.take(group);
                                 if (play != null) PlaybackPresenter.instance(getContext()).openVideo(play);
+                                if (getView() == null) return;
                                 getView().updateSearch(group);
                                 mBrowseProcessor.process(group);
                             }
                         },
                         error -> {
                             Log.e(TAG, "Search failed");
-                            if (getView() != null) {
-                                getView().showProgressBar(false);
-                            }
+                            finishSearch(searchText, R.string.yt_search_failed);
                         },
-                        () -> {
-                            if (getView() != null) {
-                                getView().showProgressBar(false);
-                            }
-                        }
+                        () -> finishSearch(searchText, found[0] ? 0 : R.string.nothing_found)
                 );
+    }
+
+    private void finishSearch(String query, int message) {
+        SearchView view = getView();
+        if (view == null) return;
+        view.showProgressBar(false);
+        if (message != 0 && query != null && query.equals(view.getSearchText()) && getContext() != null) {
+            MessageHelpers.showMessage(getContext(), message);
+        }
     }
 
     private void continueGroup(VideoGroup group) {

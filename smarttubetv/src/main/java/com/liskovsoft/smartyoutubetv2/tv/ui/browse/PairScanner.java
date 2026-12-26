@@ -21,6 +21,7 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
 final class PairScanner {
@@ -65,9 +66,13 @@ final class PairScanner {
         qr.setContentDescription("Private pairing QR code");
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int edge=Math.min(Math.round(280*metrics.density),Math.min(metrics.widthPixels*2/3,metrics.heightPixels*2/5));
+        float scale=1f, textScale=1f;
         if(remote){
-            // Match the dialog scale on both 720p and 1080p TVs, including compact layouts.
-            edge=Math.min(edge,Math.round(Math.min(metrics.widthPixels/5f,metrics.heightPixels*.36f)));
+            // Use the same units as YourTubeDialog. Its content is 602 units wide.
+            YourTubeAppearance appearance=YourTubeAppearance.get(host);
+            scale=YourTubeAppearance.factor(host,appearance.layout);
+            textScale=scale*YourTubeAppearance.font(appearance.text);
+            edge=Math.round(324*scale);
         }
         body.addView(qr,edge,edge);
         LinearLayout details=body;
@@ -75,6 +80,7 @@ final class PairScanner {
             details=new LinearLayout(host);
             details.setOrientation(LinearLayout.VERTICAL);
             details.setGravity(Gravity.CENTER);
+            details.setPadding(Math.round(12*scale),0,0,0);
             body.addView(details,new LinearLayout.LayoutParams(0,-2,1));
         }
         TextView code=new TextView(host);
@@ -86,13 +92,16 @@ final class PairScanner {
             android.text.SpannableString spoken=new android.text.SpannableString(RemoteTvCode.display(digits));
             spoken.setSpan(new android.text.style.TtsSpan.DigitsBuilder(digits).build(),0,spoken.length(),0);
             code.setText(spoken);
-            code.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,edge*(digits.length()==14?.104f:.125f));
+            code.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,scale*(digits.length()==14?24:30));
             code.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
             code.setTextDirection(View.TEXT_DIRECTION_LTR);
+            code.setGravity(Gravity.CENTER);
         }else code.setVisibility(View.GONE);
         details.addView(code);
         TextView countdown=new TextView(host);
-        countdown.setTextSize(15);
+        if(remote)countdown.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,17*textScale);
+        else countdown.setTextSize(15);
+        countdown.setGravity(Gravity.CENTER);
         countdown.setTextColor(0xffcccccc);
         details.addView(countdown);
         Button reveal=new Button(host);
@@ -101,7 +110,6 @@ final class PairScanner {
         reveal.setBackgroundColor(Color.TRANSPARENT);
         reveal.setOnFocusChangeListener((v,focused)->v.setBackgroundColor(focused?0x35ffffff:Color.TRANSPARENT));
         reveal.setText(R.string.yt_pair_show);
-        reveal.setAllCaps(false);
         reveal.setOnClickListener(v->{
             boolean showCode=code.getVisibility()!=View.VISIBLE;
             code.setVisibility(showCode?View.VISIBLE:View.GONE);
@@ -119,12 +127,19 @@ final class PairScanner {
             code.setVisibility(View.VISIBLE);
             reveal.setVisibility(View.GONE);
         }
-        String steps=qr.getVisibility()==View.VISIBLE?
-                "On your phone, tap Cast → Scan TV QR code or Link with TV code.":
-                "QR unavailable. On your phone, tap Cast → Link with TV code and enter this number.";
-        Dialog d=new YourTubeDialog.Builder(host).setTitle(remote?"YourTube TV code":"Pair a device")
-            .setMessage(remote?steps:
-                    "On the other device, scan with YourTube on the same network. Keep this code private.")
+        if(remote){
+            // Keep the QR above the fold even with larger text and a long TV code.
+            TextView steps=new TextView(host);
+            steps.setTextColor(Color.WHITE);
+            steps.setGravity(Gravity.CENTER);
+            steps.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,18*textScale);
+            steps.setPadding(0,0,0,Math.round(12*scale));
+            steps.setText(host.getString(qr.getVisibility()==View.VISIBLE?
+                    R.string.yt_pair_tv_steps:R.string.yt_pair_tv_number,host.getString(R.string.yt_remote_enter)));
+            details.addView(steps,0);
+        }
+        Dialog d=new YourTubeDialog.Builder(host).setTitle(remote?host.getString(R.string.yt_remote_code):"Pair a device")
+            .setMessage(remote?null:"On the other device, scan with YourTube on the same network. Keep this code private.")
             .setView(body).setNegativeButton("Cancel",(dialog,index)->onCancel.run()).create();
         Handler timer=new Handler(Looper.getMainLooper());
         Runnable tick=new Runnable(){

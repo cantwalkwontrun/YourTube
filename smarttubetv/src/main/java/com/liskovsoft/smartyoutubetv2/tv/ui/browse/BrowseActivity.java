@@ -13,6 +13,24 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
     private boolean phone, externalLeave;
+    static final String CAST_DETAILS="app.yourtube.mobile.CAST_DETAILS.";
+    private String castRequest;
+
+    String takeCastRequest(){
+        String value=castRequest;
+        castRequest=null;
+        return value;
+    }
+
+    private void rememberCastRequest(android.content.Intent intent){
+        String action=intent==null?null:intent.getAction();
+        castRequest=action!=null && action.startsWith(CAST_DETAILS)?action:null;
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent){
+        super.onNewIntent(intent);
+        if(phone)rememberCastRequest(intent);
+    }
     private final android.os.Handler syncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable syncTick=new Runnable(){
         @Override public void run(){
@@ -100,6 +118,7 @@ public class BrowseActivity extends LeanbackActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if(savedInstanceState==null)rememberCastRequest(getIntent());
         phone = PhoneScreen.open(this);
         if (phone) return;
         try {

@@ -187,6 +187,7 @@ public final class FeedOptions {
         return FeedFilter.uploadText(v.mediaItem == null ? null : v.mediaItem.getProductionDate(),
                 v.secondTitle == null ? null : v.secondTitle.toString());
     }
+    String loadedFilters() { return loadedData; }
     Map<String, VideoStateService.State> progressSnapshot() {
         Map<String, VideoStateService.State> states = new HashMap<>();
         for (VideoStateService.State state : history.getStates()) {

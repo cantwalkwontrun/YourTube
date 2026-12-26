@@ -63,7 +63,6 @@ public class CommentsController extends BasePlayerController {
         resetConversation();
         previewVideoId=video==null?null:video.videoId;
         previewMetadata=null;
-        firstPage=null;
         mCommentsKey = mLiveChatKey = mTitle = null;
     }
 
@@ -103,20 +102,25 @@ public class CommentsController extends BasePlayerController {
             return;
         }
 
-        final long session = currentConversation();
-        final String backupKey = mCommentsKey;
-        final long openedRevision = voteRevision;
-
         if (getPlayer() != null) {
             getPlayer().showControls(false);
         }
 
         String title = getPlayer() != null && getPlayer().getVideo() != null ? getPlayer().getVideo().getTitleFull() : mTitle;
 
+        showDialog(inlineComments(), title);
+    }
+
+    /** Reuse the same paging and voting behavior inside the mobile TV remote. */
+    public CommentsReceiver inlineComments() {
+        final long session = currentConversation();
+        final String backupKey = mCommentsKey;
+        final long openedRevision = voteRevision;
+
         CommentsReceiver commentsReceiver = new AbstractCommentsReceiver(getContext()) {
 
             @Override public CommentItem confirmed(CommentItem item) {
-                CommentItem result = session == currentConversation() ? confirmedVotes.get(item.getId()) : null;
+                CommentItem result = session == currentConversation() ? confirmedVotes.get(voteKey(item)) : null;
                 return result != null ? result : item;
             }
 
@@ -169,7 +173,7 @@ public class CommentsController extends BasePlayerController {
         };
 
         activeReceiver = commentsReceiver;
-        showDialog(commentsReceiver, title);
+        return commentsReceiver;
     }
 
     private void openReplies(CommentItem parent, int depth) {
@@ -242,10 +246,16 @@ public class CommentsController extends BasePlayerController {
 
     private final java.util.Set<String> pendingVotes = new java.util.HashSet<>();
 
+    // A reply cursor can identify a thread when the service omits its comment ID.
+    public static String voteKey(CommentItem item) {
+        String id = item.getId();
+        return id == null || id.isEmpty() ? item.getNestedCommentsKey() : id;
+    }
+
     private void vote(CommentsReceiver receiver, CommentItem commentItem, boolean dislike) {
         long session = currentConversation();
         if (!commentItem.canVote()) return;
-        String key=commentItem.getId()!=null?commentItem.getId():commentItem.getNestedCommentsKey();
+        String key=voteKey(commentItem);
         if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
         String original=mCommentsKey;
         boolean desired=!(dislike?commentItem.isDisliked():commentItem.isLiked());

@@ -18,6 +18,8 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
 import java.util.Collections;
 import java.lang.reflect.Field;
@@ -148,6 +150,75 @@ public class SettingsSurfaceTest {
         assertTrue(recycled.getContentDescription().toString().contains("Changed"));
         fragment.updateSection(empty);
         assertTrue(fragment.isEmpty());
+    }
+
+    @Test public void filteredHomeOffersMorePagesEvenAfterAutomaticPagingStops() {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        org.robolectric.util.ReflectionHelpers.setField(surface.presenter,"mCurrentSection",home);
+        Video clip=Video.from("filtered");
+        clip.isShorts=true;
+        VideoGroup loaded=VideoGroup.from(Collections.singletonList(clip),home);
+        loaded.setAction(VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        surface.options.f.shorts=true;
+        java.util.List<VideoGroup> groups=org.robolectric.util.ReflectionHelpers.getField(surface,"groups");
+        groups.add(new VideoGroup(){@Override public String getNextPageKey(){return "page-five";}});
+        org.robolectric.util.ReflectionHelpers.setField(surface,"fillBudget",0);
+        surface.filter();
+        layout(surface);
+        assertTrue(surface.cards.isEmpty());
+        View empty=org.robolectric.util.ReflectionHelpers.getField(surface,"empty");
+        assertTrue(empty.requestFocus());
+        empty.performClick();
+        android.app.Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        try {
+            for(String choice:new String[]{"Load more videos","Refresh Home","Change filters"}){
+                java.util.ArrayList<View> matches=new java.util.ArrayList<>();
+                dialog.getWindow().getDecorView().findViewsWithText(matches,choice,View.FIND_VIEWS_WITH_TEXT);
+                assertEquals(choice,1,matches.size());
+                assertTrue(matches.get(0).isFocusable());
+            }
+        } finally { dialog.dismiss(); }
+        assertTrue(surface.options.f.shorts);
+        assertTrue(surface.presenter.isHomeSection());
+    }
+
+    @org.robolectric.annotation.Implements(value=HomeRefresh.class,isInAndroidSdk=false)
+    public static class RefreshProbe {
+        static int calls;
+        @org.robolectric.annotation.Implementation protected static io.reactivex.Observable<HomeRefresh> request(
+                com.liskovsoft.mediaserviceinterfaces.ContentService service,boolean signedIn,java.util.Set<String> previous,FeedOptions options){
+            calls++;
+            return io.reactivex.Observable.never();
+        }
+    }
+
+    @Test @Config(shadows=RefreshProbe.class)
+    public void completedHoldRefreshesOnReleaseBeforeTheNextFrame() {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        org.robolectric.util.ReflectionHelpers.setField(surface.presenter,"mCurrentSection",home);
+        VideoGroup loaded=VideoGroup.from(Collections.singletonList(Video.from("sample")),home);
+        loaded.setAction(VideoGroup.ACTION_REPLACE);
+        surface.update(loaded);
+        layout(surface);
+        controller.windowFocusChanged(true);
+        surface.onWindowFocusChanged(true);
+        layout(surface);
+        View grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        assertTrue(grid.requestFocus());
+        RefreshProbe.calls=0;
+        int key=KeyEvent.KEYCODE_DPAD_UP;
+        for(int duration:new int[]{899,910,900}){
+            long start=android.os.SystemClock.uptimeMillis();
+            assertTrue(grid.dispatchKeyEvent(new KeyEvent(start,start,KeyEvent.ACTION_DOWN,key,0)));
+            KeyEvent release=new KeyEvent(start,start+duration,KeyEvent.ACTION_UP,key,0);
+            if(duration==910)release=KeyEvent.changeFlags(release,KeyEvent.FLAG_CANCELED);
+            assertTrue(grid.dispatchKeyEvent(release));
+            assertEquals(duration==900?1:0,RefreshProbe.calls);
+        }
+        org.robolectric.shadows.ShadowLooper.shadowMainLooper().idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(1,RefreshProbe.calls);
     }
 
     @Test public void homeRefreshIsReachableAtBothEdges() throws Exception {
@@ -362,6 +433,68 @@ public class SettingsSurfaceTest {
         assertEquals(term,panel.query);
         assertEquals("Accounts and app/General",panel.rows.findFocus().getTag());
     }
+    @Test public void sidebarDefaultsAreMinimalAndEveryOptionalSectionCanBeEditedTogether() {
+        boolean tv="app.yourtube.tv".equals(surface.host.getPackageName());
+        SidebarService sidebar=SidebarService.instance(surface.host);
+        AppPrefs prefs=AppPrefs.instance(surface.host);
+        String original=prefs.getSidebarData(false);
+        android.app.Dialog editor=null;
+        try {
+            prefs.setSidebarData(false,"");
+            sidebar.onProfileChanged();
+            java.util.List<Integer> visible=new java.util.ArrayList<>();
+            for (Video item:sidebar.getPinnedItems()) visible.add(item.sectionId);
+            if (tv) {
+                assertEquals(java.util.Arrays.asList(MediaGroup.TYPE_HOME,MediaGroup.TYPE_SUBSCRIPTIONS,
+                        MediaGroup.TYPE_HISTORY,MediaGroup.TYPE_USER_PLAYLISTS,MediaGroup.TYPE_SETTINGS),visible);
+            } else {
+                // The shared test source also runs with mobile resources. Its legacy
+                // section storage must not inherit the TV defaults.
+                assertTrue(visible.contains(MediaGroup.TYPE_MUSIC));
+                assertTrue(visible.contains(MediaGroup.TYPE_SHORTS));
+            }
+            View visibility=panel.rows.findViewWithTag("Screen and player/Auto-hide sidebar");
+            View sections=panel.rows.findViewWithTag("Screen and player/Sidebar sections");
+            assertEquals(panel.rows.indexOfChild(visibility)+1,panel.rows.indexOfChild(sections));
+            sections.performClick();
+            editor=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            View root=editor.getWindow().getDecorView();
+            for (int id:sidebar.getDefaultSections().values()) {
+                View row=root.findViewWithTag(id);
+                if (id==MediaGroup.TYPE_SETTINGS) {assertNull(row);continue;}
+                assertTrue(row instanceof android.widget.CompoundButton);
+                assertEquals(visible.contains(id),((android.widget.CompoundButton)row).isChecked());
+            }
+            root.findViewWithTag(MediaGroup.TYPE_SHORTS).performClick();
+            root.findViewWithTag(MediaGroup.TYPE_HISTORY).performClick();
+            assertTrue(editor.isShowing());
+            sidebar.onProfileChanged();
+            visible.clear();
+            for (Video item:sidebar.getPinnedItems()) visible.add(item.sectionId);
+            assertFalse(visible.contains(MediaGroup.TYPE_HISTORY));
+            assertEquals(tv,visible.contains(MediaGroup.TYPE_SHORTS));
+            if (tv) assertEquals(java.util.Arrays.asList(MediaGroup.TYPE_HOME,MediaGroup.TYPE_SHORTS,
+                    MediaGroup.TYPE_SUBSCRIPTIONS,MediaGroup.TYPE_USER_PLAYLISTS,MediaGroup.TYPE_SETTINGS),visible);
+        } finally {
+            if (editor!=null) editor.dismiss();
+            prefs.setSidebarData(false,original==null?"":original);
+            sidebar.onProfileChanged();
+        }
+    }
+
+    @Test @Config(qualifiers="en-rBY") public void sidebarOmitsNewsWherePresenterDoesNotProvideIt() {
+        View sections=panel.rows.findViewWithTag("Screen and player/Sidebar sections");
+        assertTrue(sections.performClick());
+        android.app.Dialog editor=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        try {
+            View root=editor.getWindow().getDecorView();
+            assertNotNull(root.findViewWithTag(MediaGroup.TYPE_HOME));
+            assertNull(root.findViewWithTag(MediaGroup.TYPE_NEWS));
+        } finally {
+            editor.dismiss();
+        }
+    }
+
     @Test public void sidebarChoiceSurvivesReloadAndKeepsFocus() {
         for (boolean pinned:new boolean[]{true,false}) {
             View toggle=panel.rows.findViewWithTag("Screen and player/Auto-hide sidebar");
@@ -417,6 +550,51 @@ public class SettingsSurfaceTest {
         panel.refresh();
         assertEquals("",panel.query);
         assertNotNull(panel.rows.findViewWithTag("Sign out/Cancel"));
+    }
+
+    @Test public void sidebarRestoresRebuiltSettingsAndReturnsToCancelOnConfirmation() {
+        View setting=panel.rows.findViewWithTag("Screen and player/Grid size");
+        assertTrue(setting.requestFocus());
+        returnFromSidebarAfterResume();
+        assertFalse(setting.isAttachedToWindow());
+        assertTrue(panel.rows.findViewWithTag(setting.getTag()).hasFocus());
+
+        panel.pages.open(new SettingsItem("Sign out",()->{
+            AppDialogPresenter p=AppDialogPresenter.instance(surface.host);
+            p.appendStringsCategory("Sign out",java.util.Arrays.asList(
+                    UiOptionItem.from("Cancel",v->fail()),UiOptionItem.from("Confirm",v->fail())));
+            p.showDialog("Sign out");
+        }));
+        layout(surface);
+        assertEquals(View.GONE,panel.search.getVisibility());
+        assertTrue(panel.rows.findViewWithTag("Sign out/Confirm").requestFocus());
+        assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+        layout(surface);
+        View nav=surface.getChildAt(0).findFocus();
+        assertNotNull(nav);
+        assertTrue(nav.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT)));
+        layout(surface);
+        assertTrue(panel.rows.findViewWithTag("Sign out/Cancel").hasFocus());
+        assertTrue(panel.rows.findViewWithTag("Sign out/Confirm").requestFocus());
+        surface.pause();
+        surface.resume();
+        layout(surface);
+        assertTrue(panel.rows.findViewWithTag("Sign out/Cancel").hasFocus());
+        assertTrue(panel.rows.findViewWithTag("Sign out/Confirm").requestFocus());
+        returnFromSidebarAfterResume();
+        assertTrue(panel.rows.findViewWithTag("Sign out/Cancel").hasFocus());
+    }
+
+    private void returnFromSidebarAfterResume() {
+        assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+        layout(surface);
+        surface.pause();
+        surface.resume();
+        layout(surface);
+        View nav=surface.getChildAt(0).findFocus();
+        assertNotNull(nav);
+        assertTrue(nav.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_RIGHT)));
+        layout(surface);
     }
 
     @Test public void inheritedPickersApplyOnceAndRestoreTheirParent() {

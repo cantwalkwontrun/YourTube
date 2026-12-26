@@ -53,6 +53,7 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
 
     private boolean mIsStopping;
     private SearchTagsProvider mSearchTagsProvider;
+    private long mSuggestionRequest;
     private ProgressBarManager mProgressBarManager;
 
     @Override
@@ -125,6 +126,7 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     protected abstract void onItemViewClicked(Object item);
 
     protected void setSearchTagsProvider(SearchTagsProvider provider) {
+        mSuggestionRequest++;
         mSearchTagsProvider = provider;
     }
 
@@ -134,10 +136,6 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
 
     public boolean isStopping() {
         return mIsStopping;
-    }
-
-    public boolean hasResults() {
-        return mResultsAdapter.size() > 0;
     }
 
     private void setupListeners() {
@@ -214,14 +212,21 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         performTagSearch(mSearchTagsAdapter);
     }
 
+    @Override
+    public void onDestroyView() {
+        mSuggestionRequest++;
+        super.onDestroyView();
+    }
+
     private void performTagSearch(TagAdapter adapter) {
         if (mSearchTagsProvider == null) {
             return;
         }
 
+        long request = ++mSuggestionRequest;
         String query = adapter.getAdapterOptions().get(PaginationAdapter.KEY_TAG);
         mSearchTagsProvider.search(query, results -> {
-            if (!isAdded() || results == null || results.isEmpty()) return;
+            if (request != mSuggestionRequest || !isAdded() || results == null || results.isEmpty()) return;
             adapter.addAllItems(results);
             attachAdapter(0, adapter);
             // Same suggestions in the keyboard
@@ -282,9 +287,12 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     }
 
     protected void clearTags() {
+        // Clearing history must also invalidate suggestions that have not arrived yet.
+        mSuggestionRequest++;
         if (containsAdapter(mSearchTagsAdapter)) {
             detachAdapter(0);
         }
+        if (mSearchTagsAdapter != null) mSearchTagsAdapter.clear();
     }
 
     protected void removeTag(Tag tag) {

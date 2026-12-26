@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
 import android.app.Dialog;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -23,7 +24,7 @@ final class UpdateWelcome {
         prefs.edit().putInt("welcomed",app.versionCode).remove("available").remove("last").apply();
         if (app.lastUpdateTime<=app.firstInstallTime || host.isDestroyed()) return;
 
-        Dialog splash=new Dialog(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        Dialog splash=YourTubeDialog.trackedDialog(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         LinearLayout panel=new LinearLayout(host);
         panel.setBackgroundColor(0xff0b0c10);
         panel.setGravity(Gravity.CENTER);

@@ -25,7 +25,11 @@ import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class AccountSettingsPresenter extends BasePresenter<Void> {
     private static final String TAG = AccountSettingsPresenter.class.getSimpleName();
@@ -77,7 +81,8 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         Account account = getSignInService().getSelectedAccount();
         int accountIndex = accounts != null ? accounts.indexOf(account) : -1;
         CharSequence accountIcon = accountIndex >= 0 && icons != null && accountIndex < icons.size() ? Utils.icon(icons.get(accountIndex)) : null;
-        settingsPresenter.showDialog(account != null ? accountLabel(account, accountIcon)
+        settingsPresenter.showDialog(accountIndex >= 0 ? accountLabel(accountNames(accounts).get(accountIndex), accountIcon)
+                : account != null ? displayName(account)
                 : getContext().getString(R.string.settings_accounts), this::unhold);
     }
 
@@ -88,6 +93,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         List<OptionItem> optionItems = new ArrayList<>();
 
+        List<String> names = accountNames(accounts);
         int selected = -1;
         for (int i=0; i<accounts.size(); i++) {
             if (accounts.get(i).isSelected()) { selected=i; break; }
@@ -101,7 +107,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         for (int i=0; i<accounts.size(); i++) {
             Account account=accounts.get(i);
             CharSequence icon=icons!=null && i<icons.size() ? Utils.icon(icons.get(i)) : null;
-            optionItems.add(UiOptionItem.from(accountLabel(account, icon), option -> {
+            optionItems.add(UiOptionItem.from(accountLabel(names.get(i), icon), option -> {
                 AccountSelectionPresenter.instance(getContext()).selectAccount(account);
                 settingsPresenter.closeDialog();
             }, i==selected));
@@ -118,17 +124,20 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         List<OptionItem> optionItems = new ArrayList<>();
 
+        // Use the full list before filtering so removal uses the same numbers as switching.
+        List<String> names = accountNames(accounts);
         AccountsData access = AccountsData.instance(getContext());
         int index = -1;
 
         for (Account account : accounts) {
             index++;
             if (!access.canRemove(account)) continue;
+            String name = names.get(index);
             CharSequence icon = icons!=null && index<icons.size() ? Utils.icon(icons.get(index)) : null;
             optionItems.add(UiOptionItem.from(
-                    accountLabel(account, icon), option ->
+                    accountLabel(name, icon), option ->
                         AppDialogUtil.showConfirmationDialog(
-                                getContext(), getContext().getString(R.string.dialog_remove_account) + " · " + displayName(account), () -> {
+                                getContext(), getContext().getString(R.string.dialog_remove_account) + " · " + name, () -> {
                                     MediaServiceManager.changeAccount(() -> {
                                         if (access.canRemove(account)) getSignInService().removeAccount(account);
                                     }, () -> {
@@ -183,7 +192,35 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
     }
 
     public static CharSequence accountLabel(Account account, CharSequence icon) {
-        return icon == null ? displayName(account) : TextUtils.concat(icon, " ", displayName(account));
+        return accountLabel(displayName(account), icon);
+    }
+
+    public static CharSequence accountLabel(String name, CharSequence icon) {
+        return icon == null ? name : TextUtils.concat(icon, " ", name);
+    }
+
+    public static List<String> accountNames(List<Account> accounts) {
+        List<String> names = new ArrayList<>();
+        Set<String> used = new HashSet<>();
+        Map<String, Integer> next = new HashMap<>();
+        for (Account account : accounts) {
+            String name = displayName(account);
+            names.add(name);
+            if (!used.add(name)) next.put(name, 1);
+        }
+        // Prefix only ambiguous masked labels. Keep the number visible when text is truncated.
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            if (!next.containsKey(name)) continue;
+            int number = next.get(name);
+            String label;
+            do {
+                label = number++ + " · " + name;
+            } while (!used.add(label));
+            names.set(i, label);
+            next.put(name, number);
+        }
+        return names;
     }
 
     public static String displayName(Account account) {

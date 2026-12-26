@@ -298,9 +298,29 @@ public final class YourTubeDialog extends Dialog {
     // dialog directly, even on devices that prohibit instrumentation events.
     private static java.lang.ref.WeakReference<Dialog> focusedDialog=new java.lang.ref.WeakReference<>(null);
 
+    /** Register custom layouts for the same remote navigation as standard sheets. */
+    public static Dialog trackedDialog(Context host,int theme) {
+        return new Dialog(host,theme){
+            @Override public void onWindowFocusChanged(boolean focused){
+                super.onWindowFocusChanged(focused);
+                dialogFocus(this,focused);
+            }
+            @Override protected void onStop(){
+                dialogFocus(this,false);
+                super.onStop();
+            }
+        };
+    }
+
     public static void dialogFocus(Dialog dialog,boolean focused) {
         if (focused) focusedDialog=new java.lang.ref.WeakReference<>(dialog);
         else if (focusedDialog.get()==dialog) focusedDialog.clear();
+    }
+
+    public static Dialog focusedWindow() {
+        Dialog target=focusedDialog.get();
+        return target!=null && target.isShowing() && target.getWindow()!=null &&
+                target.getWindow().getDecorView().hasWindowFocus()?target:null;
     }
 
     public static boolean remoteBack() {
