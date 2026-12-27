@@ -363,6 +363,32 @@ public class Playlist {
 
     public int queueSize() { return mPlaylist.size(); }
 
+    /** Retain the actual occurrence, not a copy of the row rendered by the phone. */
+    public final class Removal {
+        private final Video item;
+        private final int index;
+        private final boolean looping;
+        public final long revision;
+
+        private Removal(Video item, int index, boolean looping) {
+            this.item = item;
+            this.index = index;
+            this.looping = looping;
+            revision = mOrderRevision;
+        }
+
+        public boolean undo() {
+            return restoreQueueRow(revision, item, index, looping);
+        }
+    }
+
+    public Removal removeQueueRow(long revision, int index, String videoId) {
+        if (index < 0 || index >= mPlaylist.size()) return null;
+        Video item = mPlaylist.get(index);
+        boolean looping = isLoopingQueue();
+        return editQueueRow(revision, index, videoId, 0) ? new Removal(item, index, looping) : null;
+    }
+
     /** Undo a single removal, restoring the cursor even for a previous occurrence. */
     public boolean restoreQueueRow(long revision, Video removed, int index) {
         return restoreQueueRow(revision, removed, index, loopQueue);

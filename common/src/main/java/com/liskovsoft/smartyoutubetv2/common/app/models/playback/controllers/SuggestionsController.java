@@ -31,6 +31,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.Observable;
@@ -257,11 +258,40 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         video.sync(mediaItemMetadata);
+        if (video.nextMediaItem == null && (TextUtils.isEmpty(mediaItemMetadata.getVideoId()) ||
+                TextUtils.equals(video.videoId, mediaItemMetadata.getVideoId()))) {
+            video.nextMediaItem = recommendation(video, mediaItemMetadata.getSuggestions());
+        }
         getPlayer().setVideo(video);
 
         getPlayer().setNextTitle(getNext());
 
         appendDislikes(video);
+    }
+
+    // A standalone video can have only one related row. Never use a playlist or
+    // the sender's queue as a source of recommendations after its last item.
+    MediaItem recommendation(Video current, List<MediaGroup> groups) {
+        if (groups == null || current.playDownload || Playlist.instance().inDownloads() ||
+                getGeneralData().isChildModeEnabled()) return null;
+        BlockedChannelData blocked = BlockedChannelData.instance(getContext());
+        int start = current.playlistInfo != null || !TextUtils.isEmpty(current.remotePlaylistId) ? 1 : 0;
+        for (int i = start; i < groups.size(); i++) {
+            MediaGroup group = groups.get(i);
+            if (group == null || (group.getType() != MediaGroup.TYPE_SUGGESTIONS &&
+                    group.getType() != MediaGroup.TYPE_RECOMMENDED)) continue;
+            List<MediaItem> items = group.getMediaItems();
+            if (items == null) continue;
+            for (MediaItem item : items) {
+                if (item == null || TextUtils.isEmpty(item.getVideoId()) || item.isUpcoming() ||
+                        !TextUtils.isEmpty(item.getPlaylistId()) || item.getVideoId().equals(current.videoId) ||
+                        (item.getType() != MediaItem.TYPE_VIDEO && item.getType() != MediaItem.TYPE_MUSIC) ||
+                        (item.isShorts() && getPlayerData().isSkipShortsEnabled()) ||
+                        blocked.containsChannel(item.getChannelId(), item.getAuthor())) continue;
+                if (!Playlist.instance().contains(Video.from(item.getVideoId()))) return item;
+            }
+        }
+        return null;
     }
 
     public void loadSuggestions(Video video) {

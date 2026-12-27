@@ -1,5 +1,6 @@
 <resources>
     <string name="yt_ui_change">"%1$s     تغيير"</string>
+    <string name="yt_ui_queue_undo">"%1$s     تراجع"</string>
     <string name="yt_ui_category">"↑ ↓  الفئة      OK  متابعة      رجوع  الخروج من المحرّر"</string>
     <string name="yt_ui_cut_rules">"%1$s\n\nاحرص على أن يبدو الانتقال طبيعيًا. راجع المقاطع الحالية واستمع للتأكد من عدم اقتطاع أي كلام."</string>
     <string name="yt_ui_action">"↑ ↓  اختيار الإجراء      OK  تأكيد الاختيار      رجوع  الفئات"</string>

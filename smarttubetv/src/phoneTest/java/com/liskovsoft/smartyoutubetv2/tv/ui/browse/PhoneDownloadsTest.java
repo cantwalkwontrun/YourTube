@@ -252,6 +252,34 @@ public class PhoneDownloadsTest {
         }
     }
 
+    @Test public void sortingCompletedDownloadsPreservesDragOrderAndExcludesPartialFiles()throws Exception{
+        File dir=temp.newFolder("download-library");
+        Video a=Video.from("aaaaaaaaaaa"),b=Video.from("bbbbbbbbbbb");
+        a.title="zebra";b.title="Alpha";
+        a.playDownload=b.playDownload=true;
+        a.restoreDownloadDuration(24000);b.restoreDownloadDuration(48000);
+        for(Video v:Arrays.asList(a,b)){
+            saved(dir,v.videoId,"test");
+            File media=new File(dir,v.videoId+".mp4");
+            try(FileOutputStream out=new FileOutputStream(media)){out.write(new byte[v==a?20:50]);}
+            assertTrue(media.setLastModified(v==a?1700000000000L:1700000100000L));
+        }
+        try(FileOutputStream out=new FileOutputStream(new File(dir,"ccccccccccc.part"))){out.write(new byte[99]);}
+        PhoneDownloads.reorder(dir,b.videoId,a.videoId);
+        java.util.List<Video> custom=Arrays.asList(a,b);
+        PhoneDownloads.Page page=new PhoneDownloads.Page(dir,custom,PhoneDownloads.Order.MANUAL);
+        assertEquals(70L,page.used);
+        assertEquals(Long.valueOf(20L),page.sizes.get(a.videoId));
+        assertEquals(custom,page.rows);
+        assertEquals(custom,new PhoneDownloads.Page(dir,Arrays.asList(b,a),PhoneDownloads.Order.OLDEST).rows);
+        for(PhoneDownloads.Order order:Arrays.asList(PhoneDownloads.Order.NEWEST,PhoneDownloads.Order.TITLE,
+                PhoneDownloads.Order.DURATION,PhoneDownloads.Order.SIZE)){
+            assertEquals(Arrays.asList(b,a),new PhoneDownloads.Page(dir,custom,order).rows);
+        }
+        assertEquals(Arrays.asList(a.videoId,b.videoId),PhoneDownloads.orderedIds(dir));
+        assertEquals(PhoneDownloads.Order.MANUAL,PhoneDownloads.Order.from("unsupported"));
+    }
+
     @Test public void batchDeleteProtectsOtherProfilesAndKeepsUnselectedOrder() throws Exception {
         String a="aaaaaaaaaaa",b="bbbbbbbbbbb",c="ccccccccccc",d="ddddddddddd";
         File dir=temp.newFolder("downloads"), other=temp.newFolder("other");

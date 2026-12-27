@@ -854,9 +854,15 @@ public final class PhoneScreen extends LinearLayout {
             ImageView icon=new ImageView(host);
             icon.setImageResource(selected?filled[i]:TAB_ICONS[i]);
             if(i==PhoneTabs.PROFILE)profileIcon(icon);
+            // These destinations use the same artwork in both states, including the account photo.
+            boolean highlight=selected && filled[i]==TAB_ICONS[i];
+            if(highlight){
+                icon.setBackground(pill(0xff34353a,16));
+                icon.setPadding(dp(8),dp(4),dp(8),dp(4));
+            }
             if(selected)YourTubeMotion.select(icon);
             else icon.setAlpha(.85f);
-            item.addView(icon,dp(24),dp(24));
+            item.addView(icon,dp(highlight?40:24),dp(highlight?32:24));
             item.setContentDescription(TAB_NAMES[i]);
             if(Build.VERSION.SDK_INT>=26)item.setTooltipText(TAB_NAMES[i]);
             PhoneMotion.responsive(item);item.setOnClickListener(v->browse(i));nav.addView(item,new LayoutParams(0,-1,1));
@@ -981,6 +987,7 @@ public final class PhoneScreen extends LinearLayout {
         clearConnectionProblem();
         downloads.clear();
         pausedDownloads.clear();
+        downloadSnapshot=null;
         downloadRows.clear();
         transfers.clear();
         selectedDownloads.clear();
@@ -2231,10 +2238,6 @@ public final class PhoneScreen extends LinearLayout {
                 if(key.endsWith("  ›"))key="Choose submenu";
                 if(key.equals("Play next"))item.setText(R.string.phone_play_next_queue);
                 if(key.equals("Download"))item.setText(R.string.phone_download_video);
-                if(key.equals("Sharing unavailable") || key.equals("Download unavailable for queues")){
-                    item.setEnabled(false);item.setClickable(false);item.setAlpha(.4f);
-                    key=key.startsWith("Sharing")?"Share":"Download";
-                }
                 if(key.equals("Clear upcoming videos"))key="Remove from queue";
                 if(key.equals("Block channel") || key.equals("Not interested") || key.equals("Don't recommend channel"))key="Ignore";
             }
@@ -2748,6 +2751,8 @@ public final class PhoneScreen extends LinearLayout {
     }
     private final List<Video> downloads=new ArrayList<>();
     private final List<Video> pausedDownloads=new ArrayList<>();
+    private PhoneDownloads.Page downloadSnapshot;
+    private PhoneDownloads.Order downloadOrder=PhoneDownloads.Order.MANUAL;
     private final Set<String> selectedDownloads=new HashSet<>();
     private boolean selectingDownloads;
     private TextView downloadTitle;
@@ -2843,6 +2848,46 @@ public final class PhoneScreen extends LinearLayout {
         searchPanel.setVisibility(VISIBLE);
         search();
     }
+    private void sortDownloads(){
+        PhoneDownloads.Order[] orders=PhoneDownloads.Order.values();
+        String[] names=new String[orders.length];
+        for(int i=0;i<names.length;i++)names[i]=orders[i].label;
+        names[PhoneDownloads.Order.MANUAL.ordinal()]="Custom order · Drag to reorder";
+        String scope=owner;
+        menu(null,names,downloadOrder.ordinal(),index->{
+            if(page!=PhoneTabs.DOWNLOADS || !scope.equals(sessionOwner()) || orders[index]==downloadOrder)return;
+            write("downloadOrder",orders[index].name());
+            scroll.scrollTo(0,0);
+            downloadPage();
+        });
+    }
+    private String storageSize(long bytes){
+        return android.text.format.Formatter.formatShortFileSize(host,bytes);
+    }
+    private void downloadSummary(LinearLayout parent){
+        if(downloadSnapshot==null || selectingDownloads)return;
+        LinearLayout summary=row();
+        summary.setPaddingRelative(dp(12),0,dp(12),0);
+        if(downloads.size()>1){
+            TextView sort=watchChip(downloadOrder.label,0,this::sortDownloads);
+            android.graphics.drawable.Drawable arrow=androidx.core.content.ContextCompat.getDrawable(host,R.drawable.phone_watch_collapse);
+            arrow.setBounds(0,0,dp(18),dp(18));
+            sort.setCompoundDrawablesRelative(null,null,arrow,null);
+            sort.setCompoundDrawablePadding(dp(4));
+            sort.setContentDescription("Sort downloads · "+downloadOrder.label);
+            sort.setMaxWidth(dp(160));
+            summary.addView(sort,-2,-2);
+        }
+        String usage=storageSize(downloadSnapshot.used)+" used";
+        if(downloadSnapshot.free>=0)usage+=" · "+storageSize(downloadSnapshot.free)+" free";
+        TextView storage=label(usage,13,INK);
+        storage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        storage.setPaddingRelative(dp(8),dp(4),0,dp(4));
+        storage.setMaxLines(Integer.MAX_VALUE);
+        storage.setEllipsize(null);
+        summary.addView(storage,new LayoutParams(0,-2,1));
+        parent.addView(summary,-1,-2);
+    }
     private void downloadPage(){
         if(first){
             feed.removeAllViews();
@@ -2852,7 +2897,8 @@ public final class PhoneScreen extends LinearLayout {
         downloadsRevision=PhoneDownloads.revision;
         String scope=owner;
         if(loading!=null)loading.dispose();
-        loading=Observable.fromCallable(()->PhoneDownloads.page(host.getApplicationContext()))
+        PhoneDownloads.Order order=PhoneDownloads.Order.from(read("downloadOrder",""));
+        loading=Observable.fromCallable(()->PhoneDownloads.page(host.getApplicationContext(),order))
             .subscribeOn(io.reactivex.schedulers.Schedulers.io())
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(items->{
@@ -2861,7 +2907,9 @@ public final class PhoneScreen extends LinearLayout {
                 first=false;
                 downloads.clear();
                 pausedDownloads.clear();
-                for(Video v:items)(v.playDownload?downloads:pausedDownloads).add(v);
+                downloadSnapshot=items;
+                downloadOrder=order;
+                for(Video v:items.rows)(v.playDownload?downloads:pausedDownloads).add(v);
                 if(selectingDownloads){
                     Set<String> live=new HashSet<>();
                     for(Video v:downloads)live.add(v.videoId);
@@ -2876,6 +2924,7 @@ public final class PhoneScreen extends LinearLayout {
                 first=true;
                 downloads.clear();
                 pausedDownloads.clear();
+                downloadSnapshot=null;
                 downloadRows.clear();
                 transfers.clear();
                 selectedDownloads.clear();
@@ -2919,6 +2968,7 @@ public final class PhoneScreen extends LinearLayout {
         bindDownloadStatus();
         LinearLayout active=row();
         active.setOrientation(VERTICAL);
+        downloadSummary(active);
         active.addView(transfer,-1,-2);
         feed.addView(active,-1,-2);
         transfers.clear();
@@ -2991,6 +3041,7 @@ public final class PhoneScreen extends LinearLayout {
         return text.toLowerCase(Locale.ROOT).contains(term);
     }
     private void moveDownload(View line,Video video,int delta){
+        if(downloadOrder!=PhoneDownloads.Order.MANUAL)return;
         int from=feed.indexOfChild(line);
         // The first child is the transfer status, even while hidden.
         if(from<1 || feed.getChildCount()<3)return;
@@ -3011,6 +3062,8 @@ public final class PhoneScreen extends LinearLayout {
         final FrameLayout frame;
         final LinearLayout labels;
         final boolean selecting=selectingDownloads;
+        final PhoneDownloads.Order order=downloadOrder;
+        final Long fileBytes;
         final boolean reorder=downloads.size()>1;
         Video bound;
 
@@ -3019,10 +3072,12 @@ public final class PhoneScreen extends LinearLayout {
             frame=new FrameLayout(host);
             labels=row();
             bound=video;
+            fileBytes=downloadSnapshot==null?null:downloadSnapshot.sizes.get(video.videoId);
         }
 
         boolean rebind(Video next){
-            if(selecting || selectingDownloads || reorder!=(downloads.size()>1)
+            if(selecting || selectingDownloads || reorder!=(downloads.size()>1) || order!=downloadOrder
+                    || order==PhoneDownloads.Order.SIZE && !Objects.equals(fileBytes,downloadSnapshot.sizes.get(next.videoId))
                     || !Objects.equals(bound.downloadOwner,next.downloadOwner)
                     || !TextUtils.equals(bound.title,next.title) || !TextUtils.equals(bound.author,next.author)
                     || !TextUtils.equals(bound.cardImageUrl,next.cardImageUrl) || !TextUtils.equals(bound.badge,next.badge)
@@ -3062,6 +3117,8 @@ public final class PhoneScreen extends LinearLayout {
                 selectionCount();
             });
             line.addView(check,dp(44),-1);
+        }else if(downloadOrder!=PhoneDownloads.Order.MANUAL){
+            line.setPaddingRelative(dp(12),dp(7),0,dp(7));
         }else{
             ImageView grip=icon(R.drawable.phone_grip,"Reorder "+v.title,()->{
                 int index=feed.indexOfChild(line);
@@ -3135,7 +3192,11 @@ public final class PhoneScreen extends LinearLayout {
             byline.bind(meta);
             labels.addView(byline,-1,-2);
         }
-        if(overlay==null && TextUtils.isEmpty(v.author) && meta.stats.isEmpty() && v.offlineSegments!=null){
+        if(overlay==null && line.order==PhoneDownloads.Order.SIZE && line.fileBytes!=null){
+            TextView size=label(storageSize(line.fileBytes),12,CardMetadata.VIEWS);
+            size.setPadding(0,dp(4),0,0);
+            labels.addView(size,-1,-2);
+        }else if(overlay==null && TextUtils.isEmpty(v.author) && meta.stats.isEmpty() && v.offlineSegments!=null){
             TextView offline=label("Available offline",12,CardMetadata.VIEWS);
             offline.setPadding(0,dp(4),0,0);
             labels.addView(offline,-1,-2);
@@ -3160,7 +3221,7 @@ public final class PhoneScreen extends LinearLayout {
         if(!DownloadStore.allowed(host,v)){
             notice("Download unavailable for this account");return;
         }
-        if(NearbyLink.casting()){NearbyLink.queueVideo("open",v);return;}
+        if(NearbyLink.castDownload(v))return;
         Playlist.instance().openDownloads(downloads,v);
         presenter.openVideo(v);
     }
@@ -4684,18 +4745,36 @@ public final class PhoneScreen extends LinearLayout {
         if(transition!=null)transition.reset();
     }
     private abstract class PlayerTaps extends GestureDetector.SimpleOnGestureListener{
-        private final View frame;
-        PlayerTaps(View frame){this.frame=frame;}
+        private final PhoneVideoFrame frame;
+        private long skipped;
+        PlayerTaps(PhoneVideoFrame frame){this.frame=frame;}
         @Override public boolean onDown(MotionEvent event){
             // GestureDetector calls onDoubleTapEvent(DOWN) before onDown, but may
             // consume CANCEL internally. Never carry a canceled pair into the next tap.
             doubleTap=secondDown;
             secondDown=false;
+            boolean right=event.getX()>=frame.getWidth()/2f;
+            boolean continuation=!doubleTap && frame.showingSeek(right) && sameVideo();
             if(!doubleTap){firstX=event.getX();firstTap();}
+            if(!continuation)skipped=0;
+            if((continuation || doubleTap && (firstX>=frame.getWidth()/2f)==right)
+                    && !flag("noTap") && !flag("gestureNoHold")){
+                int step=PhoneGestures.interval(host)*(right?1:-1);
+                frame.armSeek(()->{
+                    doubleTap=false; // Lifting after a hold must not add a final jump.
+                    return jump(step,true);
+                });
+            }
             return true;
         }
-        void firstTap(){}
-        abstract void jump(int seconds);
+        abstract void firstTap();
+        abstract boolean sameVideo();
+        abstract boolean jump(int seconds,boolean repeating);
+        boolean feedback(long from,long target,long duration){
+            skipped+=target-from;
+            frame.showSeek(skipped);
+            return target>0 && target<duration;
+        }
         private boolean doubleTap,secondDown;
         private float tapX,tapY,firstX;
         @Override public boolean onDoubleTapEvent(MotionEvent e){
@@ -4711,8 +4790,8 @@ public final class PhoneScreen extends LinearLayout {
             if(!doubleTap || e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
             doubleTap=false;
             if(!flag("noTap") && (firstX<frame.getWidth()/2f)==(tapX<frame.getWidth()/2f)){
-                int seconds=Integer.parseInt(read("jump","10"));
-                jump(tapX<frame.getWidth()/2f?-seconds:seconds);
+                int seconds=PhoneGestures.interval(host);
+                jump(tapX<frame.getWidth()/2f?-seconds:seconds,false);
             }
             return true;
         }
@@ -4729,22 +4808,23 @@ public final class PhoneScreen extends LinearLayout {
                 initial=presenter.getPlayer();
                 tapped=presenter.getVideo();
             }
-            private boolean current(){
+            @Override boolean sameVideo(){
                 return !remotePlayer && !inPip && !fullScreen &&
                         initial==presenter.getPlayer() && tapped==presenter.getVideo();
             }
             @Override public boolean onSingleTapConfirmed(MotionEvent e){
-                return current() && spacer.hasWindowFocus() && spacer.performClick();
+                return sameVideo() && spacer.hasWindowFocus() && spacer.performClick();
             }
-            @Override void jump(int seconds){
+            @Override boolean jump(int seconds,boolean repeating){
                 PlaybackView p=presenter.getPlayer();
-                if(!current() || p==null || p.getDurationMs()<=0)return;
-                spacer.reveal(true);
+                if(!sameVideo() || p==null || p.getDurationMs()<=0 || repeating && tapped!=null && tapped.isLive)return false;
+                if(!repeating)spacer.reveal(true);
                 long from=p.getPositionMs();
-                long target=Math.max(0,Math.min(p.getDurationMs(),from+seconds*1000L));
-                if(target==from)return;
+                long duration=p.getDurationMs();
+                long target=Math.max(0,Math.min(duration,from+seconds*1000L));
+                if(target==from)return false;
                 p.setPositionMs(target);
-                spacer.showSeek(target-from);
+                return feedback(from,target,duration);
             }
         });
         spacer.setOnTouchListener((v,e)->fullGestures.handle(e) || detector.onTouchEvent(e));
@@ -4798,13 +4878,22 @@ public final class PhoneScreen extends LinearLayout {
             list.clearPosition();
             revision=list.orderRevision();
         }
-        if(index==null || !list.editQueueRow(revision,index,video.videoId,delta)){
+        Playlist.Removal removal=delta==0 && index!=null?list.removeQueueRow(revision,index,video.videoId):null;
+        if(index==null || (delta==0?removal==null:!list.editQueueRow(revision,index,video.videoId,delta))){
             notice("Queue changed or item cannot move");return;
         }
-        SuggestionsController sc=presenter.getController(SuggestionsController.class);
-        if(sc!=null && presenter.getPlayer()!=null && presenter.isEngineInitialized())sc.refreshPlaybackQueue();
-        queue();
-        if(delta==0)PhoneNotice.queue(host,"Removed from queue");
+        refreshLocalQueue();
+        if(removal==null)return;
+        String scope=owner;
+        boolean active=localQueueActive();
+        PhoneNotice.removed(host,()->{
+            if(!isAttachedToWindow() || !scope.equals(owner) || NearbyLink.casting() ||
+                    !sameLocalQueue(removal.revision,active) || !removal.undo()){
+                PhoneNotice.queue(host,"Queue changed. Couldn’t undo.");return;
+            }
+            refreshLocalQueue();
+            PhoneNotice.queue(host,"Restored to queue");
+        });
     }
     private void expandQueue(boolean open){
         if(open && !expanded)queueRatings.clear();
@@ -5086,8 +5175,6 @@ public final class PhoneScreen extends LinearLayout {
         action(tools,R.drawable.phone_card_more,"Queue options",()->{
             List<String> choices=new ArrayList<>();
             if((!remote || full) && !GeneralData.instance(host).isChildModeEnabled())choices.add("Save to playlist");
-            choices.add("Download unavailable for queues");
-            choices.add("Sharing unavailable");
             if(hasNext)choices.add("Clear upcoming videos");
             choices.add("Clear queue");
             menu(null,choices.toArray(new String[0]),index->{
@@ -5919,14 +6006,19 @@ public final class PhoneScreen extends LinearLayout {
                 JSONObject start;
                 CastTransport source;
                 @Override void firstTap(){start=displayed;source=castTransport;}
-                @Override void jump(int seconds){
+                @Override boolean sameVideo(){
+                    return !collapsing && current(video) && start!=null && NearbyLink.online()
+                            && source!=null && source==castTransport && NearbyQueue.sameOccurrence(start,NearbyLink.state());
+                }
+                @Override boolean jump(int seconds,boolean repeating){
                     JSONObject state=NearbyLink.state();
                     long duration=state.optLong("duration");
-                    if(collapsing || !current(video) || start==null || duration<=0 || !NearbyLink.online()
-                            || source==null || source!=castTransport || !NearbyQueue.sameOccurrence(start,state))return;
+                    if(!sameVideo() || duration<=0 || repeating && video.isLive)return false;
                     long from=NearbyLink.seekOrigin(state);
+                    // Wait for the TV to acknowledge the last seek instead of building a backlog.
+                    if(repeating && from!=state.optLong("position"))return true;
                     long target=Math.max(0,Math.min(duration,from+seconds*1000L));
-                    if(target!=from && source.send("seek",target))player.showSeek(target-from);
+                    return target!=from && source.send("seek",target) && feedback(from,target,duration);
                 }
             });
             player.setOnTouchListener((view,event)->taps.onTouchEvent(event));

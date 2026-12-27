@@ -58,7 +58,14 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
         watchNextResult.getVideoDetails()
     }
     private val nextMediaItem by lazy {
-        watchNextResult.getNextVideoItem()?.let { NextMediaItem(it) }
+        // Some responses supply only the autoplay endpoint, or an empty Next card.
+        // Preserve an explicit playlist successor, including a repeated entry.
+        val next = watchNextResult.getNextVideoItem()?.takeIf {
+            !it.getVideoId().isNullOrBlank() && (it.getVideoId() != videoIdItem || !it.getPlaylistId().isNullOrBlank())
+        } ?: watchNextResult.getAutoplayVideoItem()?.takeIf {
+            !it.getVideoId().isNullOrBlank() && it.getVideoId() != videoIdItem
+        }
+        next?.let { NextMediaItem(it) }
     }
     private val shuffleMediaItem by lazy {
         watchNextResult.getShuffleVideoItem()?.let { ShuffleMediaItem(it) }

@@ -24,6 +24,7 @@ $tasks = @(
     ':common:testStstableReleaseUnitTest', ':smarttubetv:testStstableReleaseUnitTest',
     ':youtubeapi:testStstableReleaseUnitTest', '--tests', '*ReceiverCommandTest',
     '--tests', '*ReceiverRegressionTest', '--tests', '*LoungeServiceTest', '--tests', '*VideoDurationParserTest', '--tests', '*DeArrowBrandingTest', '--tests', '*PlaylistMutationTest', '--tests', '*AvatarUrlsTest', '--tests', '*SponsorOriginTest',
+    '--tests', '*AutoplayMetadataTest',
     ':common:lintStstableRelease', ':smarttubetv:lintStstableRelease'
 )
 New-Item -ItemType Directory -Force build | Out-Null

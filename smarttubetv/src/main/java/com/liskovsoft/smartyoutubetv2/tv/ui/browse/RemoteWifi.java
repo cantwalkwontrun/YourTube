@@ -18,7 +18,8 @@ import okio.ByteString;
 final class RemoteWifi implements Closeable {
     private static final String PREFIX="yourtube-remote:1:";
     private static final String HEX="[0-9a-f]{64}";
-    private static final int PORT=45322, PAIR_PORT=45323;
+    static final int PORT=45322;
+    private static final int PAIR_PORT=45323;
     private static final int PAIR=0x59545231, SESSION=0x59545331;
     private volatile ServerSocket server;
     private volatile SSLSocket socket;
@@ -39,6 +40,15 @@ final class RemoteWifi implements Closeable {
             return new Peer(p.getString("address",""),p.getString("pin",""),p.getString("token",""),p.getString("name",""));
         }
         String id(){return "wifi:"+ByteString.encodeUtf8(token).sha256().hex();}
+        Peer at(String address)throws IOException{
+            return address==null || ip.equals(address)?this:new Peer(address,pin,token,name);
+        }
+        void rememberAddress(SharedPreferences prefs)throws IOException{
+            // Run on the main thread after TLS, session authentication and the profile check.
+            if(!id().equals(prefs.getString("peer","")) || !pin.equals(prefs.getString("pin","")))
+                throw new IOException("Link replaced");
+            prefs.edit().putString("address",ip).apply();
+        }
         void save(SharedPreferences p,String scope,String viewer){
             p.edit().clear().putString("peer",id()).putString("address",ip).putString("pin",pin)
                 .putString("token",token).putString("name",name).putString("scope",scope)
@@ -276,7 +286,9 @@ final class RemoteWifi implements Closeable {
             NearbyPairTls identity=NearbyPairTls.load(context);
             if(!identity.pin.equals(peer.pin))throw new IOException("Pair this TV again");
             listen(identity,false);
-            accept(null,peer.token,null);
+            try(Closeable advertisement=RemoteWifiDiscovery.advertise(context,identity.pin)){
+                accept(null,peer.token,null);
+            }
         }
         socket.setTcpNoDelay(true);
         socket.setSoTimeout(15000);

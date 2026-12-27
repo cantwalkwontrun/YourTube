@@ -1,5 +1,6 @@
 <resources>
     <string name="yt_ui_change">"%1$s     Ändern"</string>
+    <string name="yt_ui_queue_undo">"%1$s     Rückgängig"</string>
     <string name="yt_ui_category">"↑ ↓  Kategorie      OK  Weiter      Zurück  Editor verlassen"</string>
     <string name="yt_ui_cut_rules">"%1$s\n\nAchte auf natürliche Schnitte. Prüfe vorhandene Segmente und höre auf abgeschnittene Wörter."</string>
     <string name="yt_ui_action">"↑ ↓  Aktion wählen      OK  Bestätigen      Zurück  Kategorien"</string>

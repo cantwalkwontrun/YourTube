@@ -83,6 +83,14 @@ public class PhoneResizeTest {
             Shadows.shadowOf(guard).setKeyguardLocked(false);
         }
     }
+    @Test public void emptyLibraryShowsAvailableStorageBeforeFirstDownload(){
+        java.io.File volume=host.getNoBackupFilesDir();
+        org.robolectric.shadows.ShadowStatFs.registerStats(volume,100,27,27);
+        PhoneDownloads.Page page=PhoneDownloads.page(host,PhoneDownloads.Order.MANUAL);
+        assertTrue(page.rows.isEmpty());
+        assertEquals(0L,page.used);
+        assertEquals(27L*org.robolectric.shadows.ShadowStatFs.BLOCK_SIZE,page.free);
+    }
     @Test public void downloadsRootBackNeverOpensHiddenHome() throws Exception {
         host.setContentView(screen);
         PhoneTabs tabs=new PhoneTabs("7");
@@ -189,6 +197,23 @@ public class PhoneResizeTest {
         assertEquals("Profile",nav.getChildAt(4).getContentDescription());
         for(int i=0;i<nav.getChildCount();i++){
             assertTrue(nav.getChildAt(i).getWidth()>=48 && nav.getChildAt(i).getHeight()>=48);
+        }
+    }
+    @Test public void optionalTabsHighlightOnlyTheActiveIcon() throws Exception {
+        org.robolectric.util.ReflectionHelpers.setField(screen,"navigation",new PhoneTabs("11,12,13"));
+        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");
+        tabs.setAccessible(true);
+        ViewGroup nav=(ViewGroup)field("nav");
+        for(int selected=0;selected<3;selected++){
+            org.robolectric.util.ReflectionHelpers.setField(screen,"page",11+selected);
+            tabs.invoke(screen);
+            for(int i=0;i<3;i++){
+                ViewGroup button=(ViewGroup)nav.getChildAt(i);
+                View icon=button.getChildAt(0);
+                assertEquals(i==selected,button.isSelected());
+                assertEquals(i==selected,icon.getBackground()!=null);
+                assertEquals(24,icon.getLayoutParams().width-icon.getPaddingLeft()-icon.getPaddingRight());
+            }
         }
     }
     @Test public void allEightTabsKeepTouchTargetsAndRevealSelection()throws Exception{

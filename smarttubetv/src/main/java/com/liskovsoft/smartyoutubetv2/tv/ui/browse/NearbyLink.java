@@ -43,9 +43,13 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     // TV process state. A locked viewer may become eligible only after the next start().
     private static boolean requiresConnect;
     private final NearbyQueue receipts=new NearbyQueue();
+    // The receiver retains the full row. Only the matching removal receipt can restore it.
+    private Playlist.Removal lastRemoval;
+    private String removalOp;
     private final NearbyVolume volume=new NearbyVolume();
     private long lastReply;
     private boolean disconnectPending;
+    private boolean localDownload;
 
     // Dialog windows have their own volume target. Give the active cast first refusal.
     static void routeVolumeKeys(android.app.Dialog dialog){
@@ -182,6 +186,24 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     public static boolean casting() {
         NearbyLink current=link;
         return current!=null && NearbyRetry.routesToTv(current.phone,current.casting,current.paused);
+    }
+    // A saved file must remain playable during the reconnect window. A late TV
+    // status update must not pull the user back out of the local player.
+    static boolean castDownload(Video video){
+        NearbyLink current=link;
+        if(current==null || !current.phone)return false;
+        if(current.casting && current.online && current.compatible && !current.disconnectPending &&
+                NearbyVolume.fresh(SystemClock.elapsedRealtime(),current.lastReply)){
+            queueVideo("open",video);
+            return true;
+        }
+        current.localDownload=true;
+        current.casting=false;
+        current.castSession=null;
+        current.volume.clear();
+        NearbyQueue.discardConnect(current.commands);
+        volumeChanged.run();
+        return false;
     }
     static void resetRows() { if(link!=null)link.visibleRows.clear(); }
     static void bind(Video video,JSONObject row) { if(link!=null)link.visibleRows.put(video,row); }
@@ -503,9 +525,11 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     @Override public void run() {
         NearbyRetry retry=new NearbyRetry();
         String role=phone?"phone":"TV";
+        String discovered=null;
         while(link==this) {
             String phase="setup";
             String failure="closed";
+            RemoteWifi.Peer saved=null;
             try {
                 Closeable active;
                 DataInputStream in;
@@ -514,9 +538,15 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                     phase=phone?"Wi-Fi connect":"Wi-Fi listen";
                     network=new RemoteWifi();
                     if(link!=this)break;
-                    RemoteWifi.Peer selected=RemoteWifi.Peer.load(wifiPrefs(ctx));
-                    if(!peer.equals(selected.id()))throw new IOException("Link replaced");
+                    saved=RemoteWifi.Peer.load(wifiPrefs(ctx));
+                    if(!peer.equals(saved.id()))throw new IOException("Link replaced");
+                    RemoteWifi.Peer selected=saved.at(discovered);
                     java.net.Socket secure=network.open(ctx,phone,selected);
+                    if(selected!=saved){
+                        main(()->{selected.rememberAddress(wifiPrefs(ctx));return null;});
+                        saved=selected;
+                        discovered=null;
+                    }
                     active=secure;
                     in=new DataInputStream(secure.getInputStream());
                     // Send the length and small command body together in one TLS write.
@@ -544,7 +574,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                                 accept(reply,cmd);
                                 if(cmd!=null && commands.remove(cmd) && casting && link==this){
                                     String message=NearbyQueue.confirmation(cmd,reply);
-                                    if(message!=null)PhoneNotice.queue(ctx,message);
+                                    if(message!=null && reply.optBoolean("undoRemoval"))offerUndo(cmd,reply);
+                                    else if(message!=null)PhoneNotice.queue(ctx,message);
                                 }
                                 return null;
                             });
@@ -582,9 +613,26 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                 });
                 return;
             }
-            try{if(stopped.await(delay,TimeUnit.MILLISECONDS))return;}
+            // Discover during the existing backoff, never extending the retry budget.
+            // A failed discovered endpoint always yields to the saved address.
+            try(RemoteWifiDiscovery search=phone && saved!=null && discovered==null?
+                    RemoteWifiDiscovery.start(ctx,saved):null){
+                if(stopped.await(delay,TimeUnit.MILLISECONDS))return;
+                discovered=search==null?null:search.address();
+            }
             catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}
         }
+    }
+    private void offerUndo(JSONObject cmd,JSONObject reply){
+        Object session=castSession;
+        String removal=cmd.optString("op"),target=reply.optString("receiver");
+        long revision=reply.optLong("revision",-1);
+        PhoneNotice.removed(ctx,()->{
+            if(link!=this || !remoteReady(session) || !NearbyQueue.sameQueue(target,revision,state)){
+                PhoneNotice.queue(ctx,"TV queue changed. Couldn’t undo.");return;
+            }
+            command("undoRemoval",removal,revision);
+        });
     }
     private JSONObject request(JSONObject cmd) throws JSONException {
         JSONObject request=new JSONObject().put("protocol",2).put("sync",sync).put("cmd",cmd)
@@ -639,7 +687,10 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         if(!nextReceiver.equals(state.optString("receiver")) || (cmd!=null && "disconnect".equals(cmd.optString("action"))))
             disconnectPending=false;
         // Phone dialogs follow the cast across polls, queue advances and brief connection gaps.
-        boolean nextCasting=compatible && reply.optBoolean("casting");
+        if(localDownload && cmd!=null && "connect".equals(cmd.optString("action")) &&
+                commands.contains(cmd) && compatible && reply.optBoolean("casting") && !reply.has("error"))
+            localDownload=false;
+        boolean nextCasting=!localDownload && compatible && reply.optBoolean("casting");
         if(!nextCasting)castSession=null;
         else if(!casting || !nextReceiver.equals(state.optString("receiver")))castSession=new Object();
         state=reply;
@@ -690,6 +741,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         return false;
     }
     void disconnect() {
+        lastRemoval=null;
         PlaybackPresenter p=PlaybackPresenter.instance(ctx);
         if(!ownsNearby(p.getController(RemoteController.class)))return;
         VideoStateController state=p.getController(VideoStateController.class);
@@ -742,6 +794,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         if(cmd!=null) {
             String action=cmd.optString("action");
             if("connect".equals(action) && (!requiresConnect || cmd.optBoolean("showTv"))) {
+                lastRemoval=null;
                 requiresConnect=false;
                 castSession=new Object();
                 casting=true;
@@ -805,6 +858,19 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                         else queue.removeAllAfterCurrent();
                         refreshQueue(p);
                     }
+                } else if("undoRemoval".equals(action) && request.optBoolean("fullQueue")){
+                    if(lastRemoval!=null && id.equals(removalOp) && lastRemoval.revision==value && lastRemoval.undo()){
+                        lastRemoval=null;
+                        refreshQueue(p);
+                    }else reply.put("error","TV queue changed. Couldn’t undo.");
+                } else if("editRow".equals(action) && request.optBoolean("fullQueue") && cmd.optLong("value",-1)==0){
+                    Playlist.Removal removed=queue.removeQueueRow(cmd.optLong("revision",-1),cmd.optInt("index",-1),id);
+                    if(removed==null)reply.put("error","Queue changed or item cannot move. Check the queue.");
+                    else{
+                        lastRemoval=removed;
+                        removalOp=op;
+                        refreshQueue(p);
+                    }
                 } else if(("edit".equals(action) || "editRow".equals(action) && request.optBoolean("fullQueue")) && value>=Integer.MIN_VALUE && value<=Integer.MAX_VALUE && cmd.has("value")) {
                     long expected=cmd.optLong("revision",-1);
                     int index=cmd.optInt("index",-1);
@@ -856,6 +922,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         reply.put("playing",state!=null?state.requestedPlayback(playing):playing);
         if(player!=null)reply.put("moving",player.isPlaying()).put("position",player.getPositionMs()).put("duration",player.getDurationMs());
         long revision=queue.orderRevision();
+        if(lastRemoval!=null && lastRemoval.revision!=revision)lastRemoval=null;
+        if(lastRemoval!=null && op.equals(removalOp))reply.put("undoRemoval",true);
         boolean full=request.optBoolean("fullQueue");
         reply.put("revision",revision).put("fullQueue",full);
         if(instance.equals(request.optString("receiver")) && request.optLong("known",-1)==revision)return reply;

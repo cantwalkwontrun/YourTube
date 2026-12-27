@@ -437,7 +437,7 @@ public final class RemoteSetup {
         String detail=ready?(NearbyLink.casting()?"Connected":phone?"Ready to cast":"Ready. Tap Cast on your phone or tablet."):
                 phone?"On the TV, open Settings → Queue and casting → YourTube remote → Retry.":
                         "Tap Cast in YourTube on your phone or tablet and select this TV.";
-        if(wifi)detail=ready?"Wi-Fi · "+detail:"Keep YourTube open on both devices. If the TV address changed, show a new TV code and scan or enter it on your phone.";
+        if(wifi)detail=ready?"Wi-Fi · "+detail:"Keep YourTube open on both devices and choose Retry. If the TV still can’t be found, scan its QR code or enter a new TV code.";
         if(interrupted)detail="Retry this cast or disconnect it before changing the remote link.";
         new YourTubeDialog.Builder(a).setTitle(name).setMessage(detail)
                 .setItemIcon(SettingsIcons::attach)

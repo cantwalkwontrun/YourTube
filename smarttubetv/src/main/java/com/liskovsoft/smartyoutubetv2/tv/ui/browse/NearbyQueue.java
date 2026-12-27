@@ -15,6 +15,7 @@ final class NearbyQueue {
             case "add":return "Added to queue";
             case "first":return "Playing next";
             case "edit":case "editRow":return command.optLong("value",-1)==0?"Removed from queue":null;
+            case "undoRemoval":return "Restored to queue";
             case "clearQueue":return "Queue cleared";
             case "clearUpcoming":return "Upcoming videos cleared";
             default:return null;
@@ -44,7 +45,7 @@ final class NearbyQueue {
             cmd.remove("showTv");
             String action=cmd.optString("action");
             if("remote".equals(action) || transport(action) || "open".equals(action) || "openRow".equals(action) ||
-                    "clearQueue".equals(action) || "clearUpcoming".equals(action))pending.remove();
+                    "clearQueue".equals(action) || "clearUpcoming".equals(action) || "undoRemoval".equals(action))pending.remove();
         }
     }
 

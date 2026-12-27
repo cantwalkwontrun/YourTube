@@ -2,6 +2,10 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.PlayerEventListener;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
@@ -53,7 +57,7 @@ public class PlaybackIntentTest {
                     case "getVideo": return video;
                     case "getDurationMs": return 600_000L;
                     case "getPositionMs": return video.isLive ? 600_000L : position;
-                    case "showOverlay": case "setPositionMs": return null;
+                    case "showSuggestions": case "showOverlay": case "setPositionMs": return null;
                     case "getSpeed": return speed;
                     case "setSpeed":
                         speed = (float) args[0];
@@ -243,6 +247,62 @@ public class PlaybackIntentTest {
         @Override public Context getContext() { return context; }
         @Override public PlaybackView getPlayer() { return view; }
         @Override public Video getVideo() { return video; }
+    }
+
+    @Test public void recommendationAtEndRespectsAutoplayAndExplicitQueue() throws Exception {
+        Playlist queue = Playlist.instance();
+        int original = prefs.getPlaybackMode();
+        queue.clear();
+        try {
+            queue.setCurrent(video);
+            video.isSynced = true;
+            SuggestionsController suggestions = new SuggestionsController() {
+                @Override public Context getContext() { return context; }
+                @Override public PlaybackView getPlayer() { return view; }
+                @Override public Video getVideo() { return video; }
+            };
+            VideoLoaderController loader = new FixtureLoader() {
+                @Override protected PlayerEventListener getMainController() {
+                    return new VideoStateController() {
+                        @Override public void onNewVideo(Video item) { opened = item; advances++; }
+                    };
+                }
+            };
+            field(VideoLoaderController.class,"mSuggestionsController").set(loader,suggestions);
+            YouTubeMediaGroup row = new YouTubeMediaGroup(MediaGroup.TYPE_SUGGESTIONS);
+            Video upcoming = Video.from("upcoming"), suggestion = Video.from("suggestion");
+            video.itemType = upcoming.itemType = suggestion.itemType = MediaItem.TYPE_VIDEO;
+            upcoming.isUpcoming = true;
+            row.setMediaItems(Arrays.asList(null, SimpleMediaItem.from(video), SimpleMediaItem.from(upcoming),
+                    SimpleMediaItem.from(suggestion)));
+            video.nextMediaItem = suggestions.recommendation(video, Arrays.asList(row));
+            assertNotNull(video.nextMediaItem);
+            assertEquals("suggestion",video.nextMediaItem.getVideoId());
+            position = 600_000;
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_PAUSE);
+            loader.onPlayEnd();
+            assertFalse(ready);
+            assertEquals(0, advances);
+            ready = true;
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+            loader.onPlayEnd();
+            assertEquals(1, advances);
+            assertEquals("suggestion",opened.videoId);
+            video.isRemote = true;
+            assertSame(video.nextMediaItem, suggestions.recommendation(video, Arrays.asList(row)));
+            video.remotePlaylistId = "sender";
+            assertNull(suggestions.recommendation(video, Arrays.asList(row)));
+            assertSame(video.nextMediaItem, suggestions.recommendation(video, Arrays.asList(row, row)));
+            video.remotePlaylistId = null;
+            Video queued = Video.from("queued");
+            queue.add(queued);
+            loader.onPlayEnd();
+            assertEquals(2, advances);
+            assertSame(queued,opened);
+        } finally {
+            queue.clear();
+            prefs.setPlaybackMode(original);
+        }
     }
 
     @Test public void streamErrorWithinEndThresholdAdvances() throws Exception { checkEnd(598_000, false, 1); }

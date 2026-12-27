@@ -17,6 +17,11 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
 /** Full-screen gestures only see touches outside interactive player controls. */
 final class PhoneGestures {
+    static final int HOLD_INTERVAL_MS=480;
+    static int interval(Context host){
+        String jump=AppPrefs.instance(host).getProfileData("mobile.v1.jump");
+        return jump!=null && jump.matches("5|10|15|20|30|60")?Integer.parseInt(jump):10;
+    }
     private static final String[] KEYS={"NoBrightness","NoVolume","Swap","NoHold","NoRepeat"};
     private static final String PREFIX="mobile.v1.gesture";
     private static boolean flag(Context c,String key){
@@ -132,7 +137,7 @@ final class PhoneGestures {
         if(!pressed || discard || !seekable())return;
         holding=true;previousTap=-1;
         move(step);
-        if(side<0?target>0:target<player.getDurationMs())surface.postDelayed(hold,480);
+        if(side<0?target>0:target<player.getDurationMs())surface.postDelayed(hold,HOLD_INTERVAL_MS);
     }
     private void begin(MotionEvent e){
         pressed=true;dragging=holding=discard=false;
@@ -144,8 +149,7 @@ final class PhoneGestures {
         if(!continues(previousTap,e.getEventTime(),lastSide,side)){
             previousTap=-1;target=origin=player==null?0:player.getPositionMs();
         }
-        String jump=AppPrefs.instance(host).getProfileData("mobile.v1.jump");
-        step=jump!=null && jump.matches("5|10|15|20|30|60")?Integer.parseInt(jump):10;
+        step=interval(host);
         volume=(side>0)!=flag(host,"Swap");
         swipe=!flag(host,volume?"NoVolume":"NoBrightness");
         if(!flag(host,"NoHold"))surface.postDelayed(hold,ViewConfiguration.getLongPressTimeout());

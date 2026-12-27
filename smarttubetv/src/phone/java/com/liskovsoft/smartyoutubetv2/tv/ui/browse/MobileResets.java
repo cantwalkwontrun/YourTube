@@ -71,7 +71,11 @@ final class MobileResets {
                         case "Home filters":
                             feed(prefs,"homeRules","films","views","watched","fresh","percent","shorts","live","upcoming");break;
                         case "Bottom navigation":mobile(prefs,"tabs",new PhoneTabs("").save());break;
-                        case "Downloads":mobile(prefs,"downloadQuality","0");mobile(prefs,"downloadData","0");break;
+                        case "Downloads":
+                            mobile(prefs,"downloadQuality","0");
+                            mobile(prefs,"downloadData","0");
+                            mobile(prefs,"downloadOrder",PhoneDownloads.Order.MANUAL.name());
+                            break;
                         case "Video menu":
                             mobile(prefs,"order","");
                             for(String action:PhoneScreen.ACTIONS){

@@ -23,6 +23,12 @@ From v1.2.0, YourTube checks for a newer stable version once a day when opened o
 
 Swipe between tabs, pull down to refresh Home, or drag the player down to keep watching while you browse. Open the queue at the bottom of the screen and drag upcoming videos to reorder them. History follows YouTube's order.
 
+Tap **Undo** after removing a video to restore it to the same queue position. This also works while casting when both apps are updated. Changing the queue again can make Undo unavailable.
+
+**Downloads** shows the space used by this profile’s saved videos and the free space on the device. Sort by date, title, file size or duration. Choose **Custom order** to drag videos into your preferred order. If the TV connection drops, tapping a saved video plays it on the phone. Tap **Cast** to return to the TV.
+
+Double-tap the right side of the video to skip forward or the left side to rewind. Hold the second tap to keep skipping in the same direction until you lift your finger. You can also press and hold on the same side while the skip indicator is visible. This works on the phone and in **Now playing** while casting. The default jump is 10 seconds.
+
 On **Profile**, swipe left across **History** or **Playlists** to see more cards, or choose **View all**. If Profile is hidden in the bottom tabs, tap the avatar beside Settings.
 
 Tap the arrow on the floating video to reopen the player. If you’ve scrolled past the discussion, tap the video, open the gear menu and choose **Back to video details**, **Comments** or **Live chat**. While casting, choose **Now playing** in the TV queue to see the description and comments when available. The cast notification, title, thumbnail and current queue row also open this screen. Tap the queue count or swipe up on the mini-player to open the TV queue. Back returns to the previous view.
@@ -34,7 +40,9 @@ Tap the arrow on the floating video to reopen the player. If you’ve scrolled p
 3. In YourTube on the phone or tablet, tap **Cast**. Use the scanner inside YourTube. For a saved link, select **Scan TV QR code**. If you prefer to type the number, choose **Link with TV code**. Include any leading zeros. Disconnect an active cast before replacing the link.
 4. Check that the numbers match, select **Allow** on the TV and confirm **Link** on the phone if prompted. Next time, tap **Cast**. Bluetooth can stay off. While connected, tap **Cast → Remote** for the direction pad, Select, Back and voice search. The Cast card also has TV volume and Disconnect. Update YourTube on both devices to see the remote. Home filter sync is optional and requires consent on both devices.
 
-If the TV’s network address changes, choose **Show QR and TV code** on the TV and scan or enter the fresh code on your phone. Guest networks and some VPNs block communication between devices. For Bluetooth, pair the devices in Android settings. On the TV, open **Settings → Queue and casting → YourTube remote**. On mobile, **Settings → Watch on TV** lets you scan a QR code or enter a TV code without starting a cast. For Bluetooth, choose **Pairing options** when setting up a new link. Forgetting a Wi-Fi link leaves any previous Bluetooth link available.
+If the TV’s network address changes, your phone tries to find the linked TV again and verifies its identity before saving the new address. Some networks and VPNs block discovery between devices. If the connection pauses, tap **Cast** to retry. If needed, choose **Show QR and TV code** on the TV and scan or enter the fresh code on your phone.
+
+On mobile, **Settings → Watch on TV** lets you scan a QR code or enter a TV code without starting a cast. For Bluetooth, pair the devices in Android settings. Open **Settings → Queue and casting → YourTube remote** on the TV and choose **Pairing options** on mobile. Forgetting a Wi-Fi link leaves any previous Bluetooth link available.
 
 ### Android TV
 

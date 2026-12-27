@@ -52,12 +52,18 @@ public class MobileResetsTest {
         AppPrefs prefs=AppPrefs.instance(app);
         String key="mobile.v1.downloadQuality";
         String original=prefs.getProfileData(key);
+        String order="mobile.v1.downloadOrder",previousOrder=prefs.getProfileData(order);
         try{
             assertTrue(MobileResets.supports("Downloads"));
             prefs.setProfileData(key,"720");
+            prefs.setProfileData(order,"SIZE");
             assertTrue(MobileResets.apply(app,"Downloads"));
             assertEquals("0",prefs.getProfileData(key));
-        }finally{prefs.setProfileData(key,original);}
+            assertEquals("MANUAL",prefs.getProfileData(order));
+        }finally{
+            prefs.setProfileData(key,original);
+            prefs.setProfileData(order,previousOrder);
+        }
     }
     @Test public void homeResetPreservesOtherPagesAndUserCriteria() throws Exception {
         Application app=RuntimeEnvironment.getApplication();

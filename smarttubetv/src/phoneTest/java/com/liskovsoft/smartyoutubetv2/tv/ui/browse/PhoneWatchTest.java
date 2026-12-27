@@ -124,6 +124,39 @@ public class PhoneWatchTest {
         assertNull(removed.getParent());
     }
 
+    @Test public void localDownloadSurvivesTvRecoveryUntilExplicitCast() throws Exception {
+        NearbyLink previous=NearbyLink.current();
+        NearbyLink phone=ReflectionHelpers.callConstructor(NearbyLink.class,
+                ReflectionHelpers.ClassParameter.from(android.content.Context.class,host));
+        ReflectionHelpers.setField(phone,"phone",true);
+        ReflectionHelpers.setStaticField(NearbyLink.class,"link",phone);
+        try{
+            Method accept=NearbyLink.class.getDeclaredMethod("accept",JSONObject.class,JSONObject.class);
+            accept.setAccessible(true);
+            JSONObject state=new JSONObject().put("protocol",2).put("receiver","tv").put("casting",true)
+                    .put("queue",new org.json.JSONArray()).put("available",true);
+            Video file=Video.from("abcdefghijk");
+            file.playDownload=true;
+            java.util.Queue<JSONObject> commands=ReflectionHelpers.getField(phone,"commands");
+            advance(10);
+            accept.invoke(phone,state,null);
+            ReflectionHelpers.setField(phone,"online",true);
+            assertTrue(NearbyLink.castDownload(file));
+            assertEquals("open",commands.remove().getString("action"));
+            ReflectionHelpers.setField(phone,"online",false);
+            assertFalse(NearbyLink.castDownload(file));
+            assertTrue(commands.isEmpty());
+            assertTrue(PhoneScreen.localMediaAllowed());
+            accept.invoke(phone,state,null);
+            ReflectionHelpers.setField(phone,"online",true);
+            assertTrue(PhoneScreen.localMediaAllowed());
+            NearbyLink.command("connect",null,0);
+            JSONObject connect=commands.element();
+            accept.invoke(phone,state.put("ack",connect.getString("op")),connect);
+            assertTrue(NearbyLink.casting());
+        }finally{ReflectionHelpers.setStaticField(NearbyLink.class,"link",previous);}
+    }
+
     @Test public void staleRemoteQueueActionUsesTheSameThemedBubble(){
         Activity activity=Robolectric.buildActivity(Activity.class).setup().get();
         NearbyLink previous=NearbyLink.current();
@@ -431,6 +464,32 @@ public class PhoneWatchTest {
         return view;
     }
 
+    @Test public void autoplaySwitchChangesPlaybackModeAndSurvivesControlRebuild() throws Exception {
+        PlayerData data=PlayerData.instance(host);
+        PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
+        int previous=data.getPlaybackMode();
+        boolean enabled=tweaks.isPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+        try{
+            tweaks.setPlayerButtonEnabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+            data.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_PAUSE);
+            attachSeekPlayer(new long[]{10000});
+            bind(false,false);
+            PhoneAutoplay toggle=(PhoneAutoplay)find(screen,PlayerUIController.AUTOPLAY_LABEL);
+            assertFalse(toggle.isChecked());
+            toggle.performClick();
+            assertEquals(PlayerConstants.PLAYBACK_MODE_ALL,data.getPlaybackMode());
+            bind(false,false);
+            toggle=(PhoneAutoplay)find(screen,PlayerUIController.AUTOPLAY_LABEL);
+            assertTrue(toggle.isChecked());
+            toggle.performClick();
+            assertEquals(PlayerConstants.PLAYBACK_MODE_PAUSE,data.getPlaybackMode());
+        }finally{
+            PlaybackPresenter.instance(host).setView(null);
+            data.setPlaybackMode(previous);
+            if(!enabled)tweaks.setPlayerButtonDisabled(PlayerTweaksData.PLAYER_BUTTON_REPEAT_MODE);
+        }
+    }
+
     @Test public void childModeStopsAtPlaylistEndEvenWithStaleAutoplay() throws Exception {
         GeneralData general=GeneralData.instance(host);
         PlayerData data=PlayerData.instance(host);
@@ -618,6 +677,73 @@ public class PhoneWatchTest {
         }finally{PlaybackPresenter.instance(host).setView(null);}
     }
 
+    private void seekTouch(View frame,long down,int action,float x){
+        MotionEvent touch=MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),action,x,86,0);
+        try{frame.dispatchTouchEvent(touch);}finally{touch.recycle();}
+    }
+    private void advance(long millis){
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(millis,java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    private long secondPress(View frame,float x){
+        Object info=ReflectionHelpers.getField(frame,"mAttachInfo");
+        ReflectionHelpers.setField(info,"mWindowVisibility",View.VISIBLE);
+        ReflectionHelpers.setField(info,"mHasWindowFocus",true);
+        long first=android.os.SystemClock.uptimeMillis();
+        seekTouch(frame,first,MotionEvent.ACTION_DOWN,x);
+        advance(30);
+        seekTouch(frame,first,MotionEvent.ACTION_UP,x);
+        advance(90);
+        long down=android.os.SystemClock.uptimeMillis();
+        seekTouch(frame,down,MotionEvent.ACTION_DOWN,x);
+        return down;
+    }
+    @Test public void holdSecondTapRepeatsUntilReleaseWithoutExtraJump(){
+        ((ViewGroup)screen.getParent()).removeView(screen);
+        android.app.Dialog window=new android.app.Dialog(host);
+        window.setContentView(screen);
+        window.show();
+        long[] position={30000};
+        try{
+            advance(1);
+            layout(360,740);
+            attachSeekPlayer(position);
+            player.reveal(false);
+            long down=secondPress(player,320);
+            advance(android.view.ViewConfiguration.getLongPressTimeout()+10);
+            assertEquals(40000,position[0]);
+            advance(PhoneGestures.HOLD_INTERVAL_MS);
+            assertEquals(50000,position[0]);
+            assertEquals("20 seconds",ReflectionHelpers.getField(player,"seekLabel"));
+            seekTouch(player,down,MotionEvent.ACTION_UP,320);
+            advance(1200);
+            assertEquals(50000,position[0]);
+        }finally{window.dismiss();PlaybackPresenter.instance(host).setView(null);}
+    }
+    @Test public void holdDuringVisibleCueRewindsAndCancelStopsImmediately(){
+        ((ViewGroup)screen.getParent()).removeView(screen);
+        android.app.Dialog window=new android.app.Dialog(host);
+        window.setContentView(screen);
+        window.show();
+        long[] position={30000};
+        try{
+            advance(1);
+            layout(360,740);
+            attachSeekPlayer(position);
+            player.reveal(false);
+            long down=secondPress(player,30);
+            advance(30);
+            seekTouch(player,down,MotionEvent.ACTION_UP,30);
+            assertEquals(20000,position[0]);
+            advance(400);
+            down=android.os.SystemClock.uptimeMillis();
+            seekTouch(player,down,MotionEvent.ACTION_DOWN,30);
+            advance(android.view.ViewConfiguration.getLongPressTimeout()+10);
+            assertEquals(10000,position[0]);
+            seekTouch(player,down,MotionEvent.ACTION_CANCEL,30);
+            advance(1200);
+            assertEquals(10000,position[0]);
+        }finally{window.dismiss();PlaybackPresenter.instance(host).setView(null);}
+    }
     @Test public void slowSwipeFromVideoMinimizesOnceEvenWithoutBrowserAnimation() throws Exception {
         CountingPlayer activity=Robolectric.buildActivity(CountingPlayer.class).get();
         prepare(activity);
@@ -832,6 +958,16 @@ public class PhoneWatchTest {
             assertTrue(page.isShowing());
             assertNotNull(find(root,"1:02 / 2:00"));
             assertNotNull(find(root,"Play"));
+            long held=secondPress(frame,40);
+            advance(android.view.ViewConfiguration.getLongPressTimeout()+PhoneGestures.HOLD_INTERVAL_MS+10);
+            assertEquals("Wait for the receiver before repeating",1,commands.size());
+            assertEquals(52000,commands.remove().getLong("value"));
+            accept.invoke(phone,new JSONObject(next.toString()).put("position",52000),null);
+            advance(PhoneGestures.HOLD_INTERVAL_MS);
+            assertEquals(42000,commands.remove().getLong("value"));
+            seekTouch(frame,held,MotionEvent.ACTION_UP,40);
+            advance(900);
+            assertTrue(commands.isEmpty());
             ReflectionHelpers.setField(screen,"castPage",page);
             find(root,"Video options").performClick();
             android.app.Dialog options=ReflectionHelpers.getField(page,"videoOptions");
@@ -1137,7 +1273,9 @@ public class PhoneWatchTest {
             find(screen,"Queue options").performClick();
             android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
             assertNotNull(find(menu.getWindow().getDecorView(),"Save to playlist"));
-            assertFalse(find(menu.getWindow().getDecorView(),"Sharing unavailable").isEnabled());
+            assertNull(find(menu.getWindow().getDecorView(),"Sharing unavailable"));
+            assertNull(find(menu.getWindow().getDecorView(),"Download unavailable for queues"));
+            assertNotNull(find(menu.getWindow().getDecorView(),"Clear queue"));
             menu.dismiss();
             find(screen,"Options for current video").performClick();
             View sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();

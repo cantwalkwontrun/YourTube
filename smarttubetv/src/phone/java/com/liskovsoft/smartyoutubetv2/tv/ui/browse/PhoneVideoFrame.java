@@ -39,6 +39,30 @@ class PhoneVideoFrame extends FrameLayout {
     private boolean forward,animateCue;
     private long cueStart;
     private final Runnable hideCue=()->{seekLabel=null;invalidate();};
+    interface SeekHold { boolean step(); }
+    private SeekHold seekHold;
+    private final Runnable repeatSeek=new Runnable(){
+        @Override public void run(){
+            SeekHold hold=seekHold;
+            if(hold!=null && isShown() && hasWindowFocus() && hold.step() && seekHold==hold)
+                postDelayed(this,PhoneGestures.HOLD_INTERVAL_MS);
+            else seekHold=null;
+        }
+    };
+
+    boolean showingSeek(boolean right){return seekLabel!=null && forward==right;}
+    void armSeek(SeekHold hold){
+        seekHold=hold;
+        postDelayed(repeatSeek,ViewConfiguration.getLongPressTimeout());
+    }
+    private void stopSeek(){
+        if(seekHold!=null)removeCallbacks(repeatSeek);
+        seekHold=null;
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!focused)stopSeek();
+    }
 
     void showSeek(long deltaMs){
         if(deltaMs==0)return;
@@ -90,6 +114,7 @@ class PhoneVideoFrame extends FrameLayout {
     }
 
     void clearSeek(){
+        stopSeek();
         removeCallbacks(hideCue);
         if(seekLabel!=null)hideCue.run();
     }
@@ -111,6 +136,8 @@ class PhoneVideoFrame extends FrameLayout {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         int action=event.getActionMasked();
+        if(seekHold!=null && (action!=MotionEvent.ACTION_MOVE || event.getPointerCount()!=1 ||
+                Math.max(Math.abs(event.getRawX()-x),Math.abs(event.getRawY()-y))>slop))stopSeek();
         if(action==MotionEvent.ACTION_DOWN){
             x=event.getRawX();
             y=event.getRawY();

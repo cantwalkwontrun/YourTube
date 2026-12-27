@@ -192,16 +192,64 @@ final class PhoneDownloads {
         v.isAuthorVerified=record.optBoolean("verified");
         return v;
     }
-    // Read pending requests on the same I/O worker as the saved library. They must never
-    // enter the playback, ordering or deletion lists for completed files.
-    static List<Video> page(Context c){
+    enum Order {
+        MANUAL("Custom order"), NEWEST("Newest first"), OLDEST("Oldest first"),
+        TITLE("Title A–Z"), SIZE("Largest first"), DURATION("Longest first");
+
+        final String label;
+        Order(String label){this.label=label;}
+        static Order from(String value){
+            for(Order order:values())if(order.name().equals(value))return order;
+            return MANUAL;
+        }
+    }
+
+    // Only the I/O worker touches files. Filtering, progress updates and layout
+    // use the same snapshot. Sorting never overwrites the user's drag order.
+    static final class Page {
+        final List<Video> rows=new ArrayList<>();
+        final Map<String,Long> sizes=new HashMap<>();
+        long used,free=-1;
+
+        Page(){}
+        Page(File dir,List<Video> completed,Order order){
+            rows.addAll(completed);
+            Map<String,Long> dates=new HashMap<>();
+            for(Video video:rows){
+                File media=file(dir,video.videoId,".mp4");
+                long bytes=media.length();
+                sizes.put(video.videoId,bytes);
+                used+=bytes;
+                if(order==Order.NEWEST || order==Order.OLDEST)dates.put(video.videoId,media.lastModified());
+            }
+            switch(order){
+                case NEWEST:Collections.sort(rows,(a,b)->Long.compare(dates.get(b.videoId),dates.get(a.videoId)));break;
+                case OLDEST:Collections.sort(rows,(a,b)->Long.compare(dates.get(a.videoId),dates.get(b.videoId)));break;
+                case SIZE:Collections.sort(rows,(a,b)->Long.compare(sizes.get(b.videoId),sizes.get(a.videoId)));break;
+                case DURATION:Collections.sort(rows,(a,b)->Long.compare(b.getDurationMs(),a.getDurationMs()));break;
+                case TITLE:
+                    java.text.Collator names=java.text.Collator.getInstance();
+                    names.setStrength(java.text.Collator.SECONDARY);
+                    Collections.sort(rows,(a,b)->names.compare(Objects.toString(a.title,""),Objects.toString(b.title,"")));
+                    break;
+                case MANUAL:break;
+            }
+        }
+    }
+
+    // Paused requests are separate from completed files for sort, storage and playback.
+    static Page page(Context c,Order order){
         String owner=DownloadStore.owner();
         long generation=MediaServicePrefs.INSTANCE.getGeneration();
-        if(!AccountsData.instance(c).isPasswordAccepted())return Collections.emptyList();
-        List<Video> rows=new ArrayList<>(list(c));
-        rows.addAll(paused(DownloadStore.directory(c,owner),owner));
+        if(!AccountsData.instance(c).isPasswordAccepted())return new Page();
+        File dir=DownloadStore.directory(c,owner);
+        Page page=new Page(dir,list(c),order);
+        // The profile folder may not exist yet. Its parent is on the same volume.
+        try{page.free=new StatFs(dir.getParent()).getAvailableBytes();}
+        catch(IllegalArgumentException unavailable){ /* Keep the library usable without a space estimate. */ }
+        page.rows.addAll(paused(dir,owner));
         return owner.equals(DownloadStore.owner()) && generation==MediaServicePrefs.INSTANCE.getGeneration()
-                && AccountsData.instance(c).isPasswordAccepted()?rows:Collections.emptyList();
+                && AccountsData.instance(c).isPasswordAccepted()?page:new Page();
     }
     static List<Video> paused(File dir,String owner){
         List<Video> paused=new ArrayList<>();

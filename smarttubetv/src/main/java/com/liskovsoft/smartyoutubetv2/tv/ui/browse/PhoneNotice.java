@@ -24,6 +24,7 @@ public final class PhoneNotice {
     private static WeakReference<android.app.Dialog> queueWindow=new WeakReference<>(null);
     static void queueWindow(android.app.Dialog dialog){queueWindow=new WeakReference<>(dialog);}
     static boolean queue(Context context,String text){return show(context,text,null,true);}
+    static void removed(Context context,Runnable undo){show(context,"Removed from queue",undo,true);}
     private static int style(Activity host,View surface,int unit){
         boolean dark=(host.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 ==Configuration.UI_MODE_NIGHT_YES;
@@ -101,12 +102,16 @@ public final class PhoneNotice {
         lp.bottomMargin=Math.min(unit*(queue?20:13),height/3);
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(change!=null){
-            toast.setText(host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_ui_change,text));
-            toast.setOnClickListener(v->{root.removeView(toast);change.run();});
+            toast.setText(host.getString(queue?R.string.yt_ui_queue_undo:R.string.yt_ui_change,text));
+            toast.setOnClickListener(v->{
+                if(v.getParent()!=root)return;
+                root.removeView(toast);
+                change.run();
+            });
         }
         root.addView(toast,lp);
         YourTubeMotion.enter(toast,Math.round(8*toast.getResources().getDisplayMetrics().density));
-        int timeout=queue?2200:change==null?3200:6000;
+        int timeout=change!=null?6000:queue?2200:3200;
         if(android.os.Build.VERSION.SDK_INT>=29){
             AccessibilityManager manager=host.getSystemService(AccessibilityManager.class);
             int flags=AccessibilityManager.FLAG_CONTENT_TEXT;
