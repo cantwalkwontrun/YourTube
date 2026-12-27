@@ -81,7 +81,7 @@
         tools:ignore="GoogleAppIndexingWarning,LockedOrientationActivity,UnusedAttribute,DiscouragedApi">
 
         <!-- Restore the configured TV listener after an in-place update. -->
-        <receiver android:name="com.liskovsoft.smartyoutubetv2.common.misc.RemoteControlReceiver" android:exported="true">
+        <receiver android:name="com.liskovsoft.smartyoutubetv2.common.misc.RemoteControlReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>

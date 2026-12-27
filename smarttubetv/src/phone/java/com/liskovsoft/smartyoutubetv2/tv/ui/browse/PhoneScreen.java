@@ -885,7 +885,14 @@ public final class PhoneScreen extends LinearLayout {
         if(!locked){
             if(lockPanel==null)return false;
             PhoneDownloads.initialise(host);
-            ((ViewGroup)lockPanel.getParent()).removeView(lockPanel);
+            // Focus dispatch walks a snapshot of the parent's child count.
+            // Removing this sibling here can make Android visit a null slot.
+            View panel=lockPanel;
+            ViewGroup parent=(ViewGroup)panel.getParent();
+            panel.setVisibility(GONE);
+            if(parent!=null)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                if(panel.getParent()==parent)parent.removeView(panel);
+            });
             lockPanel=null;
             setVisibility(VISIBLE);
             display(pages.visit(navigation.page(0),""));

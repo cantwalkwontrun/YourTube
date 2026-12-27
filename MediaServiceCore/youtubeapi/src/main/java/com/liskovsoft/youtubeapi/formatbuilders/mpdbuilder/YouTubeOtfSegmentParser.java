@@ -48,8 +48,8 @@ public class YouTubeOtfSegmentParser {
                 result = callable.call();
             }
         } catch (Exception e) {
-            Log.e(TAG, e.getMessage());
-            e.printStackTrace();
+            // Network exceptions and response strings may include signed media URLs.
+            Log.e(TAG, "OTF segment parsing failed (%s)", e.getClass().getSimpleName());
             result = null;
         }
 
@@ -64,7 +64,7 @@ public class YouTubeOtfSegmentParser {
                 if (response != null && response.body() != null) {
                     result = parseInt(response.body().charStream());
                 } else {
-                    Log.e(TAG, "Can't parse url " + url + ". Response is " + response);
+                    Log.e(TAG, "No OTF segment data received");
                 }
             }
         } else {
@@ -89,8 +89,7 @@ public class YouTubeOtfSegmentParser {
                 }
             }
         } catch (IOException e) {
-            Log.e(TAG, e.getMessage());
-            e.printStackTrace();
+            Log.e(TAG, "Unable to read OTF segment data");
         }
 
         return result;

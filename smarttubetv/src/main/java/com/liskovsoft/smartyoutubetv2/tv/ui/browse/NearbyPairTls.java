@@ -73,7 +73,7 @@ final class NearbyPairTls {
         return new NearbyPairTls(key,cert);
     }
 
-    static void handshake(SSLSocket socket) throws Exception {
+    static void handshake(SSLSocket socket) throws java.io.IOException {
         socket.setSoTimeout(7000);
         socket.setEnabledProtocols(new String[]{"TLSv1.2"});
         socket.setEnabledCipherSuites(new String[]{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"});

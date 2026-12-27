@@ -5,6 +5,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import javax.xml.parsers.SAXParserFactory;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import org.w3c.dom.*;
 import org.xml.sax.*;
 import org.xml.sax.helpers.DefaultHandler;
 
@@ -100,7 +105,7 @@ public final class BackupStore {
         validateXml(file, null);
     }
 
-    private static void validateXml(File file, Map<String, String> strings) throws IOException {
+    private static String validateXml(File file, Map<String, String> strings) throws IOException {
         // Android shared preferences are UTF-8 XML maps. Do not resolve external entities.
         try {
             DefaultHandler handler = new DefaultHandler() {
@@ -176,6 +181,7 @@ public final class BackupStore {
                         .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
                 require(!xml.contains("<!DOCTYPE") && !xml.contains("<!ENTITY") && xml.indexOf(0) < 0);
                 SAXParserFactory.newInstance().newSAXParser().parse(new InputSource(new StringReader(xml)), handler);
+                return xml;
             }
         } catch (Exception e) {
             throw new IOException("Invalid preferences", e);
@@ -188,6 +194,64 @@ public final class BackupStore {
 
     private static String xmlName(String name) {
         return name.endsWith(".xml.bak") ? name.substring(0, name.length() - 4) : name;
+    }
+
+    // Portable backups carry preferences, never account credentials, local PINs,
+    // cached authorization headers or paired-device credentials.
+    private static boolean privateEntry(String path, String name) {
+        return !path.equals("shared_prefs") && privateXmlKey(name);
+    }
+
+    private static boolean privateXmlKey(String key) {
+        return key.equals("last_profile_name") || key.equals("media_service_account_data")
+                || key.endsWith("_media_service_account_data") || key.equals("oauth2_account_data")
+                || key.endsWith("_oauth2_account_data") || key.endsWith("_media_service_data")
+                || key.endsWith("_accounts_data") || key.endsWith("_web_proxy_uri")
+                || key.equals("media_service_data") || key.equals("accounts_data")
+                || key.equals("general_data") || key.endsWith("_general_data")
+                || key.equals("web_proxy_uri") || key.startsWith("yt_owner_")
+                || key.equals("yt_legacy_profile");
+    }
+
+    private static Document document(File file) throws Exception {
+        String xml = validateXml(file, null);
+        DocumentBuilderFactory parser = DocumentBuilderFactory.newInstance();
+        parser.setExpandEntityReferences(false);
+        return parser.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+    }
+
+    private static void safeXml(File imported, File target, File local) throws IOException {
+        try {
+            Document next = document(imported);
+            Element map = next.getDocumentElement();
+            if (!"map".equals(map.getTagName())) throw new IOException("Invalid preferences");
+            for (Node child = map.getFirstChild(); child != null;) {
+                Node after = child.getNextSibling();
+                if (child instanceof Element && privateXmlKey(((Element)child).getAttribute("name")))
+                    map.removeChild(child);
+                child = after;
+            }
+            if (local != null && local.isFile()) {
+                Document current = document(local);
+                NodeList values = current.getDocumentElement().getChildNodes();
+                for (int i=0;i<values.getLength();i++) {
+                    Node child = values.item(i);
+                    if (child instanceof Element && privateXmlKey(((Element)child).getAttribute("name")))
+                        map.appendChild(next.importNode(child, true));
+                }
+            }
+            mkdir(target.getParentFile());
+            TransformerFactory writer = TransformerFactory.newInstance();
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                writer.newTransformer().transform(new DOMSource(next), new StreamResult(out));
+                out.getFD().sync();
+            }
+            validateXml(target);
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Invalid preferences", error);
+        }
     }
 
     private static Properties inventory(File root) throws IOException {
@@ -240,9 +304,17 @@ public final class BackupStore {
     static synchronized void snapshot(File root, File target) throws IOException {
         File staging = temp(target.getParentFile());
         try {
-            Properties expected = inventory(root);
-            for (String name : expected.stringPropertyNames())
-                copyFile(new File(root, name), new File(staging, name));
+            Properties source = inventory(root);
+            for (String name : source.stringPropertyNames()) {
+                String path = name.substring(0, name.lastIndexOf('/'));
+                String leaf = name.substring(path.length()+1);
+                if (privateEntry(path, leaf)) continue;
+                File original = new File(root, name), exported = new File(staging, name);
+                if (path.equals("shared_prefs")) safeXml(original, exported, null);
+                else copyFile(original, exported);
+            }
+            require(source.equals(inventory(root)));
+            Properties expected = inventory(staging);
             try (FileOutputStream out = new FileOutputStream(new File(staging, CHECKSUMS))) {
                 expected.store(out, "YourTube backup v1");
                 out.getFD().sync();
@@ -291,8 +363,6 @@ public final class BackupStore {
 
     // Preserve unrelated files for partial XML-only imports, but replace
     // shadowing file values in the same transaction as the imported XML.
-    static final class UnsupportedAccounts extends IOException {}
-
     private static void migrateLegacy(File root, File stage, Set<String> dirs, boolean settingsOnly) throws IOException {
         for (File xml : children(new File(stage, "new/shared_prefs"))) {
             String path = xml.getName().endsWith(PREF_SUFFIX) ? "files/app_prefs" :
@@ -310,21 +380,10 @@ public final class BackupStore {
             boolean copied = false;
             for (Map.Entry<String, String> entry : values.entrySet()) {
                 String key = entry.getKey();
-                // GeneralData contains both protection records and Child mode, including profile variants.
-                if (settingsOnly && ("accounts_data".equals(key) || "media_service_account_data".equals(key)
-                        || "general_data".equals(key) || key.endsWith("_general_data"))) continue;
-                if (key.startsWith("yt_owner_") || key.equals("last_profile_name") || key.equals("web_proxy_uri")
-                        || key.equals("yt_legacy_profile")) continue;
+                if (privateXmlKey(key)) continue;
                 require(!key.isEmpty() && !key.equals(".") && !key.equals("..") && !key.contains("/")
                         && key.indexOf(92) < 0 && !key.endsWith(".tmp"));
                 String value = entry.getValue();
-                if ("media_service_account_data".equals(key) && !" ".equals(value)) {
-                    for (String record : value.split("%AR%", -1)) {
-                        String[] fields = record.split("%OB%", -1);
-                        if (fields.length < 5 || !("true".equals(fields[3]) || "false".equals(fields[3]))
-                                || fields[4].isEmpty() || "null".equals(fields[4])) throw new UnsupportedAccounts();
-                    }
-                }
                 copy(new ByteArrayInputStream(value.getBytes("UTF-8")), new File(dest, key));
                 copied = true;
             }
@@ -345,8 +404,7 @@ public final class BackupStore {
         File journal = new File(root, JOURNAL);
         try {
             Set<String> dirs = new LinkedHashSet<>();
-            // A checksummed snapshot covers all managed directories. An empty
-            // account store must not inherit credentials from the current TV.
+            // Replace portable settings while retaining device-local credentials.
             // Older partial imports only replace the directories they contain.
             if (new File(source,CHECKSUMS).isFile()) {
                 dirs.addAll(PATHS);
@@ -355,15 +413,29 @@ public final class BackupStore {
             for (String key : entries.stringPropertyNames()) {
                 String path = key.substring(0, key.lastIndexOf('/'));
                 require(PATHS.contains(path));
-                dirs.add(path);
                 String name = key.endsWith(PREF_SUFFIX) && path.equals("shared_prefs") ? packageName + PREF_SUFFIX : key.substring(path.length()+1);
                 File dest = new File(stage, "new/" + path + "/" + name);
-                copyFile(new File(source, key), dest);
+                File imported = new File(source, key);
+                if (privateEntry(path, name)) continue;
+                dirs.add(path);
+                copyFile(imported, dest);
                 require(entries.getProperty(key).equals(digest(new FileInputStream(dest))));
+                if (path.equals("shared_prefs"))
+                    safeXml(dest, dest, new File(root, path + "/" + name));
             }
             boolean legacy = !new File(source, CHECKSUMS).exists();
-            if (settingsOnly) require(legacy && dirs.size() == 1 && dirs.contains("shared_prefs"));
+            if (settingsOnly) {
+                require(legacy);
+                for (String key : entries.stringPropertyNames()) require(key.startsWith("shared_prefs/"));
+            }
             if (legacy) migrateLegacy(root, stage, dirs, settingsOnly);
+            for (String path : dirs) {
+                File local = new File(root, path);
+                if (!local.isDirectory()) continue;
+                File destination = new File(stage, "new/" + path);
+                for (File item : children(local))
+                    if (privateEntry(path, item.getName())) copyFile(item, new File(destination, item.getName()));
+            }
             // Settings-only recovery swaps only file-backed app settings. Leave
             // local account files, PINs, ownership mappings and all XML in place.
             if (settingsOnly) {
@@ -375,8 +447,10 @@ public final class BackupStore {
             if (shared.isDirectory()) for (File file : children(shared)) {
                 String name = file.getName();
                 String xml = xmlName(name);
-                if (!preference(xml) && xml.endsWith(".xml") && file.isFile())
-                    copyFile(file, new File(stage, "new/shared_prefs/" + name));
+                if (preference(xml)) require(!name.endsWith(".bak"));
+                File dest = new File(stage, "new/shared_prefs/" + name);
+                if (xml.endsWith(".xml") && file.isFile() && !dest.exists())
+                    copyFile(file, dest);
             }
             validate(new File(stage, "new"));
             require(stage.renameTo(journal));

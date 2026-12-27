@@ -7,6 +7,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -17,6 +19,15 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 public class WebBrowserFragment extends Fragment implements WebBrowserView {
     private WebView mWebView;
     private WebBrowserPresenter mWebBrowserPresenter;
+    private boolean securePage;
+
+    static boolean allowsNavigation(boolean securePage, String url) {
+        if (url == null) return false;
+        android.net.Uri uri = android.net.Uri.parse(url);
+        String scheme = uri.getScheme();
+        return !android.text.TextUtils.isEmpty(uri.getHost()) && ("https".equalsIgnoreCase(scheme) ||
+                !securePage && "http".equalsIgnoreCase(scheme));
+    }
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -48,6 +59,22 @@ public class WebBrowserFragment extends Fragment implements WebBrowserView {
         webSettings.setAllowFileAccess(false);
         webSettings.setAllowContentAccess(false);
         webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        mWebView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (!allowsNavigation(securePage, url)) {
+                    view.stopLoading();
+                    return;
+                }
+                super.onPageStarted(view, url, favicon);
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return request.isForMainFrame() && !allowsNavigation(securePage, request.getUrl().toString());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !allowsNavigation(securePage, url);
+            }
+        });
 
         // No caching
         //webSettings.setAppCacheEnabled(false);
@@ -66,10 +93,9 @@ public class WebBrowserFragment extends Fragment implements WebBrowserView {
     @Override
     public void loadUrl(String url) {
         if (mWebView == null || url == null) return;
-        android.net.Uri uri = android.net.Uri.parse(url);
-        boolean secure = "https".equalsIgnoreCase(uri.getScheme());
-        if ((!secure && !"http".equalsIgnoreCase(uri.getScheme())) || uri.getHost() == null) return;
-        mWebView.getSettings().setJavaScriptEnabled(secure);
+        if (!allowsNavigation(false, url)) return;
+        securePage = "https".equalsIgnoreCase(android.net.Uri.parse(url).getScheme());
+        mWebView.getSettings().setJavaScriptEnabled(securePage);
         mWebView.loadUrl(url);
     }
 }

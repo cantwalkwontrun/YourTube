@@ -82,6 +82,8 @@ Transfers use TLS pinned to the device certificate in the invitation. The defaul
 
 Open **Backups** and choose **Backup location** and **Back up now**. The file is readable by anyone with access. Keep it private. On-device backups are removed on uninstall. Android’s file picker can provide access to Google Drive and SMB shares when a compatible provider grants persistent read and write access. Use **Create a backup file** if the provider does not support folders. YourTube does not request its own Google Drive authorisation. HTTPS WebDAV supports servers with strong ETags and conditional writes. Test a manual backup before scheduling daily or weekly updates. Changing the destination turns scheduling off.
 
+Older full backups can contain sign-in data. Keep those archives private. New full backups leave account sessions, pairing details and PIN settings on the original device. Sign in and link the TV separately on a new device.
+
 Use **Restore settings** with the same profile and review the source and date before confirming. A backup updates selected categories and retains previously saved categories. Use a new file to exclude categories saved earlier.
 
 ## Troubleshoot the TV cast queue

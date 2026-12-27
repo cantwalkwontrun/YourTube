@@ -10,7 +10,14 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLSocket;
 import okio.ByteString;
 
@@ -111,36 +118,99 @@ final class RemoteWifi implements Closeable {
         out.flush();
     }
 
-    // A malformed or unauthorised request must not spend the receiver's reconnection budget.
+    // Track only in-flight handshakes. A listener hands off exactly one connection.
+    private final Set<Socket> handshakes=new HashSet<>();
+    private int wrongCodes;
+
+    private static void discard(Closeable connection){
+        try{connection.close();}catch(IOException ignored){}
+    }
+
+    private synchronized boolean reserve(Socket raw){
+        return !closed && socket==null && handshakes.size()<3 && handshakes.add(raw);
+    }
+
+    private void reject(Socket raw){
+        synchronized(this){if(!handshakes.remove(raw))return;}
+        discard(raw);
+    }
+
+    private void verify(Socket raw,NearbyPairTls identity,String expected,String manual){
+        try{
+            SSLSocket candidate;
+            String offer=null;
+            if(identity!=null){
+                candidate=offerTls(raw,identity);
+                offer=readOffer(candidate,expected,manual);
+                if(offer==null){
+                    // Only a complete, correctly framed credential counts as a guess.
+                    synchronized(this){
+                        if(handshakes.contains(raw) && ++wrongCodes>=5)discard(server);
+                    }
+                    return;
+                }
+            }else{
+                candidate=(SSLSocket)raw;
+                NearbyPairTls.handshake(candidate);
+                if(!validRequest(candidate,SESSION,expected))return;
+            }
+            synchronized(this){
+                if(closed || socket!=null || wrongCodes>=5 || !handshakes.remove(raw))return;
+                socket=candidate;
+                matched=offer;
+                discard(server); // Wake accept. The caller owns the authenticated socket.
+            }
+        }catch(IOException rejected){
+            // A disconnected or malformed client doesn't spend a pairing attempt.
+        }finally{reject(raw);}
+    }
+
     private SSLSocket accept(NearbyPairTls identity,String expected,String manual)throws Exception{
-        int attempts=0;
-        while(!closed){
-            pending=server.accept();
-            checkOpen();
-            try{
-                if(NearbyPair.local(pending.getInetAddress().getHostAddress())){
-                    if(identity!=null){
-                        socket=offerTls(pending,identity);
-                        matched=readOffer(socket,expected,manual);
-                        if(matched!=null)return socket;
-                    }else{
-                        socket=(SSLSocket)pending;
-                        NearbyPairTls.handshake(socket);
-                        if(authenticated(socket,false,expected))return socket;
+        ThreadPoolExecutor workers=new ThreadPoolExecutor(3,3,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(3));
+        ScheduledThreadPoolExecutor timer=new ScheduledThreadPoolExecutor(1);
+        timer.setRemoveOnCancelPolicy(true);
+        try{
+            while(true){
+                Socket raw;
+                try{raw=server.accept();}
+                catch(IOException stopped){
+                    synchronized(this){
+                        checkOpen();
+                        if(socket!=null)break;
+                        if(wrongCodes>=5)throw new IOException("Request a new TV code");
+                        throw stopped;
                     }
                 }
-            }catch(IOException rejected){
-                if(closed)throw rejected;
+                if(!NearbyPair.local(raw.getInetAddress().getHostAddress()) || !reserve(raw)){
+                    discard(raw);
+                    continue;
+                }
+                java.util.concurrent.ScheduledFuture<?> deadline=timer.schedule(()->reject(raw),10,TimeUnit.SECONDS);
+                try{
+                    workers.execute(()->{
+                        try{verify(raw,identity,expected,manual);}
+                        finally{deadline.cancel(false);}
+                    });
+                }catch(RejectedExecutionException busy){
+                    deadline.cancel(false);
+                    reject(raw);
+                }
             }
-            pending.close();
-            if(identity!=null && ++attempts>=5)throw new IOException("Request a new TV code");
+        }finally{
+            Socket[] unfinished;
+            synchronized(this){unfinished=handshakes.toArray(new Socket[0]);handshakes.clear();}
+            for(Socket raw:unfinished)discard(raw);
+            timer.shutdownNow();
+            workers.shutdownNow();
         }
-        throw new IOException("Closed");
+        checkOpen();
+        if(identity==null)ack(socket,SESSION);
+        return socket;
     }
 
     // The only cleartext field is the public certificate fingerprint. QR clients already
     // have the pin. Number entry also requires comparing both displays before saving it.
-    static SSLSocket offerTls(Socket raw,NearbyPairTls identity)throws Exception{
+    static SSLSocket offerTls(Socket raw,NearbyPairTls identity)throws IOException{
         DataOutputStream out=new DataOutputStream(raw.getOutputStream());
         out.writeUTF(identity.pin);
         out.flush();
@@ -159,15 +229,20 @@ final class RemoteWifi implements Closeable {
 
     static String readOffer(SSLSocket s,String qr,String manual)throws IOException{
         DataInputStream in=new DataInputStream(s.getInputStream());
-        if(in.readInt()!=PAIR)return null;
+        if(in.readInt()!=PAIR)throw new IOException("Invalid pairing request");
         String auth=in.readUTF();
+        if(!auth.matches(HEX))throw new IOException("Invalid pairing request");
         if(NearbyPair.matches(qr.split(":")[4],auth))return qr;
         return NearbyPair.matches(manual.split(":")[4],auth)?manual:null;
     }
 
-    static boolean authenticated(SSLSocket s,boolean pairing,String expected)throws IOException{
+    private static boolean validRequest(SSLSocket s,int kind,String expected)throws IOException{
         DataInputStream in=new DataInputStream(s.getInputStream());
-        if(in.readInt()!=(pairing?PAIR:SESSION) || !NearbyPair.matches(expected,in.readUTF()))return false;
+        return in.readInt()==kind && NearbyPair.matches(expected,in.readUTF());
+    }
+
+    static boolean authenticated(SSLSocket s,boolean pairing,String expected)throws IOException{
+        if(!validRequest(s,pairing?PAIR:SESSION,expected))return false;
         if(!pairing)ack(s,SESSION);
         return true;
     }
@@ -300,7 +375,7 @@ final class RemoteWifi implements Closeable {
         if(new DataInputStream(s.getInputStream()).readInt()!=SESSION)throw new IOException("Remote unavailable");
     }
 
-    @Override public void close(){
+    @Override public synchronized void close(){
         closed=true;
         ServerSocket listener=server;
         SSLSocket active=socket;

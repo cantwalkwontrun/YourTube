@@ -7,10 +7,9 @@ import android.os.Build;
 import com.liskovsoft.mediaserviceinterfaces.RemoteControlService;
 import com.liskovsoft.sharedutils.mylogger.Log;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.DatagramPacket;
@@ -24,11 +23,13 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 
 /**
  * Minimal DIAL server (http://www.dial-multiscreen.org) that makes the app show up in the cast dialog of
@@ -48,6 +49,10 @@ public class DialServer {
     private static final String APP_NAME = "YouTube";
     private static final int HTTP_PORT = 8090;
     private static final int MAX_BODY_SIZE = 16 * 1024;
+    private static final int MAX_HEADER_SIZE = 8 * 1024;
+    private static final int MAX_LINE_SIZE = 2 * 1024;
+    private static final int MAX_CLIENTS = 8;
+    private static final int MAX_PAIRINGS = 2;
     private static DialServer sInstance;
 
     private final Context mContext;
@@ -60,6 +65,9 @@ public class DialServer {
     private volatile ServerSocket mHttpSocket;
     private volatile boolean mRunning;
     private volatile boolean mAppRunning;
+    private final Semaphore mClients = new Semaphore(MAX_CLIENTS);
+    private final Semaphore mPairings = new Semaphore(MAX_PAIRINGS);
+    private final Set<Socket> mActiveClients = Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
 
     public interface Factory {
         DialServer create();
@@ -174,6 +182,7 @@ public class DialServer {
     private void stop() {
         mRunning = false;
         closeQuietly(mSsdpSocket);
+        for (Socket client : mActiveClients) closeQuietly(client);
         if (mHttpSocket != null) {
             try {
                 mHttpSocket.close();
@@ -257,9 +266,25 @@ public class DialServer {
             Log.d(TAG, "HTTP listening on %s", HTTP_PORT);
             while (mRunning) {
                 Socket client = mHttpSocket.accept();
-                Thread thread = new Thread(() -> handle(client), "DialClient");
+                if (!mRunning || !mClients.tryAcquire()) {
+                    closeQuietly(client);
+                    continue;
+                }
+                mActiveClients.add(client);
+                Thread thread = new Thread(() -> {
+                    try { handle(client); }
+                    finally {
+                        mActiveClients.remove(client);
+                        mClients.release();
+                    }
+                }, "DialClient");
                 thread.setDaemon(true);
-                thread.start();
+                try { thread.start(); }
+                catch (RuntimeException failed) {
+                    mActiveClients.remove(client);
+                    mClients.release();
+                    closeQuietly(client);
+                }
             }
         } catch (IOException e) {
             if (mRunning) {
@@ -273,10 +298,18 @@ public class DialServer {
 
     private void handle(Socket client) {
         try (Socket socket = client) {
-            socket.setSoTimeout(10_000);
-            InputStream in = socket.getInputStream();
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-            String requestLine = reader.readLine();
+            if (!mRunning) return;
+            // Bound the whole request as well as the wait between reads.
+            long started = android.os.SystemClock.elapsedRealtime();
+            InputStream in = new java.io.BufferedInputStream(new java.io.FilterInputStream(socket.getInputStream()) {
+                @Override public int read(byte[] data, int offset, int length) throws IOException {
+                    long remaining = 10_000L - (android.os.SystemClock.elapsedRealtime() - started);
+                    if (remaining <= 0) throw new java.net.SocketTimeoutException();
+                    socket.setSoTimeout((int) Math.min(remaining, 5_000L));
+                    return super.read(data, offset, length);
+                }
+            });
+            String requestLine = readLine(in, MAX_LINE_SIZE);
             if (requestLine == null) {
                 return;
             }
@@ -288,27 +321,36 @@ public class DialServer {
             String path = parts[1];
             int contentLength = 0;
             String line;
-            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+            int headerBytes = requestLine.getBytes("UTF-8").length + 2;
+            boolean hasLength = false;
+            while ((line = readLine(in, MAX_LINE_SIZE)) != null && !line.isEmpty()) {
+                headerBytes += line.getBytes("UTF-8").length + 2;
+                if (headerBytes > MAX_HEADER_SIZE) return;
                 int colon = line.indexOf(':');
+                if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("Transfer-Encoding")) return;
                 if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
+                    if (hasLength) return;
+                    hasLength = true;
                     try {
                         contentLength = Integer.parseInt(line.substring(colon + 1).trim());
                     } catch (NumberFormatException ignored) {
+                        return;
                     }
                 }
             }
+            if (line == null || contentLength < 0 || contentLength > MAX_BODY_SIZE) return;
             String body = "";
-            if (contentLength > 0 && contentLength <= MAX_BODY_SIZE) {
-                char[] chars = new char[contentLength];
+            if (contentLength > 0) {
+                byte[] bytes = new byte[contentLength];
                 int read = 0;
                 while (read < contentLength) {
-                    int count = reader.read(chars, read, contentLength - read);
+                    int count = in.read(bytes, read, contentLength - read);
                     if (count < 0) {
-                        break;
+                        return;
                     }
                     read += count;
                 }
-                body = new String(chars, 0, read);
+                body = new String(bytes, "UTF-8");
             }
 
             OutputStream out = socket.getOutputStream();
@@ -343,13 +385,19 @@ public class DialServer {
         if (pairingCode == null) {
             return;
         }
+        if (!mPairings.tryAcquire()) return;
         Thread thread = new Thread(() -> {
-            if (mRemoteControlService.registerPairingCode(pairingCode) && mOnLaunch != null) {
-                mOnLaunch.run();
+            try {
+                if (mRunning && mRemoteControlService.registerPairingCode(pairingCode) && mRunning && mOnLaunch != null) {
+                    mOnLaunch.run();
+                }
+            } finally {
+                mPairings.release();
             }
         }, "DialPairing");
         thread.setDaemon(true);
-        thread.start();
+        try { thread.start(); }
+        catch (RuntimeException failed) { mPairings.release(); }
     }
 
     private String deviceDescription() {
@@ -395,6 +443,22 @@ public class DialServer {
 
     // Helpers
 
+    static String readLine(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int value;
+        while ((value = in.read()) != -1) {
+            if (value == '\n') {
+                byte[] line = bytes.toByteArray();
+                int length = line.length;
+                if (length > 0 && line[length - 1] == '\r') length--;
+                return new String(line, 0, length, "UTF-8");
+            }
+            if (bytes.size() >= limit) throw new IOException("DIAL header line too long");
+            bytes.write(value);
+        }
+        return null;
+    }
+
     private static String getHeader(String message, String name) {
         for (String line : message.split("\r\n")) {
             int colon = line.indexOf(':');
@@ -439,5 +503,9 @@ public class DialServer {
         if (socket != null && !socket.isClosed()) {
             socket.close();
         }
+    }
+
+    private static void closeQuietly(Socket socket) {
+        if (socket != null) try { socket.close(); } catch (IOException ignored) { }
     }
 }

@@ -6,6 +6,8 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
@@ -17,7 +19,7 @@ final class PhoneCollapse {
     private final Runnable commit,cleanup;
     private ValueAnimator animator;
     private float progress,dragOrigin;
-    private boolean finished, minimising;
+    private boolean finished, minimising, resetDone;
     private final float pivotX,pivotY;
     private final boolean animated;
 
@@ -110,13 +112,19 @@ final class PhoneCollapse {
             finished=true;
             return;
         }
-        if(backdrop.getParent()==null)return;
+        if(resetDone)return;
+        resetDone=true;
         finished=true;
         if(animator!=null)stopAnimation();
         apply(0);
         surface.setPivotX(pivotX);
         surface.setPivotY(pivotY);
-        ((ViewGroup)backdrop.getParent()).removeView(backdrop);
+        // Android may still be walking this parent's children for visibility, focus
+        // or detach. Hide immediately, then remove only this transition's backdrop.
+        ViewGroup parent=(ViewGroup)backdrop.getParent();
+        if(parent!=null)new Handler(Looper.getMainLooper()).post(()->{
+            if(backdrop.getParent()==parent)parent.removeView(backdrop);
+        });
         cleanup.run();
     }
 }

@@ -204,6 +204,40 @@ public class RemoteWifiTest {
         }
     }
 
+    @Test public void approvedPhoneCanLinkWhileAnotherClientIsStillConnecting()throws Exception{
+        // Loopback only. Supply the private address normally seen by the listener.
+        InetAddress local=InetAddress.getLoopbackAddress(), peer=InetAddress.getByName(IP);
+        try(ServerSocket listener=new ServerSocket(0,4,local){
+            @Override public java.net.Socket accept()throws IOException{
+                java.net.Socket raw=new java.net.Socket(){
+                    @Override public InetAddress getInetAddress(){return peer;}
+                };
+                implAccept(raw);
+                return raw;
+            }
+        }; RemoteWifi receiver=new RemoteWifi()){
+            java.lang.reflect.Field server=RemoteWifi.class.getDeclaredField("server");
+            server.setAccessible(true);
+            server.set(receiver,listener);
+            String qr=RemoteWifi.invite(IP,tv.pin);
+            int port=listener.getLocalPort();
+            FutureTask<String> pairing=new FutureTask<>(()->{
+                String[] linked={null};
+                receiver.receive(tv,qr,RemoteTvCode.create(IP),"TV",(name,check)->true,p->linked[0]=p.id());
+                return linked[0];
+            });
+            new Thread(pairing,"Test pairing").start();
+            try(java.net.Socket first=new java.net.Socket(local,port)){
+                first.setSoTimeout(4000);
+                assertEquals(tv.pin,new DataInputStream(first.getInputStream()).readUTF());
+                try(java.net.Socket phone=new java.net.Socket(local,port)){
+                    RemoteWifi.Peer saved=RemoteWifi.joinConnected(phone,qr,"Phone",()->true,null);
+                    assertEquals(saved.id(),pairing.get(4,TimeUnit.SECONDS));
+                }
+            }
+        }
+    }
+
     @Test public void wrongNumericCodeCannotReachApproval()throws Exception{
         String valid="00001012345";
         String wrong="00001012346";

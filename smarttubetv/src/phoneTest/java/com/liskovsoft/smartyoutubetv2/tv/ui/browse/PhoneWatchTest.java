@@ -1984,6 +1984,57 @@ public class PhoneWatchTest {
         }
     }
 
+    @Test public void collapseWithTrailingNoticeSurvivesWindowHide() {
+        AppPrefs prefs = AppPrefs.instance(host);
+        String saved = prefs.getProfileData(YourTubeAppearance.KEY);
+        float scale = android.animation.ValueAnimator.getDurationScale();
+        try {
+            prefs.setProfileData(YourTubeAppearance.KEY, "{\"reduceMotion\":false}");
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(1f);
+            surface.layout(0, 0, 360, 200);
+            android.view.ViewGroup parent = (android.view.ViewGroup) surface.getParent();
+            int[] calls = {0, 0, 0};
+            View notice = new View(host) {
+                @Override protected void onWindowVisibilityChanged(int visibility) {
+                    if (visibility == GONE) calls[2]++;
+                }
+            };
+            parent.addView(notice);
+            int original = parent.getChildCount();
+            parent.dispatchWindowVisibilityChanged(View.GONE);
+            assertEquals(1, calls[2]);
+            parent.dispatchWindowVisibilityChanged(View.VISIBLE);
+            PhoneCollapse collapse = new PhoneCollapse(screen, surface, player, new View(host),
+                    new android.graphics.Rect(100, 500, 280, 600), () -> calls[0]++, () -> {
+                        calls[1]++;
+                        ReflectionHelpers.setField(screen, "transition", null);
+                    });
+            ReflectionHelpers.setField(screen, "transition", collapse);
+            collapse.drag(160);
+            collapse.finish(true);
+            org.robolectric.shadows.ShadowLooper main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+            main.idleFor(400, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(original + 1, parent.getChildCount());
+            parent.dispatchWindowVisibilityChanged(View.GONE);
+            assertArrayEquals(new int[]{1, 1, 2}, calls);
+            PhoneCollapse next = new PhoneCollapse(screen, surface, player, new View(host),
+                    new android.graphics.Rect(100, 500, 280, 600), () -> fail(), () -> {});
+            next.drag(80);
+            collapse.reset();
+            assertArrayEquals(new int[]{1, 1, 2}, calls);
+            main.idleFor(700, java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(80f, surface.getTranslationY(), .01f);
+            assertEquals(original + 1, parent.getChildCount());
+            next.reset();
+            main.idle();
+            assertEquals(original, parent.getChildCount());
+            assertArrayEquals(new int[]{1, 1, 2}, calls);
+        } finally {
+            prefs.setProfileData(YourTubeAppearance.KEY, saved);
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(scale);
+        }
+    }
+
     @Test public void regrabbingPlayerContinuesFromVisiblePositionAndMinimizesOnce() {
         AppPrefs prefs = AppPrefs.instance(host);
         String saved = prefs.getProfileData(YourTubeAppearance.KEY);

@@ -26,6 +26,21 @@ public class PhoneResizeTest {
         ctor.setAccessible(true);screen=ctor.newInstance(host);feed=(ViewGroup)field("feed");
     }
     Object field(String name)throws Exception{Field f=PhoneScreen.class.getDeclaredField(name);f.setAccessible(true);return f.get(screen);}
+    @Test public void unlockingDuringFocusDispatchKeepsSiblingTraversalIntact() throws Exception {
+        FrameLayout root=new FrameLayout(host);
+        root.addView(screen);
+        root.addView(new View(host));
+        LinearLayout oldPanel=new LinearLayout(host);
+        root.addView(oldPanel);
+        host.setContentView(root);
+        org.robolectric.util.ReflectionHelpers.setField(screen,"lockPanel",oldPanel);
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData.instance(host).isPasswordAccepted());
+        root.dispatchWindowFocusChanged(true);
+        assertEquals(View.GONE,oldPanel.getVisibility());
+        assertNull(field("lockPanel"));
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNull(oldPanel.getParent());
+    }
     @Test public void notificationUnlockKeepsPlaybackUntilRealForegroundReturn() {
         host.setContentView(screen);
         android.os.PowerManager power=host.getSystemService(android.os.PowerManager.class);
