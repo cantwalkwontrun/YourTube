@@ -209,9 +209,14 @@ public class SponsorBlockController extends BasePlayerController {
         if(!options.on("chapter"))categories.remove("chapter");
         // An empty category query requests server defaults instead of no segments.
         if (categories.isEmpty()) return;
+        boolean cached=v.playDownload && v.offlineSegments!=null;
+        if (cached && !v.offlineSkipsAvailable && v.offlineSegments.isEmpty()) {
+            lookupFailed=true;
+            source="No offline segments saved. Refresh offline SponsorBlock segments in Downloads, then reopen the video.";
+            return;
+        }
         final int token=generation;
         fetching=true;
-        boolean cached=v.playDownload && v.offlineSegments!=null;
         source=cached ? "Cached SponsorBlock data" : "Community data from "+
                 SponsorServiceOptions.base(getContext());
         Set<String> lookup=SponsorProfiles.lookupCategories(categories,options.on("manualFull"));

@@ -236,6 +236,10 @@ final class RemoteWifi implements Closeable {
         }
     }
 
+    static final class ApprovalStopped extends IOException {
+        ApprovalStopped(IOException cause){super("TV approval stopped",cause);}
+    }
+
     static Peer request(SSLSocket s,String invitation,String phone,Ready ready,Confirm confirm)throws Exception{
         String[] fields=invitation.split(":");
         s.setSoTimeout(60000);
@@ -243,7 +247,13 @@ final class RemoteWifi implements Closeable {
         DataInputStream in=new DataInputStream(s.getInputStream());
         if(in.readInt()!=PAIR)throw new IOException("Invalid invitation");
         if(confirm!=null && !confirm.matches(checkCode(invitation)))throw new IOException("Declined");
-        if(in.readInt()!=PAIR)throw new IOException("Declined");
+        // The TV already acknowledged the invitation. Losing the approval response
+        // is different from failing to reach the TV, especially for QR invitations.
+        try{
+            if(in.readInt()!=PAIR)throw new IOException("Declined");
+        }catch(IOException stopped){
+            throw new ApprovalStopped(stopped);
+        }
         Peer peer=new Peer(fields[2],fields[3],in.readUTF(),in.readUTF());
         if(!ready.active())throw new IOException("Cancelled");
         s.setSoTimeout(7000);

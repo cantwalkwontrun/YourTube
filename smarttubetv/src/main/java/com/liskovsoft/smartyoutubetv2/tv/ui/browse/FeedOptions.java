@@ -224,12 +224,31 @@ public final class FeedOptions {
     }
     interface Access { boolean allowed(); }
     void editChannel(Context ctx, Video v, Access access, Runnable done) {
-        String name = v.getAuthor();
-        if (TextUtils.isEmpty(v.channelId)) {
-            Toast.makeText(ctx,"Channel ID unavailable. Try another video from this channel.",Toast.LENGTH_SHORT).show();
+        String source=v.videoId;
+        String known=TextUtils.isEmpty(v.channelId)
+                ?com.liskovsoft.youtubeapi.next.v2.CardChannels.cached(source):v.channelId;
+        String author=v.getAuthor();
+        if(!TextUtils.isEmpty(known)){
+            v.channelId=known;
+            edit(ctx,known,TextUtils.isEmpty(author)?known:author,access,done);
             return;
         }
-        edit(ctx,v.channelId,TextUtils.isEmpty(name) ? v.channelId : name,access,done);
+        String error="Couldn’t identify this channel. Try again when connected.";
+        if(TextUtils.isEmpty(source) || !(ctx instanceof android.app.Activity)){
+            Toast.makeText(ctx,error,Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.app.Activity host=(android.app.Activity)ctx;
+        TvVideoActions.track(host,io.reactivex.Single.fromCallable(()->
+                com.liskovsoft.youtubeapi.service.YouTubeMediaItemService.resolveCardChannel(source))
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .subscribe(id->{
+                    if(!access.allowed() || !source.equals(v.videoId) || host.isFinishing() || host.isDestroyed())return;
+                    if(!TextUtils.isEmpty(v.channelId) && !v.channelId.equals(id))return;
+                    v.channelId=id;
+                    edit(ctx,id,TextUtils.isEmpty(author)?id:author,access,done);
+                },failure->{if(access.allowed())Toast.makeText(ctx,error,Toast.LENGTH_SHORT).show();}));
     }
     void manage(Context ctx, Access access, Runnable done,Map<String,String> channels) {
         List<String> keys = new ArrayList<>(), labels = new ArrayList<>();
@@ -299,7 +318,7 @@ public final class FeedOptions {
         }
         String status=existing==null ? "" : " · "+channelAgeLabel(existing);
         if (existing!=null && !existing.optBoolean("enabled",true)) status+=" (disabled)";
-        YourTubeDialog.Builder editor=new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle(name+" · Uploads"+status);
+        YourTubeDialog.Builder editor=new YourTubeDialog.Builder(ctx).setItemIcon(SettingsIcons::attach).setTitle(name+" · Uploads on Home"+status);
         editor.setSelectedIndex(selected).setItems(choices,(d,i) -> {
             if (!current.allowed()) {
                 Toast.makeText(ctx,"Settings changed. Reopen channel rules.",Toast.LENGTH_SHORT).show();
@@ -309,7 +328,8 @@ public final class FeedOptions {
                 if (i==0) rules.remove(id);
                 else if (existing!=null && i==choices.length-1) existing.put("enabled",!existing.optBoolean("enabled",true));
                 else {
-                    JSONObject rule=existing==null ? new JSONObject().put("enabled",true) : existing;
+                    JSONObject rule=existing==null ? new JSONObject() : existing;
+                    rule.put("enabled",true);
                     if (i==1 && rule.optInt("age")>0) rule.put("blockedAge",rule.optInt("age"));
                     if (i!=1) {
                         rule.remove("blockedAge");
@@ -318,8 +338,7 @@ public final class FeedOptions {
                     }
                     rules.put(id,rule.put("name",name).put("age",i==1 ? -1 : AGES[i-2]));
                 }
-                save(ctx);
-                done.run();
+                if(save(ctx))done.run();
             } catch (JSONException e) { throw new IllegalStateException(e); }
         }).show();
     }

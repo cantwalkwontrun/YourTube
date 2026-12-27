@@ -613,14 +613,20 @@ public class MediaServiceManager implements OnAccountChange {
                     ChannelUploadsPresenter.instance(context).setChannel(item);
                 }
                 // NOTE: Crashes RecycleView IndexOutOfBoundsException when doing add immediately after clear
-                Utils.postDelayed(() -> ChannelUploadsPresenter.instance(context).update(firstGroup), 100);
+                Utils.postDelayed(() -> {
+                    ChannelUploadsPresenter presenter = ChannelUploadsPresenter.instance(context);
+                    if (presenter.getChannel() == item) presenter.update(firstGroup);
+                }, 100);
             } else if (type == MediaGroup.TYPE_CHANNEL) {
                 if (atomicIndex.incrementAndGet() == 0) {
                     ChannelPresenter.instance(context).clear();
                     ChannelPresenter.instance(context).setChannel(item);
                 }
                 // NOTE: Crashes RecycleView IndexOutOfBoundsException when doing add immediately after clear
-                Utils.postDelayed(() -> ChannelPresenter.instance(context).updateRows(groups), 100);
+                Utils.postDelayed(() -> {
+                    ChannelPresenter presenter = ChannelPresenter.instance(context);
+                    if (presenter.getChannel() == item) presenter.updateRows(groups);
+                }, 100);
             } else {
                 MessageHelpers.showMessage(context, "Unknown type of channel");
             }

@@ -110,7 +110,7 @@ public final class MenuIcons {
             case "select downloads":return R.drawable.yt_action_check;
             case "refresh offline sponsorblock segments":return R.drawable.yt_sponsor;
             case "save to watch later":case "watch later":case "add to watch later":return R.drawable.yt_action_later;
-            case "filter channel uploads":case "channel rule":return R.drawable.yt_pref_filter;
+            case "filter by upload age":case "filter channel uploads":case "channel rule":return R.drawable.yt_pref_filter;
             case "go to channel":case "open channel":case "open channel uploads":return R.drawable.yt_pref_channels;
             case "sponsorblock for this channel":case "sponsorblock channel profile":
             case "skip actions and repeats":case "segments and chapters":return R.drawable.yt_sponsor;

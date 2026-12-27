@@ -39,6 +39,13 @@ final class MobileSettingsPages extends Dialog {
     private final FrameLayout container;
     private final Deque<View> stack=new ArrayDeque<>();
     private ScrollView current;
+
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!focused || current==null)return;
+        TextView pairing=current.findViewWithTag("pairing-options");
+        if(pairing!=null)pairing.setText(NearbyLink.hasPeer(getContext())?"Manage TV":"Pairing options");
+    }
     MobileSettingsPages(Activity host){
         super(host,android.R.style.Theme_Material_NoActionBar);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
@@ -135,6 +142,8 @@ final class MobileSettingsPages extends Dialog {
             LinearLayout line=new LinearLayout(getContext());line.setGravity(Gravity.CENTER_VERTICAL);
             line.setPadding(dp(18),dp(8),dp(16),dp(8));line.setMinimumHeight(dp(56));
             TextView label=text(parts[0],16,Color.WHITE);
+            if("Nearby link".equals(key) && ("Pairing options".equals(value) || "Manage TV".equals(value)))
+                label.setTag("pairing-options");
             if(categories.containsKey(j)){
                 String category=categories.get(j);
                 int color=SponsorCategoryIcons.color(getContext(),category);

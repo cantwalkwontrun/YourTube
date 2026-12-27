@@ -213,7 +213,11 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             return;
         }
         hiddenRevision++;
-        row.setVisibility(View.GONE);
+        if(row.getParent() instanceof ReplyList){
+            ReplyList replies=(ReplyList)row.getParent();
+            replies.removeView(row);
+            replies.showEmptyIfNeeded();
+        }else row.setVisibility(View.GONE);
         PhoneNotice.show(context,"Comment hidden on this profile");
     }
 
@@ -334,7 +338,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             tools.addView(vote,-2,-2);
             body.addView(tools,-1,-2);
             if(!item.isEmpty() && !TextUtils.isEmpty(item.getNestedCommentsKey()) && depth<2){
-                ReplyList replies=new ReplyList();
+                ReplyList replies=new ReplyList(item.getNestedCommentsKey(),item.getId(),depth+1);
                 replies.setOrientation(LinearLayout.VERTICAL);
                 replies.setVisibility(View.GONE);
                 replies.setPadding(dp(10),0,0,0);
@@ -351,7 +355,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                     expand.setText(opening?"Hide replies":title);
                     expand.setCompoundDrawables(null,null,opening?null:arrow,null);
                     if(opening){
-                        if(replies.getChildCount()==0)load(replies,item.getNestedCommentsKey(),item.getId(),depth+1);
+                        if(replies.getChildCount()==0)replies.restart();
                         YourTubeMotion.enter(replies,dp(5));
                     }
                 });
@@ -390,15 +394,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 String next=group.getNextCommentsKey();
                 if(!TextUtils.isEmpty(next) && !replies.pages.contains(next))
                     more(replies,"More replies",()->load(replies,next,parent,depth));
-                if(replies.getChildCount()==0){
-                    TextView unavailable=text("No replies available",13,0xffb4b6c0);
-                    unavailable.setGravity(Gravity.CENTER);
-                    replies.addView(unavailable,-1,-2);
-                    more(replies,"Try again",()->{
-                        replies.removeView(unavailable);
-                        load(replies,cursor,parent,depth);
-                    });
-                }
+                replies.showEmptyIfNeeded();
             },e->{
                 replies.removeView(wait);
                 more(replies,"Retry replies",()->load(replies,cursor,parent,depth));
@@ -408,7 +404,29 @@ final class PhoneThreads implements CommentsReceiver.Callback {
     private final class ReplyList extends LinearLayout {
         final Set<String> pages=new HashSet<>();
         final Set<String> ids=new HashSet<>();
-        ReplyList(){super(context);}
+        private final String firstCursor,parent;
+        private final int depth;
+        ReplyList(String firstCursor,String parent,int depth){
+            super(context);
+            this.firstCursor=firstCursor;
+            this.parent=parent;
+            this.depth=depth;
+        }
+        void restart(){
+            pages.clear();
+            ids.clear();
+            load(this,firstCursor,parent,depth);
+        }
+        void showEmptyIfNeeded(){
+            if(getChildCount()!=0)return;
+            TextView unavailable=text("No replies available",13,0xffb4b6c0);
+            unavailable.setGravity(Gravity.CENTER);
+            addView(unavailable,-1,-2);
+            more(this,"Try again",()->{
+                removeView(unavailable);
+                restart();
+            });
+        }
         @Override protected void dispatchDraw(Canvas canvas){
             connector.setColor(0xff454545);
             connector.setStrokeWidth(dp(1));

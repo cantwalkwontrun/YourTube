@@ -627,16 +627,13 @@ import java.lang.reflect.Method;
       try {
         // Compute the audio track latency, excluding the latency due to the buffer (leaving
         // latency due to the mixer and audio hardware driver).
-        latencyUs =
-            castNonNull((Integer) getLatencyMethod.invoke(Assertions.checkNotNull(audioTrack)))
-                    * 1000L
-                - bufferSizeUs;
-        // Sanity check that the latency is non-negative.
-        latencyUs = Math.max(latencyUs, 0);
-        // Sanity check that the latency isn't too large.
-        invalidDriverLatency = latencyUs > MAX_LATENCY_US;
+        int driverMs = castNonNull((Integer) getLatencyMethod.invoke(Assertions.checkNotNull(audioTrack)));
+        // A negative driver result is unavailable. A valid short delay can still be
+        // entirely accounted for by the playback buffer.
+        latencyUs = Math.max(driverMs * 1000L - bufferSizeUs, 0);
+        invalidDriverLatency = driverMs < 0 || latencyUs > MAX_LATENCY_US;
         if (invalidDriverLatency) {
-          listener.onInvalidLatency(latencyUs);
+          if (driverMs >= 0) listener.onInvalidLatency(latencyUs);
           latencyUs = 0;
         }
       } catch (Exception e) {

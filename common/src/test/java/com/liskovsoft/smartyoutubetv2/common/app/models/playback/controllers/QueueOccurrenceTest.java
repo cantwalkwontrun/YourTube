@@ -72,6 +72,22 @@ public class QueueOccurrenceTest {
         assertEquals(3,queue.currentPosition());
     }
 
+    @Test public void tvUndoRestoresRepeatAfterRemovalLeavesOnlyPlayingRow(){
+        Video first=Video.from("first"), playing=Video.from("last");
+        queue.setCurrent(first);
+        assertTrue(queue.restoreTail(Arrays.asList(playing)));
+        queue.setCurrent(playing);
+        assertTrue(queue.queueControl(queue.orderRevision(),"loopQueue"));
+        boolean wasLooping=queue.isLoopingQueue();
+        assertTrue(queue.editQueueRow(queue.orderRevision(),0,first.videoId,0));
+        assertFalse(queue.isLoopingQueue());
+        assertNull(queue.getNext());
+        assertTrue(queue.restoreQueueRow(queue.orderRevision(),first,0,wasLooping));
+        assertTrue(queue.isLoopingQueue());
+        assertSame(playing,queue.getCurrent());
+        assertSame(first,queue.getNext());
+    }
+
     @Test public void shuffleAndLoopRetainCurrentAndRejectStaleCommands(){
         Video playing=Video.from("first"), a=Video.from("a"), b=Video.from("b");
         queue.setCurrent(playing);
@@ -198,6 +214,17 @@ public class QueueOccurrenceTest {
         assertEquals(2,queue.getAllAfterCurrent().size());
         assertFalse(queue.restoreTail(Arrays.asList(first,null)));
         assertEquals(2,queue.getAllAfterCurrent().size());
+    }
+
+    @Test public void repeatRetainsTheWholeQueueBeyondTheHistoryLimit(){
+        Video first=Video.from("first");
+        queue.setCurrent(first);
+        for(int i=0;i<300;i++)assertTrue(queue.schedule(Video.from("q"+i),false));
+        assertTrue(queue.queueControl(queue.orderRevision(),"loopQueue"));
+        queue.setCurrent(queue.getNext());
+        assertEquals(301,queue.getAll().size());
+        queue.setCurrent(queue.getAll().get(300));
+        assertSame(first,queue.getNext());
     }
 
     @Test public void repeatWrapsWhenTheSameBrowseCardWasQueuedAgain() {

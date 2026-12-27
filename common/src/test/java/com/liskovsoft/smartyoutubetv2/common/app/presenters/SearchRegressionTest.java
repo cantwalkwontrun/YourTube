@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.content.Intent;
 import android.net.Uri;
+import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
@@ -22,6 +23,13 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, manifest = Config.NONE)
 public class SearchRegressionTest {
+    @Test public void whitespaceDoesNotProduceBlankSuggestionCards(){
+        java.util.List<Tag> rows=Tag.from(java.util.Arrays.asList("   ","music",null,"","  games  "));
+        assertEquals(2,rows.size());
+        assertEquals("music",rows.get(0).tag);
+        assertEquals("  games  ",rows.get(1).tag);
+    }
+
     private static Intent link(String query) {
         return new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/tv?" + query));
     }

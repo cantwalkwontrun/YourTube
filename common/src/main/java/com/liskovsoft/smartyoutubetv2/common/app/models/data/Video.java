@@ -976,6 +976,10 @@ public final class Video {
         return liveDurationMs > 0 ? liveDurationMs : -1;
     }
 
+    public void restoreDownloadDuration(long savedDurationMs) {
+        if (playDownload && savedDurationMs > 0 && durationMs <= 0) durationMs = savedDurationMs;
+    }
+
     public long getDurationMs() {
         return durationMs;
     }

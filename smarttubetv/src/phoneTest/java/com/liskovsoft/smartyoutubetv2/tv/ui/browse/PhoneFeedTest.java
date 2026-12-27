@@ -74,6 +74,32 @@ public class PhoneFeedTest {
             assertEquals(40,PhoneFeed.homeEnd(0,end));
         }
     }
+    @Test public void restoredHomeAnchorKeepsItsGridColumn(){
+        PhoneFeed feed=new PhoneFeed();
+        for(int columns:new int[]{2,3,4,5}){
+            for(int anchor=0;anchor<160;anchor++){
+                feed.position(160,anchor,columns);
+                assertEquals(anchor%columns,(anchor-feed.start)%columns);
+                assertTrue(feed.start<=anchor && anchor<feed.start+PhoneFeed.SIZE);
+            }
+        }
+    }
+    @Test public void previousWindowMeetsThreeColumnTrimWithoutAGap(){
+        PhoneFeed feed=new PhoneFeed();
+        feed.start+=PhoneFeed.trimHome(80,3);
+        feed.start+=PhoneFeed.trimHome(120-feed.start,3);
+        int trimmedStart=feed.start;
+        assertEquals(78,trimmedStart);
+
+        // Previous clears the restore anchor before rendering its target.
+        feed.start-=PhoneFeed.stride(3);
+        feed.position(160,-1,3);
+        assertEquals(39,feed.start);
+        assertTrue(trimmedStart<=PhoneFeed.homeEnd(feed.start,160));
+        feed.start-=PhoneFeed.stride(3);
+        feed.position(160,-1,3);
+        assertEquals(0,feed.start);
+    }
     @Test public void beyondOldLimitsAndBack(){
         PhoneFeed feed=new PhoneFeed();
         int count=167;
@@ -86,6 +112,20 @@ public class PhoneFeedTest {
         assertEquals(0,feed.start);
         assertFalse(feed.more(27));
     }
+    @Test public void failedShelvesYieldOnceAndRemainRetryable(){
+        PhoneFeed feed=new PhoneFeed();
+        MediaGroup first=group("first","a"),second=group("second","b");
+        feed.offer(first);
+        assertFalse(feed.defer(first,1));
+        feed.offer(second);
+        assertFalse(feed.defer(second,2));
+        assertTrue(feed.defer(first,2));
+        assertSame(second,feed.cursors.peekFirst());
+        assertFalse(feed.defer(second,1));
+        assertSame(first,feed.cursors.peekFirst());
+        assertEquals(2,feed.cursors.size());
+    }
+
     @Test public void repeatedContinuationDoesNotLoop(){
         PhoneFeed feed=new PhoneFeed();
         MediaGroup first=group("one","cursor");

@@ -23,4 +23,6 @@
     <string name="yt_ui_profile">"%1$s   ›"</string>
     <string name="yt_ui_refreshing">"Refreshing…"</string>
     <string name="yt_ui_refresh">"refresh feed"</string>
+    <string name="yt_cast_connecting">Connecting to %1$s</string>
+    <string name="yt_cast_options">Options</string>
 </resources>

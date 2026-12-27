@@ -40,6 +40,20 @@ public class QueueTransitionsTest {
         assertEquals(3, CastQueueProjection.pageSpan(Arrays.asList(start, first, middle), 1));
     }
 
+    @Test public void changingCastListWithoutSenderOrderDropsOnlyStaleUpcomingVideos() {
+        queue.clear();
+        queue.setCurrent(start);
+        queue.setCurrent(first);
+        queue.replaceUpcoming(first, Arrays.asList(middle,last));
+        assertFalse(RemoteController.discardOldTail(first,false,null));
+        assertSame(middle,queue.getNext());
+        assertFalse(RemoteController.discardOldTail(first,true,new String[]{first.videoId,middle.videoId}));
+        assertTrue(RemoteController.discardOldTail(first,true,null));
+        assertNull(queue.getNext());
+        assertSame(first,queue.getCurrent());
+        assertSame(start,queue.getPrevious());
+    }
+
     @Test public void lastEntryDoesNotFetchHistoryAsUpcoming() {
         assertTrue(CastQueueProjection.atEnd(11, 12, 11, 11, 12));
         assertFalse(CastQueueProjection.atEnd(11, 12, 11, 11, 13));
@@ -250,9 +264,9 @@ public class QueueTransitionsTest {
             Field controller = type.getDeclaredField("mSuggestionsController");
             controller.setAccessible(true);
             controller.set(this, suggestions);
-            Method wait = type.getDeclaredMethod("waitMetadataSync", Video.class, boolean.class);
+            Method wait = type.getDeclaredMethod("waitMetadataSync", Video.class, boolean.class, boolean.class);
             wait.setAccessible(true);
-            wait.invoke(this, current, false);
+            wait.invoke(this, current, false, true);
             Field retry = type.getDeclaredField("mMetadataSync");
             retry.setAccessible(true);
             return (Runnable) retry.get(this);

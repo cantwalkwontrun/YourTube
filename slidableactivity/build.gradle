@@ -29,7 +29,6 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:' + appCompatXVersion
     implementation 'androidx.recyclerview:recyclerview:' + recyclerviewXVersion
     implementation 'androidx.cardview:cardview:' + cardviewXVersion
-    implementation 'com.52inc:52Kit-core:0.6.2'
 
     implementation project(':fragment-1.1.0')
     

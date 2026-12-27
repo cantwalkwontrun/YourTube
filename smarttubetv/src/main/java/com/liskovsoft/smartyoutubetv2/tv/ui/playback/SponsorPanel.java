@@ -130,10 +130,10 @@ public final class SponsorPanel {
                 .setMessage("This will request segments for this video and apply global rules, even if the channel is excluded. Channel rules take over when its details load.")
                 .setBackAction(this::main).setNegativeButton("Cancel",(d,i)->main())
                 .setPositiveButton("Use defaults",(d,i)->{if (same() && editable()) controller.useDefaultsForPlayback();}).show());
-        if (rules.enabled() && !waiting && !video.isLive && !video.isUpcoming)
+        if (!video.playDownload && rules.enabled() && !waiting && !video.isLive && !video.isUpcoming)
             menu.add("Refresh segments",()->{if(same()) {changed();toast("Refreshing SponsorBlock");}});
         String status=video.isLive || video.isUpcoming?"Unavailable for live video":!defaults.isSponsorBlockEnabled()?"Off in settings":!rules.enabled()?"Off for this channel":
-                waiting?"Waiting for video details":controller.isFetching()?"Checking for segments…":controller.didLookupFail()?"Segments unavailable. Try refreshing.":
+                waiting?"Waiting for video details":controller.isFetching()?"Checking for segments…":controller.didLookupFail()?(video.playDownload?"Not saved offline":"Segments unavailable. Try refreshing."):
                 rules.markersOnly()?"Markers only":"On";
         menu.show("SponsorBlock   ·   "+status,controller.segmentSource());
     }
@@ -149,6 +149,11 @@ public final class SponsorPanel {
         if (menu.actions.isEmpty() && controller.waitingForChannel()) {
             menu.add("Back to SponsorBlock",this::main);
             menu.show("Community segments","Waiting for video details before applying rules.");
+            return;
+        }
+        if (menu.actions.isEmpty() && player.getVideo().playDownload) {
+            menu.add("Back to SponsorBlock",this::main);
+            menu.show("Community segments","No offline segments loaded. Use Refresh offline SponsorBlock segments in Downloads, then reopen the video.");
             return;
         }
         if (menu.actions.isEmpty()) menu.add("Refresh segments",()->{if(same()) changed();});

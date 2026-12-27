@@ -13,6 +13,45 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class QueueDragTest {
+    @Test public void shortViewportScrollsTowardTheCloserEdge(){
+        android.app.Activity host=Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        ScrollView scroll=new ScrollView(host);
+        LinearLayout feed=new LinearLayout(host);
+        feed.setOrientation(LinearLayout.VERTICAL);
+        for(int i=0;i<5;i++)feed.addView(new View(host),400,120);
+        scroll.addView(feed);
+        host.setContentView(scroll);
+        scroll.measure(View.MeasureSpec.makeMeasureSpec(400,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(60,View.MeasureSpec.EXACTLY));
+        scroll.layout(0,0,400,60);
+        scroll.scrollTo(0,120);
+        int[] location=new int[2];
+        scroll.getLocationOnScreen(location);
+        View row=feed.getChildAt(1);
+        QueueDrag drag=new QueueDrag(scroll,feed,row,delta->fail());
+        drag.onTouch(row,MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,10,location[1]+12,0));
+        drag.onTouch(row,MotionEvent.obtain(0,80,MotionEvent.ACTION_MOVE,10,location[1]+48,0));
+        drag.run();
+        assertTrue("bottom drag moved to "+scroll.getScrollY(),scroll.getScrollY()>120);
+        drag.onTouch(row,MotionEvent.obtain(0,90,MotionEvent.ACTION_CANCEL,10,0,0));
+    }
+    @Test public void legacyQueueDragStopsBelowTheFixedPlayingRow(){
+        Application app=RuntimeEnvironment.getApplication();
+        ScrollView scroll=new ScrollView(app);
+        LinearLayout feed=new LinearLayout(app);
+        scroll.addView(feed);
+        for(int i=0;i<3;i++){
+            View row=new View(app);
+            feed.addView(row);
+            row.layout(0,i*120,400,i*120+120);
+        }
+        List<Integer> moves=new ArrayList<>();
+        View bottom=feed.getChildAt(2);
+        QueueDrag drag=new QueueDrag(scroll,feed,bottom,1,moves::add);
+        drag.onTouch(bottom,MotionEvent.obtain(0,0,MotionEvent.ACTION_DOWN,10,300,0));
+        drag.onTouch(bottom,MotionEvent.obtain(0,80,MotionEvent.ACTION_UP,10,5,0));
+        assertEquals(Collections.singletonList(-1),moves);
+    }
     @Test public void dropCommitsOnceAndCancelDoesNothing(){
         Application app=RuntimeEnvironment.getApplication();
         ScrollView scroll=new ScrollView(app);

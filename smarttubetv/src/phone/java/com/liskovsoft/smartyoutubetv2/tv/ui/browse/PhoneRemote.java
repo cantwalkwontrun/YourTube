@@ -32,7 +32,10 @@ final class PhoneRemote extends Dialog {
     private boolean dragging,remote;
     private long syncAfter;
     private int layoutWidth,layoutHeight,gesture;
-    private Dialog editor;
+    private YourTubeDialog editor;
+    private TextView heading;
+    private View close,disconnect;
+    private boolean reconnecting;
 
     PhoneRemote(Activity host,Object session,String name){
         super(host,android.R.style.Theme_Material_Dialog_NoActionBar);
@@ -75,7 +78,11 @@ final class PhoneRemote extends Dialog {
         return t;
     }
     private ImageView icon(int drawable,String label,Runnable action){
+        return icon(drawable,label,action,null);
+    }
+    private ImageView icon(int drawable,String label,Runnable action,Drawable background){
         ImageView v=new ImageView(host);
+        if(background!=null)v.setBackground(background);
         v.setImageResource(drawable);v.setColorFilter(WHITE);
         v.setContentDescription(label);
         v.setPadding(dp(12),dp(12),dp(12),dp(12));
@@ -102,7 +109,7 @@ final class PhoneRemote extends Dialog {
     }
     private void header(){
         LinearLayout bar=line(false);
-        TextView title=text(name,19);
+        TextView title=heading=text(name,19);
         title.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPaddingRelative(dp(6),0,0,0);
@@ -111,7 +118,10 @@ final class PhoneRemote extends Dialog {
         if(!remote)bar.addView(icon(R.drawable.yt_settings,"Manage TV",()->{
             if(current()){dismiss();NearbyLink.choose(host);}
         }),dp(48),dp(48));
-        else bar.addView(icon(R.drawable.yt_action_close,"Close",this::dismiss),dp(48),dp(48));
+        else{
+            close=icon(R.drawable.yt_action_close,"Close",this::dismiss);
+            bar.addView(close,dp(48),dp(48));
+        }
         body.addView(bar,MATCH_PARENT,WRAP_CONTENT);
     }
     private void connected(){
@@ -127,7 +137,7 @@ final class PhoneRemote extends Dialog {
         level.setThumbTintList(ColorStateList.valueOf(WHITE));
         level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar bar){dragging=true;}
-            public void onStopTrackingTouch(SeekBar bar){dragging=false;volumeTo(bar);}
+            public void onStopTrackingTouch(SeekBar bar){if(dragging){dragging=false;volumeTo(bar);}}
             public void onProgressChanged(SeekBar bar,int value,boolean user){
                 if(user && !dragging)volumeTo(bar);
             }
@@ -166,10 +176,12 @@ final class PhoneRemote extends Dialog {
         footer.setBaselineAligned(false);
         footer.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         footer.setPadding(0,dp(8),0,0);
-        footer.addView(button("Close",0,this::dismiss));
-        footer.addView(button("Disconnect",0,()->{
-            if(current()){dismiss();NearbyLink.command("disconnect",null,0);}
-        }));
+        close=button("Close",0,this::dismiss);
+        disconnect=button("Disconnect",0,()->{
+            if(sameSession()){NearbyLink.command("disconnect",null,0);dismiss();}
+        });
+        footer.addView(close);
+        footer.addView(disconnect);
         body.addView(footer,MATCH_PARENT,WRAP_CONTENT);
     }
     private void syncVolume(){
@@ -190,6 +202,7 @@ final class PhoneRemote extends Dialog {
     private void pad(){
         if(!current())return;
         remote=true;
+        disconnect=null;
         body.removeAllViews();
         header();
         int w=host.getResources().getConfiguration().screenWidthDp;
@@ -239,14 +252,18 @@ final class PhoneRemote extends Dialog {
         controls.addView(circle,diameter,diameter);
         LinearLayout bottom=line(true);
         FrameLayout buttons=new FrameLayout(host);
-        ImageView back=icon(R.drawable.phone_settings_back,"Back on TV",()->press("back"));
-        back.setBackground(shape(0xff393939,40));
+        ImageView back=icon(R.drawable.phone_settings_back,"Back on TV",()->press("back"),shape(0xff393939,40));
         boolean voice=FeedOptions.voiceAllowed(host);
-        ImageView mic=icon(voice?R.drawable.yt_pref_mic:R.drawable.phone_search,voice?"Voice search":"Search",this::search);
-        mic.setBackground(shape(RED,50));
+        ImageView mic=icon(voice?R.drawable.yt_pref_mic:R.drawable.phone_search,voice?"Voice search":"Search",this::search,shape(RED,50));
         mic.setPadding(dp(17),dp(17),dp(17),dp(17));
         buttons.addView(back,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.START|Gravity.CENTER_VERTICAL));
         buttons.addView(mic,new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.CENTER));
+        if(voice){
+            ImageView keyboard=icon(R.drawable.phone_search,"Type search on TV",()->{
+                if(current())typeSearch();
+            },shape(0xff393939,40));
+            buttons.addView(keyboard,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.CENTER_VERTICAL));
+        }
         bottom.setPadding(wide?dp(16):0,wide?0:dp(18),0,0);
         bottom.addView(buttons,Math.max(dp(188),wide?dp(192):diameter),dp(76));
         bottom.addView(text(voice?"Tap mic to speak":"Search on TV",14),MATCH_PARENT,dp(36));
@@ -295,19 +312,31 @@ final class PhoneRemote extends Dialog {
         java.lang.ref.WeakReference<PhoneRemote> request=new java.lang.ref.WeakReference<>(this);
         ((MotherActivity)host).addOnResult((code,result,data)->{
             PhoneRemote card=request.get();
-            if(code!=VOICE || result!=Activity.RESULT_OK || data==null || card==null || !card.current())return;
+            if(code!=VOICE || result!=Activity.RESULT_OK || data==null || card==null || !card.sameSession())return;
             List<String> words=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if(words!=null && !words.isEmpty())card.submit(words.get(0));
+            if(words!=null && !words.isEmpty()){
+                if(card.current())card.submit(words.get(0));
+                else card.typeSearch(words.get(0));
+            }
         });
     }
-    private void typeSearch(){
+    private void typeSearch(){typeSearch("");}
+    private void typeSearch(String draft){
         EditText input=new EditText(host);
         input.setHint("Search on TV");
         input.setSingleLine();
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        input.setText(draft);
+        input.setSelection(input.length());
         editor=new YourTubeDialog.Builder(host).setTitle("Search on TV").setView(input)
-                .setPositiveButton("Search",(d,i)->submit(input.getText().toString()))
+                .setPositiveButton("Search",null)
                 .setNegativeButton("Cancel",null).show();
+        editor.getButton(BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!current() || input.getText().toString().trim().isEmpty())return;
+            submit(input.getText().toString());
+            editor.dismiss();
+        });
+        searchReady(current());
         input.requestFocus();
     }
     private void submit(String query){
@@ -317,10 +346,37 @@ final class PhoneRemote extends Dialog {
             if(!remote)pad();
         }
     }
+    private void searchReady(boolean ready){
+        if(editor==null || !editor.isShowing())return;
+        TextView submit=editor.getButton(BUTTON_POSITIVE);
+        submit.setEnabled(ready);
+        submit.setText(ready?"Search":"Reconnecting…");
+    }
+    private void enableOnlineActions(View view,boolean ready){
+        if(view==close || view==disconnect)return;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)enableOnlineActions(group.getChildAt(i),ready);
+        }else if(view.isClickable() || view instanceof SeekBar){
+            view.setEnabled(ready);
+            view.setAlpha(ready?1f:.5f);
+        }
+    }
+    private boolean sameSession(){return isShowing() && NearbyLink.remoteSession(session);}
     private boolean current(){return isShowing() && NearbyLink.remoteReady(session);}
     private final Runnable update=new Runnable(){
         @Override public void run(){
-            if(!current() || host.isFinishing() || host.isDestroyed()){dismiss();return;}
+            if(!sameSession() || host.isFinishing() || host.isDestroyed()){dismiss();return;}
+            boolean ready=current();
+            if(ready==reconnecting){
+                reconnecting=!ready;
+                gesture++;
+                heading.setText(ready?name:"Reconnecting…");
+                if(!ready){dragging=false;syncAfter=0;}
+                enableOnlineActions(body,ready);
+                searchReady(ready);
+            }
+            if(!ready){body.postDelayed(this,500);return;}
             // The host handles rotations and split-screen changes without recreating the dialog.
             android.content.res.Configuration c=host.getResources().getConfiguration();
             if(c.screenWidthDp!=layoutWidth || c.screenHeightDp!=layoutHeight){

@@ -256,6 +256,11 @@ public final class AudioFocusManager {
         abandonAudioFocusDefault();
       }
       audioFocusState = AUDIO_FOCUS_STATE_NO_FOCUS;
+      // A synchronous grant on reuse does not deliver a gain callback.
+      if (volumeMultiplier != VOLUME_MULTIPLIER_DEFAULT) {
+        volumeMultiplier = VOLUME_MULTIPLIER_DEFAULT;
+        playerControl.setVolumeMultiplier(volumeMultiplier);
+      }
     }
   }
 
@@ -386,6 +391,10 @@ public final class AudioFocusManager {
   private class AudioFocusListener implements AudioManager.OnAudioFocusChangeListener {
     @Override
     public void onAudioFocusChange(int focusChange) {
+      // A callback queued before stop can arrive after we abandoned focus.
+      if (audioFocusState == AUDIO_FOCUS_STATE_NO_FOCUS) {
+        return;
+      }
       // Convert the platform focus change to internal state.
       switch (focusChange) {
         case AudioManager.AUDIOFOCUS_LOSS:

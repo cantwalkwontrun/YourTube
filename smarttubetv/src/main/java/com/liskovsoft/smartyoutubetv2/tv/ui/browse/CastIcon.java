@@ -122,8 +122,11 @@ public final class CastIcon extends View {
             return;
         }
         if (receiver == null || !receiver.isCastConnected()) {
-            if (!(ctx instanceof android.app.Activity) ||
-                    com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled()) return;
+            if (!(ctx instanceof android.app.Activity)) return;
+            if (com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(ctx).isChildModeEnabled()) {
+                android.widget.Toast.makeText(ctx,"Linking is unavailable in child mode",android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
             if(!NearbyLink.hasPeer(ctx)){
                 link(account,RemoteSetup.SHOW_CODE);
                 return;

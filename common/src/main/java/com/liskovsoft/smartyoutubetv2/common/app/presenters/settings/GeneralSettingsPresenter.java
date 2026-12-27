@@ -99,7 +99,7 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
             int sectionResId = section.getKey();
             int sectionId = section.getValue();
 
-            if (sectionId == MediaGroup.TYPE_SETTINGS) {
+            if (!SidebarService.editableSection(getContext(),sectionId)) {
                 continue;
             }
 

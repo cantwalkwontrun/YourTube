@@ -39,6 +39,7 @@ public class VideoLoaderController extends BasePlayerController {
     private Runnable mLoadNext;
     private long mLoadGeneration;
     private Runnable mMetadataSync;
+    private long pendingEndRevision = -1;
     private int metadataWaits;
     private final Runnable mRestartEngine = () -> {
         if (getPlayer() != null) {
@@ -154,6 +155,10 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     public void loadNext() {
+        loadNext(false);
+    }
+
+    void loadNext(boolean playbackEnded) {
         if (getPlayer() == null || getVideo() == null) {
             return;
         }
@@ -162,9 +167,15 @@ public class VideoLoaderController extends BasePlayerController {
         if (current.isRemote && mSuggestionsController.awaitingPhoneQueue()) {
             CastJournal.event("next_wait",current,getPlayer().getPositionMs(),"");
             // Phone Next and the remote button share this bounded metadata wait.
-            Utils.removeCallbacks(mMetadataSync);
-            mMetadataSync = nextCallback();
-            Utils.postDelayed(mMetadataSync, 100);
+            // A manual Next must not replace the completion that stops an exhausted queue.
+            if (playbackEnded) {
+                retryEnd(current, 100, endTolerance(current));
+            } else if (mMetadataSync == null || pendingEndRevision != getPlayer().transportRevision()) {
+                Utils.removeCallbacks(mMetadataSync);
+                pendingEndRevision = -1;
+                mMetadataSync = nextCallback();
+                Utils.postDelayed(mMetadataSync, 100);
+            }
             return;
         }
 
@@ -174,8 +185,12 @@ public class VideoLoaderController extends BasePlayerController {
 
         if (next != null) {
             openVideoInt(next);
-        } else if (!current.playDownload) {
-            waitMetadataSync(getVideo(), true);
+        } else if (!current.playDownload && !current.isSynced) {
+            waitMetadataSync(current, true, playbackEnded);
+        } else if (playbackEnded) {
+            // Only an actual completion (including a missing final segment) clears
+            // playback intent. A manual Next with no successor is a no-op.
+            getPlayer().setPlayWhenReady(false);
         }
 
         if (getPlayerTweaksData().isPlayerUiOnNextEnabled()) {
@@ -286,10 +301,11 @@ public class VideoLoaderController extends BasePlayerController {
 
     private Runnable endCallback(Video video, long toleranceMs, boolean afterDialog) {
         long generation = mLoadGeneration;
-        long revision = getPlayer()!=null ? getPlayer().transportRevision() : 0;
-        long endPosition = getPlayer() != null ? getPlayer().getPositionMs() : 0;
+        PlaybackView player = getPlayer();
+        long revision = player != null ? player.transportRevision() : 0;
+        long endPosition = player != null ? player.getPositionMs() : 0;
         return () -> {
-            if (generation != mLoadGeneration || video == null || getVideo() != video || getPlayer() == null) return;
+            if (generation != mLoadGeneration || video == null || getVideo() != video || player == null || player != getPlayer()) return;
             long duration = getPlayer().getDurationMs();
             long position = getPlayer().getPositionMs();
             if (!getPlayer().getPlayWhenReady() || revision != getPlayer().transportRevision()) return;
@@ -301,11 +317,16 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void retryEnd(Video video, int delayMs, long toleranceMs) {
         Utils.removeCallbacks(mMetadataSync);
-        mMetadataSync = endCallback(video, toleranceMs, false);
+        pendingEndRevision = getPlayer().transportRevision();
+        Runnable completion = endCallback(video, toleranceMs, false);
+        mMetadataSync = () -> {
+            pendingEndRevision = -1;
+            completion.run();
+        };
         Utils.postDelayed(mMetadataSync, delayMs);
     }
 
-    private void waitMetadataSync(Video current, boolean showLoadingMsg) {
+    private void waitMetadataSync(Video current, boolean showLoadingMsg, boolean playbackEnded) {
         if (current == null) {
             return;
         }
@@ -320,8 +341,8 @@ public class VideoLoaderController extends BasePlayerController {
                 MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
             }
             // Only count scheduled end retries. The sender's metadata can fail permanently.
-            if (getPlayer() != null && getPlayer().getDurationMs() > 0 &&
-                    Math.abs(getPlayer().getDurationMs() - getPlayer().getPositionMs()) < 100) {
+            if (playbackEnded && getPlayer() != null && getPlayer().getDurationMs() > 0 &&
+                    Math.abs(getPlayer().getDurationMs() - getPlayer().getPositionMs()) <= endTolerance(current)) {
                 if (metadataWaits >= 6) {
                     Utils.removeCallbacks(mMetadataSync);
                     mMetadataSync = null;
@@ -329,7 +350,7 @@ public class VideoLoaderController extends BasePlayerController {
                     return;
                 }
                 metadataWaits++;
-                retryEnd(current, 1_000, 99);
+                retryEnd(current, 1_000, endTolerance(current));
             }
         }
     }
@@ -542,7 +563,7 @@ public class VideoLoaderController extends BasePlayerController {
                 }
             case PlayerConstants.PLAYBACK_MODE_ALL:
             case PlayerConstants.PLAYBACK_MODE_SHUFFLE:
-                loadNext();
+                loadNext(true);
                 break;
             case PlayerConstants.PLAYBACK_MODE_ONE:
                 if (VERSION.SDK_INT <= 19) {
@@ -556,7 +577,7 @@ public class VideoLoaderController extends BasePlayerController {
                 // Close player if suggestions not shown
                 // Except when playing from queue
                 if (mPlaylist.getNext() != null && !getPlayerTweaksData().isQueueRespectsPlaybackMode()) {
-                    loadNext();
+                    loadNext(true);
                 } else {
                     AppDialogPresenter dialog = getAppDialogPresenter();
                     if (!getPlayer().isSuggestionsShown() && (!dialog.isDialogShown() || dialog.isOverlay())) {
@@ -569,7 +590,7 @@ public class VideoLoaderController extends BasePlayerController {
                 // Stop player after each video.
                 // Except when playing from queue
                 if (mPlaylist.getNext() != null && !getPlayerTweaksData().isQueueRespectsPlaybackMode()) {
-                    loadNext();
+                    loadNext(true);
                 } else {
                     stopPlayback();
                 }
@@ -577,7 +598,7 @@ public class VideoLoaderController extends BasePlayerController {
             case PlayerConstants.PLAYBACK_MODE_LIST:
                 // if video has a playlist load next or restart playlist
                 if (video.hasNextPlaylist() || mPlaylist.getNext() != null) {
-                    loadNext();
+                    loadNext(true);
                 } else {
                     //restartPlaylistIfNeeded();
                     stopPlayback();

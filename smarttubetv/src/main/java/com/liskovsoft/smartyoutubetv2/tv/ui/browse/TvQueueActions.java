@@ -72,12 +72,13 @@ public final class TvQueueActions {
                     }
                     return;
             }
+            boolean wasLooping=queue.isLoopingQueue();
             if(!queue.editQueueRow(revision,index,video.videoId,delta)){message("Queue changed");return;}
             long after=queue.orderRevision();
             sync.run();
             if(delta==0)new YourTubeDialog.Builder(host).setTitle("Removed from queue").setMessage(video.getTitle())
                 .setPositiveButton("Done",null).setNeutralButton("Undo",(dialog,button)->{
-                    if(active() && guard.valid() && queue.restoreQueueRow(after,video,index))sync.run();
+                    if(active() && guard.valid() && queue.restoreQueueRow(after,video,index,wasLooping))sync.run();
                     else message("Queue changed");
                 }).show();
         }).show();

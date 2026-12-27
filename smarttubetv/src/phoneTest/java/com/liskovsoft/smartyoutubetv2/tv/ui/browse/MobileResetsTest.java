@@ -30,6 +30,17 @@ public class MobileResetsTest {
         assertTrue(tweaks.isLoopShortsEnabled());
     }
 
+    @Test public void speedResetRestoresChannelScope(){
+        Application app=RuntimeEnvironment.getApplication();
+        PlayerData player=PlayerData.instance(app);
+        player.setAllSpeedEnabled(true);
+        player.setSpeed(1.5f);
+        assertTrue(MobileResets.apply(app,"Playback speed"));
+        assertEquals(1f,player.getSpeed(),.001f);
+        assertFalse(player.isAllSpeedEnabled());
+        assertTrue(player.isSpeedPerChannelEnabled());
+    }
+
     @Test public void resetOnlySupportedPreferences(){
         assertFalse(MobileResets.supports("Channel rules"));
         assertFalse(MobileResets.supports("Accounts and sign-in"));

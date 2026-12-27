@@ -407,7 +407,7 @@ public class VideoStateController extends BasePlayerController {
         State state = getStateService().getByVideoId(getVideo() != null ? getVideo().videoId : null);
         if (!mIncognito && state != null && getPlayerData().isSpeedPerVideoEnabled()) {
             lastSpeed = !Helpers.floatEquals(1.0f, state.speed) ? state.speed : lastSpeed;
-            getStateService().save(new State(state.video, state.positionMs, state.durationMs, enabled ? 1.0f : lastSpeed));
+            getStateService().save(new State(state.video, state.positionMs, state.durationMs, enabled ? 1.0f : lastSpeed, state.updatedAtMs));
         }
 
         if (Helpers.floatEquals(lastSpeed, 1.0f) || getPlayerTweaksData().isSpeedButtonOldBehaviorEnabled()) {
@@ -432,7 +432,7 @@ public class VideoStateController extends BasePlayerController {
             if (privateSession || mIncognito || item == null || item != getVideo() || mItemSpeed <= 0) return;
             State state = getStateService().getByVideoId(item.videoId);
             if (state != null && getPlayerData().isSpeedPerVideoEnabled()) {
-                getStateService().save(new State(state.video, state.positionMs, state.durationMs, mItemSpeed));
+                getStateService().save(new State(state.video, state.positionMs, state.durationMs, mItemSpeed, state.updatedAtMs));
             }
         });
     }

@@ -22,6 +22,46 @@ import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class,qualifiers="w360dp-h740dp-port-mdpi")
 public class PhoneProfileTest {
+    @Test public void miniControlsStayOnscreenAboveAnExpandedQueue(){
+        Activity host=Robolectric.buildActivity(Activity.class).get();
+        PhoneMini mini=new PhoneMini(host,()->{});
+        for(boolean top:new boolean[]{true,false}){
+            ReflectionHelpers.setField(mini,"top",top);
+            for(int height:new int[]{70,280,740}){
+                Rect target=mini.destination(640,height,52,244);
+                assertTrue(target.top>=0 && target.bottom<=height);
+            }
+        }
+    }
+
+    @Test public void extraHomeShelfKeepsBoundCardAndQueuesOnlyNewRows(){
+        Activity host=Robolectric.buildActivity(Activity.class).get();
+        host.setContentView(new FrameLayout(host));
+        GlobalPreferences.instance(host);
+        PhoneScreen screen=ReflectionHelpers.callConstructor(PhoneScreen.class,from(Activity.class,host));
+        PhonePages pages=ReflectionHelpers.getField(screen,"pages");
+        pages.visit(0,"");
+        ReflectionHelpers.setField(screen,"page",0);
+        ReflectionHelpers.setField(screen,"query","");
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> videos=ReflectionHelpers.getField(screen,"videos");
+        java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> visible=ReflectionHelpers.getField(screen,"visibleFeed");
+        for(int i=0;i<3;i++){
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video=com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("abcdefghij"+i);
+            video.title="Video "+i;
+            videos.add(video);
+        }
+        visible.add(videos.get(0));
+        LinearLayout feed=ReflectionHelpers.getField(screen,"feed");
+        View original=new View(host);
+        feed.addView(original);
+        ReflectionHelpers.setField(screen,"homeEnd",1);
+        ReflectionHelpers.callInstanceMethod(screen,"appendHomeShelf",from(int.class,1));
+        assertSame(original,feed.getChildAt(0));
+        java.util.Collection<?> pending=ReflectionHelpers.getField(screen,"pendingCards");
+        assertEquals(2,pending.size());
+        assertEquals(3,visible.size());
+    }
+
     @Test public void backReservesThePreviousRailHeightsWhileCardsAreLoading(){
         Activity host=Robolectric.buildActivity(Activity.class).get();
         host.setContentView(new FrameLayout(host));

@@ -24,6 +24,31 @@ public class FeedOptionsTest {
         assertEquals(id,com.liskovsoft.youtubeapi.next.v2.CardChannels.cached("testA"));
     }
 
+    @Test public void uploadEditorUsesVerifiedCachedChannelAndAppliesOnlyToThatChannel() throws Exception {
+        android.app.Activity activity=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        Video video=Video.from("0123456789a");
+        video.author="Creator";
+        String id="UC1234567890123456789012";
+        com.liskovsoft.youtubeapi.next.v2.CardChannels.remember(video.videoId,video.videoId,id);
+        options.rules.put(id,new JSONObject().put("age",24).put("enabled",false));
+        boolean[] saved={false};
+        options.editChannel(activity,video,()->true,()->saved[0]=true);
+        assertEquals(id,video.channelId);
+        android.app.Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();
+        dialog.getWindow().getDecorView().findViewsWithText(found,"Last 7 days",android.view.View.FIND_VIEWS_WITH_TEXT);
+        assertFalse(found.isEmpty());
+        android.view.View row=found.get(0);
+        while(!row.isClickable())row=(android.view.View)row.getParent();
+        row.performClick();
+        assertTrue(saved[0]);
+        JSONObject rule=options.rules.getJSONObject(id);
+        assertEquals(168,rule.getInt("age"));
+        assertTrue(rule.getBoolean("enabled"));
+        assertFalse(options.rules.has("name:Creator"));
+        activity.finish();
+    }
+
     private Application app;
     private FeedOptions options;
 

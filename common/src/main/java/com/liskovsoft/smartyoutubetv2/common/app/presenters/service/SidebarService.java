@@ -36,6 +36,13 @@ public class SidebarService implements ProfileChangeListener {
         restoreState();
     }
 
+    public static boolean editableSection(Context context,int id) {
+        if (id == MediaGroup.TYPE_SETTINGS) return false;
+        if (id != MediaGroup.TYPE_NEWS) return true;
+        String country=com.liskovsoft.sharedutils.locale.LocaleUtility.getCurrentLocale(context).getCountry();
+        return !"RU".equals(country) && !"BY".equals(country);
+    }
+
     public static SidebarService instance(Context context) {
         if (sInstance == null && context != null) {
             sInstance = new SidebarService(context.getApplicationContext());

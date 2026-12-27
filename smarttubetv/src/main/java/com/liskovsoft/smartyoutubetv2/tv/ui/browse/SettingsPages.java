@@ -130,11 +130,13 @@ final class SettingsPages implements AppDialogView {
             } else {
                 for (OptionItem option:group.options) if (option!=null) renderItem(page,group,option,label);
             }
-            if (matching==null && !page.match.isEmpty() && panel.query.isEmpty()) {
+            // A group-only search should leave focus on the selected option.
+            if (matching==null && !page.match.isEmpty() && panel.query.isEmpty() &&
+                    !(page.expanded && SettingsSearch.matches(page.match,label))) {
                 int row=start;
                 for (OptionItem option:group.options) {
                     if (option==null) continue;
-                    if (SettingsSearch.matches(page.match,page.expanded?"":label,String.valueOf(option.getTitle()),String.valueOf(option.getDescription()))) {
+                    if (SettingsSearch.matches(page.match,label,String.valueOf(option.getTitle()),String.valueOf(option.getDescription()))) {
                         matching=panel.rows.getChildAt(row);
                         break;
                     }

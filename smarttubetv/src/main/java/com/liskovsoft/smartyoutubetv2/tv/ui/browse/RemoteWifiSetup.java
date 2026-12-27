@@ -49,6 +49,7 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
         DISPLAY("The TV couldn’t display the invitation. Try creating a new code."),
         EXPIRED("The TV code expired. Create a new code and keep it on screen while linking."),
         APPROVAL("Linking stopped. Open a new code and confirm the matching number on both devices."),
+        TV_APPROVAL("The TV didn’t finish approving this link. Open a new code, scan or enter it, then choose Allow on the TV."),
         CONNECT("Use the same home network. If the TV code has closed, show a new code on the TV, then scan or enter it again.");
         final String message;
         Failure(String message){this.message=message;}
@@ -116,6 +117,8 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
                     RemoteWifi.Peer peer=session.join(invitation,name,()->DeviceSync.main(this::beginCommit),this::confirmNumber);
                     main.post(()->finish(peer));
                 }
+            }catch(RemoteWifi.ApprovalStopped stopped){
+                main.post(()->{failure=Failure.TV_APPROVAL;finish(null);});
             }catch(Exception unavailable){
                 main.post(()->finish(null));
             }

@@ -22,6 +22,7 @@ import io.reactivex.disposables.Disposable;
 public class CommentsController extends BasePlayerController {
     private static final String TAG = CommentsController.class.getSimpleName();
     private Disposable mCommentsAction;
+    private CommentsReceiver loadingReceiver;
     private String mLiveChatKey;
     private String mCommentsKey;
     private String mTitle;
@@ -111,18 +112,34 @@ public class CommentsController extends BasePlayerController {
         showDialog(inlineComments(), title);
     }
 
+    private abstract class PageReceiver extends AbstractCommentsReceiver {
+        private final long pageSession = currentConversation();
+
+        PageReceiver(Context context) {
+            super(context);
+        }
+
+        @Override
+        public CommentItem confirmed(CommentItem item) {
+            CommentItem result = pageSession == currentConversation() ? confirmedVotes.get(voteKey(item)) : null;
+            return result != null ? result : item;
+        }
+
+        @Override
+        public void setCallback(Callback callback) {
+            super.setCallback(callback);
+            // The next dialog may already be loading replies when this view goes away.
+            if (callback == null && loadingReceiver == this) disposeActions();
+        }
+    }
+
     /** Reuse the same paging and voting behavior inside the mobile TV remote. */
     public CommentsReceiver inlineComments() {
         final long session = currentConversation();
         final String backupKey = mCommentsKey;
         final long openedRevision = voteRevision;
 
-        CommentsReceiver commentsReceiver = new AbstractCommentsReceiver(getContext()) {
-
-            @Override public CommentItem confirmed(CommentItem item) {
-                CommentItem result = session == currentConversation() ? confirmedVotes.get(voteKey(item)) : null;
-                return result != null ? result : item;
-            }
+        CommentsReceiver commentsReceiver = new PageReceiver(getContext()) {
 
             @Override
             public void onLoadMore(CommentGroup commentGroup) {
@@ -166,7 +183,7 @@ public class CommentsController extends BasePlayerController {
             public void onFinish(Backup backup) {
                 super.onFinish(backup);
                 if (activeReceiver == this) activeReceiver = null;
-                if (session == currentConversation() && openedRevision == voteRevision && pendingVotes.isEmpty() && Helpers.equals(backupKey, mCommentsKey)) {
+                if (backup != null && session == currentConversation() && openedRevision == voteRevision && pendingVotes.isEmpty() && Helpers.equals(backupKey, mCommentsKey)) {
                     mBackup = new Pair<>(mCommentsKey, backup);
                 }
             }
@@ -179,7 +196,7 @@ public class CommentsController extends BasePlayerController {
     private void openReplies(CommentItem parent, int depth) {
         String key = parent.getNestedCommentsKey();
         if (parent.isEmpty() || android.text.TextUtils.isEmpty(key) || depth > 2) return;
-        CommentsReceiver replies = new AbstractCommentsReceiver(getContext()) {
+        CommentsReceiver replies = new PageReceiver(getContext()) {
             @Override public void onStart() { loadComments(this, key); }
             @Override public void onLoadMore(CommentGroup group) {
                 if (group != null) loadComments(this, group.getNextCommentsKey());
@@ -215,10 +232,13 @@ public class CommentsController extends BasePlayerController {
     @Override
     public void onFinish() {
         disposeActions();
+        resetConversation();
     }
 
     private void disposeActions() {
         RxHelper.disposeActions(mCommentsAction);
+        mCommentsAction = null;
+        loadingReceiver = null;
     }
 
     private void loadComments(CommentsReceiver receiver, String commentsKey) {
@@ -226,6 +246,7 @@ public class CommentsController extends BasePlayerController {
         disposeActions();
 
         String requested = mCommentsKey;
+        loadingReceiver = receiver;
         mCommentsAction = getCommentsService().getCommentsObserve(commentsKey)
                 .subscribe(
                         group -> { if (Helpers.equals(requested, mCommentsKey)) receiver.addCommentGroup(group); },
@@ -256,7 +277,11 @@ public class CommentsController extends BasePlayerController {
         long session = currentConversation();
         if (!commentItem.canVote()) return;
         String key=voteKey(commentItem);
-        if (key==null || key.isEmpty() || !pendingVotes.add(key)) return;
+        if (key==null || key.isEmpty()) return;
+        if (!pendingVotes.add(key)) {
+            if (getContext()!=null) MessageHelpers.showMessage(getContext(),"Updating comment rating…");
+            return;
+        }
         String original=mCommentsKey;
         boolean desired=!(dislike?commentItem.isDisliked():commentItem.isLiked());
         RxHelper.execute(getCommentsService().setVoteObserve(commentItem,dislike,desired)

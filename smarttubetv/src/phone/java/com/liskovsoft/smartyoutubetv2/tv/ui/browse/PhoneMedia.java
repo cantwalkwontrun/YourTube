@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.*;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
+import android.media.AudioManager;
 import android.media.session.MediaSession;
 import android.os.Build;
 import android.support.v4.media.MediaMetadataCompat;
@@ -22,6 +23,22 @@ import static android.support.v4.media.MediaMetadataCompat.*;
 
 /** Android renders and advances the timeline from the same session used for headset controls. */
 final class PhoneMedia extends MediaControllerCompat.Callback {
+    static Runnable listenForRouteLoss(Context context, Runnable pause) {
+        if (context == null) return null;
+        Context app = context.getApplicationContext();
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) && PhoneScreen.localMediaAllowed()) {
+                    pause.run();
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else app.registerReceiver(receiver, filter);
+        return () -> app.unregisterReceiver(receiver);
+    }
+
     private static int pendingFlags(){
         return PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
     }
@@ -44,13 +61,6 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     private boolean closed;
     private int retries;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final BroadcastReceiver routeLoss=new BroadcastReceiver(){
-        @Override public void onReceive(Context context,Intent intent){
-            if(!closed && android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
-                    && session!=null && session.isActive() && !NearbyLink.casting())controls.getTransportControls().pause();
-        }
-    };
-
     PhoneMedia(Context context,MediaSessionCompat session){
         this(context,session,(MediaSession.Token)session.getSessionToken().getToken());
     }
@@ -67,9 +77,6 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),pendingFlags());
         if(session==null)return;
         session.setSessionActivity(open);
-        IntentFilter routeFilter=new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        if(Build.VERSION.SDK_INT>=33)app.registerReceiver(routeLoss,routeFilter,Context.RECEIVER_NOT_EXPORTED);
-        else app.registerReceiver(routeLoss,routeFilter);
         controls.registerCallback(this);
         update();
     }
@@ -80,7 +87,6 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         if(closed)return;
         closed=true;
         PhonePlaybackService.end(this,null);
-        if(session!=null)app.unregisterReceiver(routeLoss);
         main.removeCallbacksAndMessages(null);
         if(controls!=null)controls.unregisterCallback(this);
         if(target!=null)Glide.with(app).clear(target);

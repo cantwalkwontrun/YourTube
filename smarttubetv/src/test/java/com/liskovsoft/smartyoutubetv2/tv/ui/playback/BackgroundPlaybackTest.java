@@ -435,21 +435,38 @@ public class BackgroundPlaybackTest {
         }
     }
 
+    private static class ControlPlayer extends PlaybackFragment {
+        Video item = Video.from("fixture");
+        float speed = 1f;
+        @Override public Video getVideo() { return item; }
+        @Override public boolean isEngineInitialized() { return true; }
+        @Override public long getDurationMs() { return 60000; }
+        @Override public long getPositionMs() { return 0; }
+        @Override public float getSpeed() { return speed; }
+        @Override public void setSpeed(float speed) { this.speed = speed; }
+        @Override public boolean getPlayWhenReady() { return false; }
+        @Override public boolean isPlaying() { return false; }
+    }
+
+    @Test public void repeatedRightStaysOnCastUntilLeftReturnsToQueue() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        ControlPlayer player = new ControlPlayer();
+        CinemaControls controls = new CinemaControls(host,player);
+        controls.setVisibility(View.VISIBLE);
+        ReflectionHelpers.setField(controls,"playingId",player.item.videoId);
+        ReflectionHelpers.setField(controls,"action",8);
+        for(int i=0;i<3;i++){
+            tapControl(controls,KeyEvent.KEYCODE_DPAD_RIGHT);
+            assertEquals("CAST",ReflectionHelpers.getField(controls,"mode").toString());
+        }
+        tapControl(controls,KeyEvent.KEYCODE_DPAD_LEFT);
+        assertEquals("MAIN",ReflectionHelpers.getField(controls,"mode").toString());
+        assertEquals(8,(int)ReflectionHelpers.getField(controls,"action"));
+    }
+
     @Test public void speedCursorDoesNotSelectAnUnconfirmedRate() {
         PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
-        class Probe extends PlaybackFragment {
-            Video item = Video.from("fixture");
-            float speed = 1f;
-            @Override public Video getVideo() { return item; }
-            @Override public boolean isEngineInitialized() { return true; }
-            @Override public long getDurationMs() { return 60000; }
-            @Override public long getPositionMs() { return 0; }
-            @Override public float getSpeed() { return speed; }
-            @Override public void setSpeed(float speed) { this.speed = speed; }
-            @Override public boolean getPlayWhenReady() { return false; }
-            @Override public boolean isPlaying() { return false; }
-        }
-        Probe player = new Probe();
+        ControlPlayer player = new ControlPlayer();
         CinemaControls controls = new CinemaControls(host,player);
         controls.setVisibility(View.VISIBLE);
         ReflectionHelpers.setField(controls,"playingId",player.item.videoId);

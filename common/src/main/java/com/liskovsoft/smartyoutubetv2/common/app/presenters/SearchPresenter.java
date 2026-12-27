@@ -459,7 +459,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         String searchText = getView().getSearchText();
 
-        if (searchText != null && !searchText.isEmpty()) {
+        if (searchText != null && !searchText.trim().isEmpty()) {
             loadSearchResult(searchText);
         }
     }

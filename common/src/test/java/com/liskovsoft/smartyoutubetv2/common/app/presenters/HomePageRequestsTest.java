@@ -4,6 +4,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class HomePageRequestsTest {
+    @Test public void exhaustedCursorIsNotOfferedAgainUnlessItFailed() {
+        HomePageRequests pages=new HomePageRequests();
+        Object row=new Object();
+        assertTrue(pages.available(row,"one"));
+        assertTrue(pages.reserve(row,"one"));
+        assertFalse(pages.available(row,"one"));
+        assertTrue(pages.available(row,"two"));
+        pages.retry(row,"one");
+        assertTrue(pages.available(row,"one"));
+    }
     @Test public void staleCompletionCannotReleaseNewerReservation() {
         HomePageRequests pages=new HomePageRequests();
         Object row=new Object();

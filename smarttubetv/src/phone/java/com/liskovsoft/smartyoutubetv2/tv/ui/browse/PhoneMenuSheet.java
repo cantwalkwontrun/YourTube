@@ -74,11 +74,17 @@ final class PhoneMenuSheet extends ScrollView {
                     content.setTranslationY(Math.max(0, offset + dy - slop));
                     return true;
                 }
-                boolean scrolled = canScrollVertically(-1);
+                int remaining = getScrollY();
                 super.dispatchTouchEvent(event);
-                if (scrolled || y < originY) {
-                    originX = x;
-                    originY = y;
+                if (remaining > 0 || y < originY) {
+                    // Preserve the direction of the part of the swipe past the top.
+                    if (remaining > 0 && getScrollY() == 0 && dy > remaining) {
+                        originX += (x - originX) * remaining / dy;
+                        originY += remaining;
+                    } else {
+                        originX = x;
+                        originY = y;
+                    }
                 }
                 return true;
             case MotionEvent.ACTION_UP:

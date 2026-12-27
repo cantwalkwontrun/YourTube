@@ -215,6 +215,50 @@ public class PhoneThreadsTest {
         assertSame(original,receiver.confirmed(original));
     }
 
+    @Test public void hidingLastReplyOffersRetryOnReopen(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        LinearLayout list=new LinearLayout(host);
+        host.setContentView(list);
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->null);
+        PhoneThreads threads=new PhoneThreads(list,receiver);
+        CommentItem parent=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                    if(m.getName().equals("getNestedCommentsKey"))return "first-page";
+                    if(m.getReturnType()==boolean.class)return false;
+                    return null;
+                });
+        CommentItem reply=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                    if(m.getName().equals("getId"))return "last-reply";
+                    if(m.getReturnType()==boolean.class)return false;
+                    return null;
+                });
+        View row=ReflectionHelpers.callInstanceMethod(threads,"comment",from(CommentItem.class,parent),from(int.class,0));
+        list.addView(row);
+        java.util.ArrayList<View> labels=new java.util.ArrayList<>();
+        row.findViewsWithText(labels,"View replies",View.FIND_VIEWS_WITH_TEXT);
+        View toggle=labels.get(0);
+        ViewGroup body=(ViewGroup)toggle.getParent().getParent();
+        ViewGroup replies=(ViewGroup)body.getChildAt(body.getChildCount()-1);
+        View child=ReflectionHelpers.callInstanceMethod(threads,"comment",from(CommentItem.class,reply),from(int.class,1));
+        replies.addView(child);
+        toggle.performClick();
+        labels.clear();
+        child.findViewsWithText(labels,"Comment options",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        labels.get(0).performClick();
+        labels.clear();
+        ShadowDialog.getLatestDialog().getWindow().getDecorView().findViewsWithText(labels,"Hide comment",View.FIND_VIEWS_WITH_TEXT);
+        labels.get(0).performClick();
+        assertTrue(PhoneThreads.hidden(host).contains("last-reply"));
+        toggle.performClick();
+        toggle.performClick();
+        assertEquals(View.VISIBLE,replies.getVisibility());
+        assertEquals("No replies available",((android.widget.TextView)replies.getChildAt(0)).getText().toString());
+        assertEquals("Try again",((android.widget.TextView)replies.getChildAt(1)).getText().toString());
+        assertTrue(replies.getChildAt(1).isClickable());
+    }
+
     @Test public void replyLabels(){
         assertEquals("1 reply",PhoneThreads.replyLabel("1"));
         assertEquals("48 replies",PhoneThreads.replyLabel("48"));

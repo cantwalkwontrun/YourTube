@@ -10,7 +10,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     private final LinearLayout feed;
     private final View row;
     private final Move move;
-    private final int slop,edge;
+    private final int slop,edge,fixedRows;
     private final int[] location=new int[2];
     private float down,y;
     private int start,from,to;
@@ -18,6 +18,11 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     private android.graphics.drawable.Drawable original;
 
     QueueDrag(ScrollView scroll,LinearLayout feed,View row,Move move){
+        this(scroll,feed,row,0,move);
+    }
+
+    QueueDrag(ScrollView scroll,LinearLayout feed,View row,int fixedRows,Move move){
+        this.fixedRows=fixedRows;
         this.scroll=scroll;
         this.feed=feed;
         this.row=row;
@@ -37,7 +42,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 from=to=feed.indexOfChild(row);
-                if(from<0)return false;
+                if(from<fixedRows)return false;
                 handle.getParent().requestDisallowInterceptTouchEvent(true);
                 start=scroll.getScrollY();
                 down=y=event.getRawY();
@@ -78,7 +83,8 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
         if(row.getParent()!=feed || !row.isAttachedToWindow()){reset();return;}
         scroll.getLocationOnScreen(location);
         float local=y-location[1];
-        float speed=local<edge?local-edge:Math.max(0,local-scroll.getHeight()+edge);
+        int zone=Math.min(edge,scroll.getHeight()/2);
+        float speed=local<zone?local-zone:Math.max(0,local-scroll.getHeight()+zone);
         scroll.scrollBy(0,Math.round(Math.max(-edge,Math.min(edge,speed))/6f));
         preview();
         scroll.postOnAnimation(this);
@@ -86,10 +92,12 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
 
     private void preview(){
         float shift=y-down+scroll.getScrollY()-start;
+        if(fixedRows>0 && feed.getChildCount()>fixedRows)
+            shift=Math.max(shift,feed.getChildAt(fixedRows).getTop()-row.getTop());
         row.setTranslationY(shift);
         float centre=row.getTop()+row.getHeight()/2f+shift;
         to=from;
-        for(int i=0;i<feed.getChildCount();i++){
+        for(int i=fixedRows;i<feed.getChildCount();i++){
             View other=feed.getChildAt(i);
             if(other==row)continue;
             // Move as soon as the dragged centre enters the target row.

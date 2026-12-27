@@ -54,6 +54,18 @@ public class PlaybackActivity extends LeanbackActivity {
 
     public void minimizeFromPhone(){super.onBackPressed();}
 
+    /** Cast handoff is neither a user Back press nor a request for picture in picture. */
+    public boolean returnToBrowserForCast(){
+        if(isFinishing() || isDestroyed() || isInPipMode() || getIntent()==null ||
+                !getViewManager().returnsTo(this,BrowseActivity.class))return false;
+        if(mPlaybackFragment!=null && mPlaybackFragment.isEngineInitialized()){
+            mPlaybackFragment.setPlaybackFromUser(false);
+            mPlaybackFragment.blockEngine(true);
+        }
+        getViewManager().startParentView(this);
+        return true;
+    }
+
     @Override public void onBackPressed() {
         if (!com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.back(this)) super.onBackPressed();
     }
@@ -78,6 +90,10 @@ public class PlaybackActivity extends LeanbackActivity {
             cinema=new CinemaControls(this,mPlaybackFragment);
             addContentView(cinema,new android.view.ViewGroup.LayoutParams(-1,-1));
         }
+    }
+
+    public long phoneMarksRevision() {
+        return mPlaybackFragment==null ? -1 : mPlaybackFragment.marksRevision;
     }
 
     public java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment> phoneMarks() {
@@ -383,7 +399,9 @@ public class PlaybackActivity extends LeanbackActivity {
                 break;
             case PlayerData.BACKGROUND_MODE_SOUND:
                 if (doNotDestroy()) {
-                    if(cinema==null)mPlaybackFragment.soundOnly(true);
+                    if (cinema == null) {
+                        mPlaybackFragment.soundOnly(true);
+                    }
                     // Ensure to continue a playback
                     mPlaybackFragment.blockEngine(true);
                     getViewManager().blockTop(this);

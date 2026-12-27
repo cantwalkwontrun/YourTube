@@ -75,7 +75,7 @@ final class MobileResets {
                         case "Video menu":
                             mobile(prefs,"order","");
                             for(String action:PhoneScreen.ACTIONS){
-                                off(prefs,"hide."+action);mobile(prefs,"group."+action,"");
+                                off(prefs,"hide."+action);mobile(prefs,"group."+action,PhoneScreen.defaultGroup(action));
                             }
                             break;
                         case "Appearance and accessibility":
@@ -89,7 +89,10 @@ final class MobileResets {
                             off(prefs,"noTap","compactPlayer","prev","hideMini","noPip");
                             mobile(prefs,"jump","10");mobile(prefs,"marker","Red");
                             player.setVideoFlipEnabled(false);player.setBackgroundMode(PlayerData.BACKGROUND_MODE_DEFAULT);break;
-                        case "Playback speed":player.setSpeed(1f);break;
+                        case "Playback speed":
+                            player.setSpeed(1f);
+                            player.setSpeedPerChannelEnabled(true);
+                            break;
                         case "Video quality and audio":
                             PlayerTweaksData video=PlayerTweaksData.instance(host);
                             video.setHlsStreamsForced(false);

@@ -13,6 +13,18 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class PhoneDownloadsTest {
+    @Test public void restoredDownloadKeepsDurationAndDistinguishesEmptyFromUnavailable() throws Exception {
+        JSONObject data=new JSONObject().put("duration",120000L).put("segments",new org.json.JSONArray());
+        Video failed=PhoneDownloads.restoreVideo("abcdefghijk","test",data.put("available",false));
+        assertEquals(120000L,failed.getDurationMs());
+        assertFalse(failed.offlineSkipsAvailable);
+        Video empty=PhoneDownloads.restoreVideo("abcdefghijk","test",data.put("available",true));
+        assertTrue(empty.offlineSkipsAvailable);
+        assertTrue(empty.offlineSegments.isEmpty());
+        data.remove("duration");
+        assertEquals(-1L,PhoneDownloads.restoreVideo("abcdefghijk","test",data).getDurationMs());
+    }
+
     @Test public void audioLanguageAndOriginalTakePriorityOverItag(){
         int english=PhoneDownloads.audioRank("de","en (original)","en.4","140");
         assertTrue(PhoneDownloads.audioRank("de","de-DE (dubbed)","de-DE.10","139")>english);
@@ -22,6 +34,21 @@ public class PhoneDownloadsTest {
                 PhoneDownloads.audioRank("", "de (dubbed-auto)",null,"140"));
         assertTrue(PhoneDownloads.audioRank(null,null,null,"140")>
                 PhoneDownloads.audioRank(null,null,null,"139"));
+    }
+
+    @Test public void recoveryDistinguishesUnavailableStorageFromEmptyFolder()throws Exception{
+        File dir=temp.newFolder("interrupted");
+        PhoneDownloads.persist(dir,Video.from("abcdefghijk"),"A",720,true);
+        File saved=PhoneDownloads.requests(dir).get(0);
+        File unmounted=new File(dir,"unmounted");
+        assertNull(PhoneDownloads.requests(unmounted));
+        assertTrue(PhoneDownloads.paused(unmounted,"A").isEmpty());
+        assertNull(PhoneDownloads.readForRecovery(new File(unmounted,saved.getName())));
+        File staleMetadata=new File(saved.getPath()){
+            @Override public long length(){return 0;}
+        };
+        assertEquals(720,PhoneDownloads.readForRecovery(staleMetadata).getInt("height"));
+        assertTrue(saved.isFile());
     }
 
     @Test public void recoveredRequestsKeepQuality()throws Exception{

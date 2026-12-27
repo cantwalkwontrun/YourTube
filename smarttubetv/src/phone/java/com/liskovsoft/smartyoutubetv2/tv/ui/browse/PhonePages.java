@@ -137,7 +137,9 @@ final class PhonePages {
             }
         }
         if(current!=null){
-            if(current.number==number && current.query.equals(query) && current.samePlaylist(playlist))return current;
+            // Explicit History submissions rescan recent watches. Back restores the existing page.
+            if(number!=HistorySearch.PAGE && current.number==number && current.query.equals(query)
+                    && current.samePlaylist(playlist))return current;
             Page previous=parents.peek();
             // Clearing the Playlist tab's filter shows the same list as the tab itself.
             if(number==PLAYLIST_RESULTS && query.isEmpty() && tabs[2]!=null){
@@ -145,7 +147,7 @@ final class PhonePages {
                 if(current.number==PLAYLIST_RESULTS && previous==tabs[2])return current=parents.pop();
             }
             // Toggling the same search back to its previous scope restores those results.
-            if(!query.isEmpty() && query.equals(current.query) &&
+            if(!query.isEmpty() && !current.query.isEmpty() &&
                     (number==0 && current.number==PLAYLIST_RESULTS || number==PLAYLIST_RESULTS && current.number==0)){
                 if(previous!=null && previous.number==number && query.equals(previous.query))return current=parents.pop();
             }

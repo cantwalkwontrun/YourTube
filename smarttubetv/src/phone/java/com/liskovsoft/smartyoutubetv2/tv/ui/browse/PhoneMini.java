@@ -177,7 +177,7 @@ final class PhoneMini extends FrameLayout {
     }
     private void snap(boolean animate){
         float x=pip?0:left?dp(8):getWidth()-panel.getWidth()-dp(8);
-        float y=pip?0:top?insetTop+dp(8):getHeight()-insetBottom-panel.getHeight()-dp(8);
+        float y=pip?0:verticalPosition(getHeight(),panel.getHeight(),insetTop,insetBottom);
         // Layout passes from progress and metadata must not interrupt a corner snap.
         // Cache translations so a relayout in RTL still anchors to the physical corner.
         float tx=x-panel.getLeft(),ty=y-panel.getTop();
@@ -187,11 +187,15 @@ final class PhoneMini extends FrameLayout {
         if(animate && YourTubeMotion.enabled(this))panel.animate().translationX(tx).translationY(ty).setDuration(180).start();
         else {panel.setTranslationX(tx);panel.setTranslationY(ty);}
     }
+    private int verticalPosition(int height,int video,int start,int end){
+        int preferred=top?start+dp(8):height-end-video-dp(8);
+        return Math.max(0,Math.min(preferred,height-video));
+    }
     Rect destination(int width,int height,int start,int end){
         int card=Math.min(dp(270),Math.max(dp(166),Math.round(width*.535f)));
-        int video=Math.min(card*9/16,Math.max(dp(82),height-start-end-dp(16)));
+        int video=Math.min(height,Math.min(card*9/16,Math.max(dp(82),height-start-end-dp(16))));
         int x=left?dp(8):width-card-dp(8);
-        int y=top?start+dp(8):height-end-video-dp(8);
+        int y=verticalPosition(height,video,start,end);
         return new Rect(x,y,x+card,y+video);
     }
     @Override protected void onMeasure(int w,int h){

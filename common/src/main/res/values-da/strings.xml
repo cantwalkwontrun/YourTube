@@ -101,7 +101,7 @@
     <string name="player_show_remaining_time">Vis resterende tid i kontrollinjen</string>
     <string name="player_show_ending_time">Vis sluttid i kontrollinjen</string>
     <string name="open_channel_uploads">Åbn kanaluploads</string>
-    <string name="app_exit_shortcut">Afslut SmartTube</string>
+    <string name="app_exit_shortcut">Afslut YourTube</string>
     <string name="app_exit_none">Afslut ikke</string>
     <string name="app_double_back_exit">Dobbelttryk på tilbage</string>
     <string name="app_single_back_exit">Enkelt tryk på tilbage</string>
@@ -195,7 +195,7 @@
     <string name="content_block_sponsor">Sponsor</string>
     <string name="settings_general">Generelt</string>
     <string name="msg_done">Færdig</string>
-    <string name="msg_restart_app">Genstart venligst SmartTube for at anvende indstillingerne</string>
+    <string name="msg_restart_app">Genstart venligst YourTube for at anvende indstillingerne</string>
     <string name="settings_ui_scale">UI-skala</string>
     <string name="device_disconnected">Enheden \"%s\" er blevet afbrudt</string>
     <string name="dialog_remove_all_devices">Fjern alle enheder</string>
@@ -244,7 +244,7 @@
     <string name="player_seek_regular">Standard</string>
     <string name="player_seek_confirmation_pause">Med bekræftelse (pause, mens du spoler)</string>
     <string name="player_seek_confirmation_play">Med bekræftelse (afspil, mens du spoler)</string>
-    <string name="finish_on_disconnect">Luk SmartTube efter at have afbrudt telefonen/tabletten</string>
+    <string name="finish_on_disconnect">Luk YourTube efter at have afbrudt telefonen/tabletten</string>
     <string name="update_error">Opdateringsfejl</string>
     <string name="disable_screensaver">Deaktiver pauseskærm</string>
     <string name="unlock_high_bitrate_audio_formats">Lås op for høj bitrate på mp4a-formater</string>
@@ -282,11 +282,11 @@
     <string name="disable_stream_buffer">Deaktiver buffer på streams</string>
     <string name="enter_master_password">Indtast global adgangskode</string>
     <string name="enable_master_password">Aktivér global adgangskode</string>
-    <string name="enable_voice_search_desc">Den officielle app erstattes med en såkaldt \"bro\", som videresender globale søgeforespørgsler til SmartTube.</string>
-    <string name="select_channel_section">Åbn tilsvarende sektion, når SmartTube startes fra en sektion i Android TV-launcheren. </string>
-    <string name="msg_player_error_video_source">Video-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i SmartTube.</string>
-    <string name="msg_player_error_audio_source">Lyd-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i SmartTube.</string>
-    <string name="msg_player_error_subtitle_source">Undertekst-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i SmartTube.</string>
+    <string name="enable_voice_search_desc">Den officielle app erstattes med en såkaldt \"bro\", som videresender globale søgeforespørgsler til YourTube.</string>
+    <string name="select_channel_section">Åbn tilsvarende sektion, når YourTube startes fra en sektion i Android TV-launcheren. </string>
+    <string name="msg_player_error_video_source">Video-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i YourTube.</string>
+    <string name="msg_player_error_audio_source">Lyd-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i YourTube.</string>
+    <string name="msg_player_error_subtitle_source">Undertekst-URL virker ikke, ellers er enhedens ur forkert.\nDette er normalt en fejl i YourTube.</string>
     <string name="description_not_found">Beskrivelse ikke fundet</string>
     <string name="proxy_port_hint">Proxyport</string>
     <string name="proxy_host_hint">Proxyvært eller IP</string>
@@ -325,7 +325,7 @@
     <string name="playback_notifications_fix">Deaktiver afspilningsnotifikationer</string>
     <string name="amlogic_fix_desc">Rettelse til fald i billedfrekvens på Amlogic-baserede enheder.</string>
     <string name="amlogic_fix">Rettelse til Amlogic 1080p\@60fps</string>
-    <string name="tunneled_video_playback_desc">Afspil videoer direkte til displayet uden, at SmartTube behandler den. Det giver bedre lyd- og billedsynkronisering samt jævnere afspilning. Bemærk: Pause fungerer muligvis ikke korrekt!</string>
+    <string name="tunneled_video_playback_desc">Afspil videoer direkte til displayet uden, at YourTube behandler den. Det giver bedre lyd- og billedsynkronisering samt jævnere afspilning. Bemærk: Pause fungerer muligvis ikke korrekt!</string>
     <string name="tunneled_video_playback">Tunnelet videoafspilning (kræver Android 5+)</string>
     <string name="action_video_info">Videobeskrivelse</string>
     <string name="disable_ok_long_press_desc">Beregnet til defekte fjernbetjeninger, hvor OK-knappen ikke fungerer ordentligt</string>
@@ -361,7 +361,7 @@
     <string name="enter_value">Indtast en ikke-tom værdi</string>
     <string name="lb_playback_controls_skip_next">Spring næste over</string>
     <string name="alt_presets_behavior">Alternativ adfærd for forudindstillinger (begræns båndbredde) </string>
-    <string name="alt_presets_behavior_desc">SmartTube vil forsøge at opretholde båndbredden svarende til den valgte forudindstilling i stedet for at matche mellem opløsning, FPS og codec.</string>
+    <string name="alt_presets_behavior_desc">YourTube vil forsøge at opretholde båndbredden svarende til den valgte forudindstilling i stedet for at matche mellem opløsning, FPS og codec.</string>
     <string name="disable_vsync">Deaktiver VSync</string>
     <string name="disable_vsync_desc">Denne indstilling deaktiverer synkronisering af frames med skærmens vertikale signal. Dette kan forbedre ydeevnen på low-end enheder ved at frigøre CPU-ressourcer.</string>
     <string name="skip_codec_profile_check">Spring codec-tjek over</string>
@@ -519,7 +519,7 @@
     <string name="pitch_effect">Pitch-effekt</string>
     <string name="fullscreen_mode">Fuldskærmstilstand (uden systembjælker)</string>
     <string name="pinned_channel_rows">Vis fastgjorte kanaler som rækker</string>
-    <string name="prefer_ipv4_desc">Kan løse problemer, når SmartTube slet ikke virker.\nBemærk: Kan forårsage frysninger og nedbrud (især på Android 8-enheder eller Dune HD).</string>
+    <string name="prefer_ipv4_desc">Kan løse problemer, når YourTube slet ikke virker.\nBemærk: Kan forårsage frysninger og nedbrud (især på Android 8-enheder eller Dune HD).</string>
     <string name="local_backup">Lokal sikkerhedskopiering</string>
     <string name="repeat_mode_reverse_list">Afspil playliste eller kanalvideoer i omvendt rækkefølge</string>
     <string name="player_global_focus_desc">Denne funktion påvirker, hvilken knap får fokus, når man navigerer mellem rækker af afspillerknapper.</string>

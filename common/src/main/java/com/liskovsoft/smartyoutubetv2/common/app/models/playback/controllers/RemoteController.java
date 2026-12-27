@@ -973,6 +973,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                         video.playlistIndex = positionOnly ? command.getPlaylistIndex() :
                                 mSenderQueue.updatePosition(video.videoId, video.playlistIndex, changed,
                                         order, command.getPlaylistIndex(), command.getVideoId());
+                        if (discardOldTail(video, changed, getCastQueueIds(video.videoId, video.playlistIndex))
+                                && getPlayer() != null && getPlayer().isEngineInitialized()) {
+                            getController(SuggestionsController.class).refreshPlaybackQueue();
+                        }
                         saveResume();
                         traceCast("accepted_queue","changedList="+changed+" engineReady="+
                                 (getPlayer()!=null && getPlayer().isEngineInitialized()));
@@ -1213,6 +1217,15 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         return getVideo() != null && getPlayer() != null && getPlayer().isEngineInitialized();
     }
 
+    // Never advance into a previous list while the sender's new list metadata is pending.
+    static boolean discardOldTail(Video current, boolean changed, String[] senderOrder) {
+        if (!changed || senderOrder != null) return false;
+        current.nextMediaItem = null;
+        Playlist queue = Playlist.instance();
+        if (queue.getCurrent() == current) queue.removeAllAfterCurrent();
+        return true;
+    }
+
     private void openNewVideo(Video newVideo, long start, Boolean play) {
         Utils.removeCallbacks(mConfirmPause);
         if (newVideo != null && newVideo.videoId != null && getVideo() != null && newVideo.videoId.equals(getVideo().videoId) &&
@@ -1224,12 +1237,13 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 Video current = getVideo();
                 current.playlistId = null;
                 current.playlistInfo = null;
+                boolean changed = !android.text.TextUtils.equals(current.remotePlaylistId, newVideo.remotePlaylistId);
                 current.remotePlaylistId = newVideo.remotePlaylistId;
                 current.playlistIndex = newVideo.playlistIndex;
                 current.playlistParams = null;
                 current.isRemote = true;
-                if (current.remotePlaylistId == null && getCastQueueIds(current.videoId, current.playlistIndex) == null) {
-                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().removeAllAfterCurrent();
+                if (discardOldTail(current, changed || current.remotePlaylistId == null,
+                        getCastQueueIds(current.videoId, current.playlistIndex))) {
                     getController(SuggestionsController.class).refreshPlaybackQueue();
                 }
                 getController(SuggestionsController.class).loadSuggestions(current);

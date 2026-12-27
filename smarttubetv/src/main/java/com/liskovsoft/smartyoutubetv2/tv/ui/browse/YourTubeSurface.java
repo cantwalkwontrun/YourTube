@@ -112,7 +112,7 @@ final class YourTubeSurface extends LinearLayout {
             }).setNegativeButton("Close",null).show();
     }
     private boolean hasNextPage() {
-        for (VideoGroup group:groups) if (!TextUtils.isEmpty(group.getNextPageKey())) return true;
+        for (VideoGroup group:groups) if (presenter.canLoadHomePage(group)) return true;
         return false;
     }
     private boolean waitingForHome, redrawPending, revealing, changingSection;
@@ -384,15 +384,33 @@ final class YourTubeSurface extends LinearLayout {
         view.setClipToOutline(true);
         return view;
     }
-    private final Map<ImageView,String> artworkUrls=new WeakHashMap<>();
+    // A cast panel rebinds the same views every 1.5 seconds, even when the image failed.
+    static final class ArtworkAttempt {
+        String key;
+        int attempts;
+        long retryAt;
+        boolean shouldLoad(String next,boolean displayed,long now){
+            if(attempts>0 && java.util.Objects.equals(key,next)){
+                if(displayed || attempts>=3 || now<retryAt)return false;
+            }else{
+                key=next;
+                attempts=0;
+            }
+            retryAt=now+(attempts==0?5000:15000);
+            attempts++;
+            return true;
+        }
+    }
+    private final Map<ImageView,ArtworkAttempt> artworkUrls=new WeakHashMap<>();
     private void load(ImageView image, String url) {
         load(image,url,null);
     }
     private void load(ImageView image, String url, String fallback) {
         if (host.isFinishing() || host.isDestroyed()) return;
         String key=fallback==null ? url : url+"\n"+fallback;
-        if (key!=null && TextUtils.equals(artworkUrls.get(image),key) && image.getDrawable()!=null) return;
-        artworkUrls.put(image,key);
+        ArtworkAttempt attempt=artworkUrls.get(image);
+        if(attempt==null){attempt=new ArtworkAttempt();artworkUrls.put(image,attempt);}
+        if(!attempt.shouldLoad(key,image.getDrawable()!=null,android.os.SystemClock.elapsedRealtime()))return;
         com.bumptech.glide.RequestManager manager=Glide.with(host);
         com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request=manager.load(url).centerCrop();
         // Tie both loads to the same target so recycling a card also cancels the fallback.
@@ -1442,7 +1460,7 @@ final class YourTubeSurface extends LinearLayout {
             badge.setBackground(box(0xdf080808,5,0));
             badge.setPadding(px(5),px(2),px(5),px(2));
             FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT,Gravity.BOTTOM|Gravity.END);
-            corner.setMargins(0,0,px(7),px(7));
+            corner.setMargins(0,0,px(7),px(11));
             frame.addView(badge,corner);
             watched.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
             frame.addView(watched,new FrameLayout.LayoutParams(MATCH_PARENT,px(8),Gravity.BOTTOM));
@@ -1481,6 +1499,7 @@ final class YourTubeSurface extends LinearLayout {
             boolean library=libraryPage();
             boolean scroll=library && style.isCardTextAutoScrollEnabled() && YourTubeMotion.enabled(this);
             int titleLines=library && style.isCardMultilineTitleEnabled()?Math.max(2,Math.min(5,style.getCardTitleLinesNum())):1;
+            if (!library && presenter.isHomeSection()) titleLines=2;
             int infoLines=library && !v.hasVideo() && style.isCardMultilineSubtitleEnabled()?2:1;
             formatLine(title,titleLines,8,scroll);
             formatLine(channel,infoLines,3,scroll);
@@ -1499,11 +1518,11 @@ final class YourTubeSurface extends LinearLayout {
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
                     HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);
-            float progress = TextUtils.isEmpty(v.videoId)?0:options.progress(v);
-            watched.setVisibility(options.markers && progress>0 ? VISIBLE : GONE);
+            float progress = !options.markers || TextUtils.isEmpty(v.videoId)?0:options.progress(v);
+            watched.setVisibility(progress>0 ? VISIBLE : GONE);
             watched.setProgress(Math.round(progress));
             setContentDescription(HomeLayoutPolicy.describe(title.getText(),v.hasVideo() ? meta.description() : channel.getText(),badge.getText(),
-                    options.markers ? Math.round(progress) : 0));
+                    Math.round(progress)));
         }
     }
     private boolean measuringGrid;

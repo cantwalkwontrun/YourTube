@@ -90,6 +90,34 @@ public class PhoneDataIntegrityTest {
         return hold;
     }
 
+    @Test public void failedRefreshReleasesStatusBeforeShowingFeedback() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(app);
+        Video video=Video.from("sbtest12345");
+        video.playDownload=true;
+        video.downloadOwner=DownloadStore.owner();
+        File dir=DownloadStore.directory(app,video.downloadOwner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        // Fail on local metadata before reaching the network.
+        File meta=new File(dir,video.videoId+".json");
+        try(FileWriter out=new FileWriter(meta)){out.write("{");}
+        int[] callbacks={0};
+        java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
+        try{
+            PhoneDownloads.refresh(app,video,()->{
+                assertEquals(0,PhoneDownloads.statusMessage());
+                callbacks[0]++;
+            });
+            PhoneDownloads.refresh(app,video,()->fail("A busy duplicate must not start"));
+            assertEquals("Updating SponsorBlock…",app.getString(PhoneDownloads.statusMessage()));
+        }finally{hold.countDown();}
+        drainDownloads("WORK");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1,callbacks[0]);
+        assertEquals(0,PhoneDownloads.statusMessage());
+        assertEquals(1,meta.length());
+    }
+
     @Test public void offlineLaunchPreservesRequestButCleansCompletedPairs() throws Exception {
         Application c=RuntimeEnvironment.getApplication();
         GlobalPreferences.instance(c);

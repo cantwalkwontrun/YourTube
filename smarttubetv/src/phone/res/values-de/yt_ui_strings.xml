@@ -1,5 +1,10 @@
 <resources>
-    <string name="yt_ui_downloading">"Download läuft%1$s"</string>
+    <string name="yt_offline_refreshing_skips">SponsorBlock wird aktualisiert…</string>
+    <string name="yt_offline_repairing">Download wird repariert…</string>
+    <string name="yt_offline_deleting">Download wird gelöscht…</string>
+    <string name="yt_offline_cancelling">Download wird abgebrochen…</string>
+    <string name="yt_offline_skips_updated">Offline-Segmente für SponsorBlock aktualisiert</string>
+    <string name="yt_offline_skips_failed">Aktualisierung fehlgeschlagen. Die bisherigen Segmente bleiben erhalten.</string>
     <string name="yt_ui_times">"%1$s / %2$s"</string>
     <string name="yt_channel_more">…mehr</string>
     <string name="yt_channel_subscribed">Abonniert</string>

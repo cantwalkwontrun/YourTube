@@ -92,6 +92,7 @@ public final class PhoneCastService extends Service {
         private int button;
         private PendingIntent buttonTap;
         private int queuePosition=-1;
+        private long queueRevision=-1;
         final MediaSession session;
         private final PendingIntent details;
         private final String detailsAction=BrowseActivity.CAST_DETAILS+buttonIdentity;
@@ -205,7 +206,10 @@ public final class PhoneCastService extends Service {
             if(!session.isActive())session.setActive(true);
             int action=legacyButton(Build.VERSION.SDK_INT,next);
             int positionInQueue=reply.optInt("queuePosition",-1);
-            boolean changedButton=button!=action || action!=0 && (changed || positionInQueue!=queuePosition);
+            long revision=reply.optLong("revision",-1);
+            boolean changedButton=button!=action || action!=0 &&
+                    (changed || positionInQueue!=queuePosition || revision!=queueRevision);
+            queueRevision=revision;
             if(changedButton)cancelButton();
             queuePosition=positionInQueue;
             button=action;

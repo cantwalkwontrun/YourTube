@@ -27,7 +27,7 @@ final class PhoneDescription {
     private final Runnable channel,subscribe;
     private final boolean subscribed;
     private final CompositeDisposable requests=new CompositeDisposable();
-    private static final int MUTED=0xffaaaaaa, PANEL=0xff302519;
+    private static final int MUTED=0xffaaaaaa, PANEL=0xff272727;
 
     private ScrollView scroll;
     private PhoneTranscript.Request transcript;
@@ -152,7 +152,7 @@ final class PhoneDescription {
         bg.setStroke(dp(1),0xff515151);
         view.setBackground(bg);
         view.setGravity(Gravity.CENTER);
-        view.setMinHeight(dp(40));
+        view.setMinHeight(dp(48));
         view.setPadding(dp(14),dp(6),dp(14),dp(6));
         view.setOnClickListener(v->click.run());
         PhoneMotion.responsive(view);
@@ -424,7 +424,7 @@ final class PhoneDescription {
                 choice.setContentDescription(subscribed?"Subscribed, subscription options":"Subscribe");
                 choice.setBackground(panel(0xff272727,24));
                 choice.setOnClickListener(v->{dialog.dismiss();subscribe.run();});
-                creator.addView(choice,dp(52),dp(44));
+                creator.addView(choice,dp(52),dp(48));
             }
             block(creator);
             HorizontalScrollView links=new HorizontalScrollView(host);

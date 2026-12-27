@@ -145,11 +145,22 @@ public class SettingsSurfaceTest {
         assertEquals(1,surface.cards.size());
         android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
         View recycled=grid.getAdapter().getView(0,null,grid);
+        android.widget.TextView title=org.robolectric.util.ReflectionHelpers.getField(recycled,"title");
+        assertEquals(2,title.getMaxLines());
         item.title="Changed";
         grid.getAdapter().getView(0,recycled,grid);
         assertTrue(recycled.getContentDescription().toString().contains("Changed"));
         fragment.updateSection(empty);
         assertTrue(fragment.isEmpty());
+    }
+
+    @Test public void failedArtworkRetriesAreBoundedAndNewKeysLoadImmediately(){
+        YourTubeSurface.ArtworkAttempt art=new YourTubeSurface.ArtworkAttempt();
+        int requests=0;
+        for(long now=0;now<60000;now+=1500)if(art.shouldLoad("one",false,now))requests++;
+        assertEquals(3,requests);
+        assertTrue(art.shouldLoad("two",false,60000));
+        assertFalse(art.shouldLoad("two",true,90000));
     }
 
     @Test public void filteredHomeOffersMorePagesEvenAfterAutomaticPagingStops() {
@@ -388,6 +399,19 @@ public class SettingsSurfaceTest {
         assertFalse(new FeedOptions(surface.host).showDate);
     }
 
+    @Test public void blankSettingsSearchFocusesTheFirstAction(){
+        assertTrue(panel.search.requestFocus());
+        assertTrue(panel.search.performClick());
+        android.app.Dialog dialog=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        android.widget.EditText edit=(android.widget.EditText)dialog.getCurrentFocus();
+        edit.setText("   ");
+        dialog.findViewById(android.R.id.button1).performClick();
+        org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
+        assertEquals("",panel.query);
+        assertNotNull(panel.rows.findFocus());
+        assertTrue(panel.rows.findFocus().isClickable());
+    }
+
     @Test public void backRestoresSearchPreferenceFocus() {
         View search=panel.rows.findViewWithTag("Search/Search preferences");
         assertNotNull(search);
@@ -597,6 +621,28 @@ public class SettingsSurfaceTest {
         layout(surface);
     }
 
+    @Test public void groupAndOptionSearchFocusesTheOptionWithoutSelectingIt() {
+        panel.query="Choice Third";
+        int[] picks={0};
+        panel.pages.open(new SettingsItem("Sample",()->{
+            AppDialogPresenter p=AppDialogPresenter.instance(surface.host);
+            p.appendSingleSwitch(UiOptionItem.from("Enabled",o->{},false));
+            p.appendRadioCategory("Choice",java.util.Arrays.asList(
+                    UiOptionItem.from("First",o->picks[0]++,false),
+                    UiOptionItem.from("Second",o->picks[0]++,true),
+                    UiOptionItem.from("Third",o->picks[0]++,false)));
+            p.showDialog("Sample");
+        }));
+        layout(surface);
+        assertEquals("Sample/Choice",panel.rows.findFocus().getTag());
+        assertTrue(panel.rows.findFocus().performClick());
+        layout(surface);
+        assertEquals("Choice/Third",panel.rows.findFocus().getTag());
+        checkRadio("Second",true);
+        checkRadio("Third",false);
+        assertEquals(0,picks[0]);
+    }
+
     @Test public void inheritedPickersApplyOnceAndRestoreTheirParent() {
         panel.query="Choice";
         boolean[] enabled={false};
@@ -766,7 +812,7 @@ public class SettingsSurfaceTest {
     }
 
     @Test public void pairingSearchLeadsToYourTubeCodesBeforeOtherAppsOrBackups() {
-        for (String term : new String[]{"TV code","Link with TV code","QR code","scan","pair phone"}) {
+        for (String term : new String[]{"TV code","Link with TV code","QR code","scan","pair phone","pairing code","phone pairing","link devices","connect a phone","connect tablet"}) {
             panel.query=term;
             panel.refresh();
             layout(surface);

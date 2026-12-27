@@ -1,5 +1,10 @@
 <resources>
-    <string name="yt_ui_downloading">"Downloading%1$s"</string>
+    <string name="yt_offline_refreshing_skips">Updating SponsorBlock…</string>
+    <string name="yt_offline_repairing">Repairing download…</string>
+    <string name="yt_offline_deleting">Deleting download…</string>
+    <string name="yt_offline_cancelling">Cancelling download…</string>
+    <string name="yt_offline_skips_updated">Offline SponsorBlock segments updated</string>
+    <string name="yt_offline_skips_failed">Could not refresh segments. Previous skips kept.</string>
     <string name="yt_ui_times">"%1$s / %2$s"</string>
     <string name="yt_ui_segment_times" translatable="false">%1$s%2$s</string>
     <string name="yt_channel_more">…more</string>

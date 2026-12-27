@@ -153,6 +153,20 @@ public class PhonePagesTest {
         assertFalse(nav.hasParent());
     }
 
+    @Test public void resubmittingHistoryRefreshesWithoutAddingAnotherBackStep(){
+        PhonePages nav=new PhonePages();
+        PhonePages.Page history=nav.visit(3,"");
+        PhonePages.Page first=nav.visit(HistorySearch.PAGE,"clip");
+        first.searched=true;
+        nav.visit(6,"");
+        assertSame(first,nav.back(0));
+        PhonePages.Page refreshed=nav.visit(HistorySearch.PAGE,"clip");
+        assertNotSame(first,refreshed);
+        assertFalse(refreshed.searched);
+        assertSame(history,nav.back(0));
+        assertFalse(nav.hasParent());
+    }
+
     @Test public void inlineSearchRefinementsReturnToOriginalFeed(){
         for(int scope:new int[]{0,HistorySearch.PAGE,PhonePages.PLAYLIST_RESULTS}){
             PhonePages nav=new PhonePages();
@@ -203,6 +217,17 @@ public class PhonePagesTest {
             }
             assertSame(origin,pages.back(0));
             assertFalse(pages.hasParent());
+        }
+    }
+
+    @Test public void switchingBackToAnEditedSearchRestoresItsOriginalResults(){
+        for(int scope:new int[]{0,PhonePages.PLAYLIST_RESULTS}){
+            PhonePages pages=new PhonePages();
+            PhonePages.Page origin=pages.visit(0,"");
+            PhonePages.Page original=pages.visit(scope,"first");
+            pages.visit(scope==0?PhonePages.PLAYLIST_RESULTS:0,"second");
+            assertSame(original,pages.visit(scope,"first"));
+            assertSame(origin,pages.back(0));
         }
     }
 

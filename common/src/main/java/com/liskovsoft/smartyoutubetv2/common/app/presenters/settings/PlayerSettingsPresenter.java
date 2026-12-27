@@ -235,7 +235,8 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
                 {R.string.playback_settings, PlayerTweaksData.PLAYER_BUTTON_HIGH_QUALITY}
         }) {
             int button = pair[1];
-            boolean shared = button == PlayerTweaksData.PLAYER_BUTTON_PREVIOUS ||
+            boolean shared = button == PlayerTweaksData.PLAYER_BUTTON_VIDEO_INFO ||
+                    button == PlayerTweaksData.PLAYER_BUTTON_PREVIOUS ||
                     button == PlayerTweaksData.PLAYER_BUTTON_PLAY_PAUSE ||
                     button == PlayerTweaksData.PLAYER_BUTTON_NEXT ||
                     button == PlayerTweaksData.PLAYER_BUTTON_SUBTITLES;

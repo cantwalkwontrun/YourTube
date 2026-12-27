@@ -90,6 +90,7 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
         // Destroy the cache only (!) when user pressed back (e.g. wants to explicitly kill the activity)
         // Otherwise keep the cache to easily restore in case activity is killed by the system.
         mChannelId = null;
+        mChannel = null;
         mPendingGroups.clear();
         disposeActions();
     }
@@ -143,10 +144,18 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
 
     public void openChannel(Video item) {
         mChannel = item;
-        extractChannelId(item, this::openChannel);
+        extractChannelId(item, id -> {
+            if (mChannel == item) openResolvedChannel(id);
+        });
     }
 
     public void openChannel(String channelId) {
+        if (channelId == null) return;
+        if (mChannel != null && !channelId.equals(mChannel.channelId)) mChannel = null;
+        openResolvedChannel(channelId);
+    }
+
+    private void openResolvedChannel(String channelId) {
         if (channelId == null) {
             return;
         }

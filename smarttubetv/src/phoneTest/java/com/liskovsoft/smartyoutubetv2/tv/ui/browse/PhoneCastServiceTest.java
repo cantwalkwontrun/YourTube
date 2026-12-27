@@ -241,6 +241,10 @@ public class PhoneCastServiceTest {
         assertFalse(Shadows.shadowOf(original).isCanceled());
         assertTrue(route.update(reply.put("queuePosition",2)));
         assertTrue(Shadows.shadowOf(original).isCanceled());
+        android.app.PendingIntent replaced=castCard().actions[0].actionIntent;
+        assertTrue(route.update(reply.put("revision",7)));
+        assertTrue(Shadows.shadowOf(replaced).isCanceled());
+        assertFalse(route.update(reply.put("revision",7)));
         android.app.PendingIntent repeated=castCard().actions[0].actionIntent;
         video.put("id","zyxwvutsrqp");
         assertTrue(route.update(reply));

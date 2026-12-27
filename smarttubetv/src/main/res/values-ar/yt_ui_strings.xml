@@ -27,4 +27,6 @@
     <string name="yt_ui_profile">"%1$s   ‹"</string>
     <string name="yt_ui_refreshing">"جارٍ التحديث…"</string>
     <string name="yt_ui_refresh">"تحديث الخلاصة"</string>
+    <string name="yt_cast_connecting">جارٍ الاتصال بجهاز %1$s</string>
+    <string name="yt_cast_options">خيارات</string>
 </resources>

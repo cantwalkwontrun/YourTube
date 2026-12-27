@@ -1,8 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.*;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import android.view.*;
 import android.widget.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -23,6 +26,79 @@ public class PhoneResizeTest {
         ctor.setAccessible(true);screen=ctor.newInstance(host);feed=(ViewGroup)field("feed");
     }
     Object field(String name)throws Exception{Field f=PhoneScreen.class.getDeclaredField(name);f.setAccessible(true);return f.get(screen);}
+    @Test public void notificationUnlockKeepsPlaybackUntilRealForegroundReturn() {
+        host.setContentView(screen);
+        android.os.PowerManager power=host.getSystemService(android.os.PowerManager.class);
+        KeyguardManager guard=host.getSystemService(KeyguardManager.class);
+        boolean[] ready={true};
+        PlaybackView view=(PlaybackView)Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+            new Class[]{PlaybackView.class},(proxy,method,args)->{
+                switch(method.getName()){
+                    case "getPlayWhenReady": return ready[0];
+                    case "setPlayWhenReady": ready[0]=(Boolean)args[0];return null;
+                    case "isEngineInitialized": case "isEngineBlocked": return true;
+                    default: return method.getReturnType()==boolean.class?false:null;
+                }
+            });
+        PlaybackPresenter presenter=PlaybackPresenter.instance(host);
+        presenter.setView(view);
+        try{
+            Shadows.shadowOf(power).setIsInteractive(false);
+            assertTrue(PhoneScreen.keepOnLock(host));
+            Shadows.shadowOf(power).setIsInteractive(true);
+            Shadows.shadowOf(guard).setKeyguardLocked(true);
+            assertTrue(PhoneScreen.keepOnLock(host));
+            Shadows.shadowOf(guard).setKeyguardLocked(false);
+            PhoneScreen.resumed(host);
+            assertTrue("unfocused stop after unlock",PhoneScreen.keepOnLock(host));
+            assertFalse("one transition only",PhoneScreen.keepOnLock(host));
+
+            Shadows.shadowOf(guard).setKeyguardLocked(true);
+            assertTrue(PhoneScreen.keepOnLock(host));
+            view.setPlayWhenReady(false);
+            Shadows.shadowOf(guard).setKeyguardLocked(false);
+            PhoneScreen.resumed(host);
+            assertFalse(PhoneScreen.keepOnLock(host));
+            assertFalse(view.getPlayWhenReady());
+            view.setPlayWhenReady(true);
+
+            org.robolectric.util.ReflectionHelpers.setField(screen,"mini",new PhoneMini(host,()->{}));
+            Shadows.shadowOf(guard).setKeyguardLocked(true);
+            screen.onWindowFocusChanged(false);
+            Shadows.shadowOf(guard).setKeyguardLocked(false);
+            PhoneScreen.stopped(host,true);
+            assertTrue(view.getPlayWhenReady());
+
+            Shadows.shadowOf(guard).setKeyguardLocked(true);
+            PhoneScreen.stopped(host,false);
+            Shadows.shadowOf(guard).setKeyguardLocked(false);
+            screen.onWindowFocusChanged(true);
+            PhoneScreen.stopped(host,true);
+            assertFalse("normal Home still pauses",view.getPlayWhenReady());
+            PhoneScreen.resumed(host);
+            assertFalse("never restart paused audio",view.getPlayWhenReady());
+        }finally{
+            presenter.setView(null);
+            Shadows.shadowOf(power).setIsInteractive(true);
+            Shadows.shadowOf(guard).setKeyguardLocked(false);
+        }
+    }
+    @Test public void downloadsRootBackNeverOpensHiddenHome() throws Exception {
+        host.setContentView(screen);
+        PhoneTabs tabs=new PhoneTabs("7");
+        org.robolectric.util.ReflectionHelpers.setField(screen,"navigation",tabs);
+        org.robolectric.util.ReflectionHelpers.setField(screen,"page",PhoneTabs.DOWNLOADS);
+        PhonePages pages=(PhonePages)field("pages");
+        PhonePages.Page origin=pages.visit(PhoneTabs.DOWNLOADS,"");
+        Method toolbar=PhoneScreen.class.getDeclaredMethod("downloadsToolbar");
+        toolbar.setAccessible(true);
+        toolbar.invoke(screen);
+        assertFalse(PhoneScreen.back(host));
+        ((ViewGroup)field("header")).getChildAt(0).performClick();
+        assertSame(origin,pages.current);
+        assertFalse(pages.hasParent());
+    }
+
     Video sample(int i){
         Video v=Video.from(String.format(Locale.ROOT,"v%010d",i));
         v.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
@@ -33,6 +109,72 @@ public class PhoneResizeTest {
         item.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         item.layout(0,0,width,item.getMeasuredHeight());
     }
+    @Test public void sponsorRefreshSurvivesDownloadListRebuilds() throws Exception {
+        Map<String,PhoneDownloads.Job> jobs=org.robolectric.util.ReflectionHelpers.getStaticField(PhoneDownloads.class,"active");
+        String owner=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.owner()+":";
+        Method render=PhoneScreen.class.getDeclaredMethod("filterDownloads");
+        render.setAccessible(true);
+        try{
+            jobs.put(owner+"repair",PhoneDownloads.Job.REPAIR);
+            jobs.put(owner+"refresh1",PhoneDownloads.Job.SPONSOR);
+            jobs.put(owner+"refresh2",PhoneDownloads.Job.SPONSOR);
+            jobs.put(owner+"automatic",PhoneDownloads.Job.DETAILS);
+            jobs.put(owner+"transfer",PhoneDownloads.Job.DOWNLOAD);
+            jobs.put("foreign:refresh",PhoneDownloads.Job.SPONSOR);
+            for(String key:new String[]{"refresh1","refresh2"}){
+                render.invoke(screen);
+                TextView status=(TextView)field("transfer");
+                assertEquals("Active refresh must be visible before the next poll",View.VISIBLE,status.getVisibility());
+                assertEquals("Updating SponsorBlock…",status.getText().toString());
+                jobs.remove(owner+key);
+            }
+            render.invoke(screen);
+            assertEquals("Repairing download…",((TextView)field("transfer")).getText().toString());
+            jobs.remove(owner+"repair");
+            render.invoke(screen);
+            assertEquals(View.GONE,((TextView)field("transfer")).getVisibility());
+            jobs.remove(owner+"automatic");
+            render.invoke(screen);
+            assertEquals(View.GONE,((TextView)field("transfer")).getVisibility());
+        }finally{
+            for(String key:new String[]{"refresh1","refresh2","automatic","transfer","repair"})jobs.remove(owner+key);
+            jobs.remove("foreign:refresh");
+        }
+    }
+
+    @Test @Config(qualifiers="de-w280dp-h570dp-port-mdpi")
+    public void germanSponsorRefreshFitsLargeText() throws Exception {
+        verifyRefreshLabel("SponsorBlock wird aktualisiert…");
+    }
+    @Test @Config(qualifiers="ar-w280dp-h570dp-port-mdpi")
+    public void arabicSponsorRefreshFitsLargeText() throws Exception {
+        verifyRefreshLabel("جارٍ تحديث SponsorBlock…");
+    }
+    private void verifyRefreshLabel(String expected) throws Exception {
+        Map<String,PhoneDownloads.Job> jobs=org.robolectric.util.ReflectionHelpers.getStaticField(PhoneDownloads.class,"active");
+        String key=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.owner()+":refreshTest";
+        jobs.put(key,PhoneDownloads.Job.SPONSOR);
+        try{
+            Method render=PhoneScreen.class.getDeclaredMethod("filterDownloads");
+            render.setAccessible(true);
+            render.invoke(screen);
+            TextView status=(TextView)field("transfer");
+            status.setTextSize(34);
+            measure((View)status.getParent(),260);
+            assertEquals(expected,status.getText().toString());
+            assertTrue(status.getHeight()>=48);
+            assertTrue(status.getLayout().getHeight()<=status.getHeight()-status.getPaddingTop()-status.getPaddingBottom());
+            assertNull(status.getEllipsize());
+            Method bind=PhoneScreen.class.getDeclaredMethod("bindDownloadStatus");
+            bind.setAccessible(true);
+            bind.invoke(screen);
+            assertFalse(status.isLayoutRequested());
+            jobs.remove(key);
+            bind.invoke(screen);
+            assertEquals(View.GONE,status.getVisibility());
+        }finally{jobs.remove(key);}
+    }
+
     @Test public void browseTabsKeepTouchTargetsWithOptionalDestinations()throws Exception{
         Field navigation=PhoneScreen.class.getDeclaredField("navigation");
         navigation.setAccessible(true);navigation.set(screen,new PhoneTabs("0,11,1,13,12"));
@@ -49,6 +191,60 @@ public class PhoneResizeTest {
             assertTrue(nav.getChildAt(i).getWidth()>=48 && nav.getChildAt(i).getHeight()>=48);
         }
     }
+    @Test public void allEightTabsKeepTouchTargetsAndRevealSelection()throws Exception{
+        Field navigation=PhoneScreen.class.getDeclaredField("navigation");
+        navigation.setAccessible(true);
+        navigation.set(screen,new PhoneTabs("0,1,2,3,7,11,12,13"));
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);
+        page.setInt(screen,PhoneTabs.TRENDING);
+        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");tabs.setAccessible(true);tabs.invoke(screen);
+        HorizontalScrollView strip=(HorizontalScrollView)field("navStrip");
+        ViewGroup nav=(ViewGroup)field("nav");
+        for(int width:new int[]{320,720,360}){
+            strip.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(52,View.MeasureSpec.EXACTLY));
+            strip.layout(0,0,width,52);
+            assertEquals(8,nav.getChildCount());
+            for(int i=0;i<8;i++)assertTrue(nav.getChildAt(i).getWidth()>=48);
+            assertTrue(nav.getChildAt(7).isSelected());
+            assertTrue(nav.getChildAt(7).getBackground() instanceof android.graphics.drawable.ColorDrawable);
+            assertTrue(nav.getChildAt(7).getRight()<=strip.getScrollX()+width);
+        }
+    }
+
+    @Test public void watchOnTvGivesDirectCodeEntryAndTracksPairing()throws Exception{
+        MobileSettingsPages panel=new MobileSettingsPages(host);
+        Field settings=PhoneScreen.class.getDeclaredField("settingsPages");
+        settings.setAccessible(true);
+        settings.set(screen,panel);
+        panel.root(new FrameLayout(host));
+        try{
+            Method tv=PhoneScreen.class.getDeclaredMethod("watchOnTV");tv.setAccessible(true);
+            tv.invoke(screen);
+            View decor=panel.getWindow().getDecorView();
+            TextView options=decor.findViewWithTag("pairing-options");
+            assertEquals("Pairing options",options.getText());
+            ArrayList<View> rows=new ArrayList<>();
+            decor.findViewsWithText(rows,RemoteSetup.TV_CODE,View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(1,rows.size());
+            ((View)rows.get(0).getParent()).performClick();
+            Dialog number=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotSame(panel,number);
+            assertTrue(number.isShowing());
+            number.dismiss();
+            NearbyLink.wifiPrefs(host).edit().putString("peer","fixture").apply();
+            panel.onWindowFocusChanged(true);
+            assertEquals("Manage TV",options.getText());
+            NearbyLink.wifiPrefs(host).edit().remove("peer").apply();
+            panel.onWindowFocusChanged(true);
+            assertEquals("Pairing options",options.getText());
+        }finally{
+            NearbyLink.wifiPrefs(host).edit().remove("peer").apply();
+            panel.dismiss();
+        }
+    }
+
     @Test public void narrowChannelLineKeepsViewsAndAgeTogether(){
         TextView channel=new TextView(host), stats=new TextView(host);
         channel.setText("A very long channel name that would otherwise hide the stats");
@@ -94,9 +290,51 @@ public class PhoneResizeTest {
         Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
         card.setAccessible(true);card.invoke(screen,sample(1),false);
         ViewGroup item=(ViewGroup)feed.getChildAt(0);View frame=item.getChildAt(0);
+        ArrayList<View> buttons=new ArrayList<>();
+        item.findViewsWithText(buttons,"Add to queue",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertTrue(buttons.isEmpty());
+        item.findViewsWithText(buttons,"Options for",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals(1,buttons.size());
         measure(item,360);assertEquals(frame.getWidth()*9/16,frame.getHeight());
         measure(item,640);assertEquals("resized height for width "+frame.getWidth(),frame.getWidth()*9/16,frame.getHeight());
     }
+    @Test public void downloadRefreshOnlyRebuildsChangedCards() throws Exception {
+        java.util.List<Video> saved=(java.util.List<Video>)field("downloads");
+        Method render=PhoneScreen.class.getDeclaredMethod("renderDownloads");
+        render.setAccessible(true);
+        for(int i=0;i<20;i++)saved.add(sample(i));
+        render.invoke(screen);
+        List<View> original=new ArrayList<>();
+        for(int i=0;i<20;i++)original.add(feed.findViewWithTag(saved.get(i).videoId));
+        saved.clear();
+        for(int i=0;i<20;i++)saved.add(sample(i));
+        saved.get(5).title="Updated title";
+        render.invoke(screen);
+        int reused=0;
+        for(int i=0;i<20;i++){
+            View after=feed.findViewWithTag(saved.get(i).videoId);
+            assertNotNull(after);
+            if(i==5)assertNotSame(original.get(i),after);
+            if(after==original.get(i))reused++;
+        }
+        assertEquals(19,reused);
+    }
+
+    @Test public void clearSearchKeepsTheFieldAndDestination() throws Exception {
+        Method open=PhoneScreen.class.getDeclaredMethod("openSearch");
+        open.setAccessible(true);
+        open.invoke(screen);
+        EditText input=(EditText)field("searchInput");
+        ViewGroup box=(ViewGroup)input.getParent();
+        View clear=box.getChildAt(1);
+        input.setText("dogs");
+        assertEquals(View.VISIBLE,clear.getVisibility());
+        clear.performClick();
+        assertEquals("",input.getText().toString());
+        assertSame(input,field("searchInput"));
+        assertEquals(View.GONE,clear.getVisibility());
+    }
+
     @Test public void profileLinksHaveLeadingIconsAndTouchTargets()throws Exception{
         PhonePages pages=(PhonePages)field("pages");
         Method profile=PhoneScreen.class.getDeclaredMethod("profilePage",PhonePages.Page.class);
@@ -192,6 +430,41 @@ public class PhoneResizeTest {
             io.reactivex.disposables.Disposable d=(io.reactivex.disposables.Disposable)field("loading");
             if(d!=null)d.dispose();
         }
+    }
+
+    @Test public void offlineHomeOpensSavedVideosEvenWithDownloadsTabHidden() throws Exception {
+        Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
+        org.robolectric.util.ReflectionHelpers.setField(screen,"navigation",new PhoneTabs("0,1"));
+        String owner=DownloadStore.owner(), id="offline0001";
+        java.io.File dir=DownloadStore.directory(host,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        assertTrue(new java.io.File(dir,id+".mp4").createNewFile());
+        try(java.io.FileWriter index=new java.io.FileWriter(new java.io.File(dir,id+".json"))){
+            index.write(new org.json.JSONObject().put("scope",owner).put("title","Saved offline")
+                    .put("segments",new org.json.JSONArray()).toString());
+        }
+
+        PhonePages pages=(PhonePages)field("pages");
+        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class,boolean.class);
+        display.setAccessible(true);
+        display.invoke(screen,pages.visit(0,""),false);
+        ArrayList<View> actions=new ArrayList<>();
+        feed.findViewsWithText(actions,host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_offline_downloads),
+                View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1,actions.size());
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+        try{
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->io.reactivex.schedulers.Schedulers.trampoline());
+            assertTrue(actions.get(0).performClick());
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(PhoneTabs.DOWNLOADS,pages.current.number);
+            assertNotNull(feed.findViewWithTag(id));
+            Video item=(Video)((List<?>)field("downloads")).get(0);
+            assertTrue(item.playDownload);
+            assertEquals("Saved offline",item.title);
+            assertNotNull(item.offlineSegments);
+        }finally{io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);}
     }
 
     @Test public void retryKeepsTheSearchDraftUntilNavigation() throws Exception {

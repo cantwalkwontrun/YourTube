@@ -23,7 +23,7 @@ final class PhoneSettingIndex {
             case "Channel rules":labels="Upload age|Hide a channel";break;
             case "Comments and live chat":labels="Compact comments|Open live chat automatically|Discussion button";break;
             case "Bottom navigation":labels="Shorts|Trending|Profile|Tabs";break;
-            case "Video menu":labels="Play next|Add to queue|Save to playlist|Channel rule|Download|SponsorBlock channel profile|Share|Go to channel|Compare DeArrow|Choose submenu";break;
+            case "Video menu":labels="Play next|Add to queue|Save to playlist|Channel rule|Filter by upload age|Download|SponsorBlock channel profile|Share|Go to channel|Compare DeArrow|Choose submenu";break;
             case "SponsorBlock":
                 labels="Thumbnail labels|Sponsor badges|Self-promotion|Highlight marker|Intro|Endcards|Credits|Interaction reminder|Non-music|Hook|Filler|Preview|Recap|Enable SponsorBlock|Skip only once|Timeline markers|Minimum length|Channel profiles|Contributor account|Alternative server|Paid content notification|Service status|Mute|Ask first|Highlight|Chapters|Exclusive Access|Advanced skip rules|Presets|Drafts|Category colours|Backup|Reset|Downvotes|Report skip counts|Compatibility|Auto jump";
                 for(String label:SponsorOptions.LABELS)labels+="|"+label;
@@ -38,7 +38,7 @@ final class PhoneSettingIndex {
             case "Accounts and sign-in":labels="Account password|Switch account";break;
             case "Reset settings":labels="Reset all settings|Reset this page|Restore defaults";break;
             case "Nearby link":
-                labels="Watch on TV|TV remote|Link a TV|Pair a device|Pairing options|Manage TV|Wi-Fi|WiFi|Scan TV QR code|Scan QR code|Link with TV code|Local network|Bluetooth|Casting|Sync|Volume buttons|Repeat while held"
+                labels="Watch on TV|TV remote|Link a TV|Pair a device|Connect devices|Pairing options|Manage TV|Wi-Fi|WiFi|Scan TV QR code|Scan QR code|Link with TV code|Local network|Bluetooth|Casting|Sync|Volume buttons|Repeat while held"
                         +"|Control TV volume with phone buttons|Sync Home filters|Stop syncing filters|Forget link|Retry";
                 break;
             case "Downloads":labels="Download quality|Mobile data and metered Wi-Fi|WiFi|Manage downloads";break;

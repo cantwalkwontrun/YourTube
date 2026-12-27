@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import android.media.MediaExtractor;
 import android.media.MediaMetadataRetriever;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
@@ -27,7 +28,16 @@ final class PhoneDownloads {
     private static final ExecutorService EDITS=Executors.newSingleThreadExecutor();
     // UI polling must never wait for the file operations guarded by PhoneDownloads.class.
     private static void changed(){synchronized(transfers){revision++;}}
-    private static final ConcurrentMap<String,String> active=new ConcurrentHashMap<>();
+    // Display priority runs from left to right. Downloads have per-video overlays,
+    // and automatic metadata writes only need the file lock.
+    enum Job {
+        SPONSOR(R.string.yt_offline_refreshing_skips), REPAIR(R.string.yt_offline_repairing),
+        DELETE(R.string.yt_offline_deleting), CANCEL(R.string.yt_offline_cancelling),
+        DOWNLOAD(0), DETAILS(0);
+        final int message;
+        Job(int message){this.message=message;}
+    }
+    private static final ConcurrentMap<String,Job> active=new ConcurrentHashMap<>();
     enum Stage { DOWNLOAD, COMBINE, SAVE }
     static final class Progress {
         final Stage stage;
@@ -130,12 +140,15 @@ final class PhoneDownloads {
         // Run ahead of newly submitted requests, even when the transfer worker is busy.
         EDITS.execute(()->{
             File dir=prepare(app,owner);
-            boolean offline=false;
-            for(File request:requests(dir)){
+            boolean offline=false,retry=false;
+            List<File> pending=requests(dir);
+            if(pending==null){prepared.remove(owner);return;}
+            for(File request:pending){
                 if(!owner.equals(DownloadStore.owner()) || generation!=MediaServicePrefs.INSTANCE.getGeneration()
                         || !AccountsData.instance(app).isPasswordAccepted()){prepared.remove(owner);return;}
                 try{
-                    JSONObject record=read(request);
+                    JSONObject record=readForRecovery(request);
+                    if(record==null){retry=true;continue;}
                     String id=request.getName().substring(0,11);
                     if(!owner.equals(record.optString("scope")))continue;
                     if(file(dir,id,".mp4").exists() && file(dir,id,".json").exists()){request.delete();continue;}
@@ -143,9 +156,9 @@ final class PhoneDownloads {
                     if(offline || PhoneOffline.disconnected(app)){offline=true;continue;}
                     Video v=requestVideo(record,id,owner);
                     submit(app,v,record.getInt("height"),record.getBoolean("exact"),owner,generation,true);
-                }catch(Exception invalid){request.delete();}
+                }catch(JSONException invalid){request.delete();}
             }
-            if(offline)prepared.remove(owner);
+            if(offline || retry)prepared.remove(owner);
         });
     }
     static void revokeStaleNotices(){
@@ -156,9 +169,10 @@ final class PhoneDownloads {
             if(notice!=null && !transfer.current())notice.finish();
         }
     }
-    static List<File> requests(File dir){
+    // A failed directory listing must not mark recovery complete.
+    @androidx.annotation.Nullable static List<File> requests(File dir){
         File[] files=dir.listFiles((parent,name)->name.matches("[a-zA-Z0-9_-]{11}[.]request"));
-        if(files==null)return Collections.emptyList();
+        if(files==null)return null;
         Arrays.sort(files,(a,b)->{
             int byTime=Long.compare(a.lastModified(),b.lastModified());
             return byTime!=0?byTime:a.getName().compareTo(b.getName());
@@ -191,7 +205,9 @@ final class PhoneDownloads {
     }
     static List<Video> paused(File dir,String owner){
         List<Video> paused=new ArrayList<>();
-        for(File request:requests(dir)){
+        List<File> pending=requests(dir);
+        if(pending==null)return paused;
+        for(File request:pending){
             String id=request.getName().substring(0,11);
             if(active.containsKey(owner+":"+id) || file(dir,id,".mp4").isFile() && file(dir,id,".json").isFile())continue;
             try{
@@ -223,7 +239,7 @@ final class PhoneDownloads {
         String id=row.videoId;
         if(id==null || !id.matches("[a-zA-Z0-9_-]{11}"))return false;
         String key=owner+":"+id;
-        if(active.putIfAbsent(key,"Cancelling")!=null)return false;
+        if(active.putIfAbsent(key,Job.CANCEL)!=null)return false;
         try{
             File request=file(dir,id,".request");
             return matchesRequest(read(request),owner,row) && request.delete();
@@ -262,10 +278,16 @@ final class PhoneDownloads {
         if(id==null || !id.matches("[a-zA-Z0-9_-]{11}")) throw new IllegalArgumentException();
         return new File(dir,id+suffix);
     }
-    private static JSONObject read(File f)throws Exception{
-        if(f.length()>2097152)throw new IOException();
-        try(DataInputStream in=new DataInputStream(new FileInputStream(f))){
-            byte[] bytes=new byte[(int)f.length()];in.readFully(bytes);
+    static JSONObject readForRecovery(File request)throws JSONException{
+        try{return read(request);}
+        catch(IOException unavailable){return null;} // Retry on the next initialisation.
+    }
+    private static JSONObject read(File f)throws IOException,JSONException{
+        try(FileInputStream stream=new FileInputStream(f);DataInputStream in=new DataInputStream(stream)){
+            long size=stream.getChannel().size();
+            if(size>2097152)throw new JSONException("Record too large");
+            byte[] bytes=new byte[(int)size];
+            in.readFully(bytes);
             return new JSONObject(new String(bytes,"UTF-8"));
         }
     }
@@ -338,7 +360,7 @@ final class PhoneDownloads {
         Context c=context.getApplicationContext();
         if(!DownloadStore.allowed(c,v) || v.offlineSegments!=null)return;
         String owner=v.downloadOwner,id=v.videoId,key=owner+":"+id;
-        if(active.putIfAbsent(key,"Repairing")!=null){message(c,"Download busy");return;}
+        if(active.putIfAbsent(key,Job.REPAIR)!=null){message(c,"Download busy");return;}
         WORK.execute(()->{
             File dir=DownloadStore.directory(c,owner),tmp=file(dir,id,".tmp"),saved=file(dir,id,".json");
             try {
@@ -356,16 +378,19 @@ final class PhoneDownloads {
             finally{tmp.delete();active.remove(key);changed();}
         });
     }
-    static void refresh(Context context,Video v){
+    static void refresh(Context context,Video v,Runnable onFinished){
         Context c=context.getApplicationContext();
         if(!DownloadStore.allowed(c,v))return;
         String owner=v.downloadOwner,id=v.videoId,key=owner+":"+id;
         Transfer scope=new Transfer(c,v,owner,MediaServicePrefs.INSTANCE.getGeneration());
         Set<String> categories=new HashSet<>(SponsorBlockData.instance(c).getAllCategories());
         categories.add("chapter");
-        if(active.putIfAbsent(key,"Updating skips")!=null){message(c,"Download busy");return;}
+        categories.add("exclusive_access");
+        categories.addAll(SponsorCatalog.extraCategories(c));
+        if(active.putIfAbsent(key,Job.SPONSOR)!=null){message(c,"Download busy");return;}
         WORK.execute(()->{
             File dir=DownloadStore.directory(c,owner),tmp=file(dir,id,".tmp"),meta=file(dir,id,".json");
+            int result;
             try{
                 scope.checkOwner();
                 JSONObject record=read(meta);
@@ -375,9 +400,15 @@ final class PhoneDownloads {
                 write(tmp,record.put("available",true).put("segments",segments));
                 scope.checkOwner();
                 if(!tmp.renameTo(meta))throw new IOException();
-                scope.tell("Offline SponsorBlock segments updated");
-            }catch(Exception e){scope.tell("Could not refresh segments. Previous skips kept.");}
+                result=R.string.yt_offline_skips_updated;
+            }catch(Exception e){result=R.string.yt_offline_skips_failed;}
             finally{tmp.delete();active.remove(key);changed();}
+            int message=result;
+            new Handler(Looper.getMainLooper()).post(()->{
+                if(!scope.current())return;
+                onFinished.run();
+                PhoneNotice.show(c,c.getText(message));
+            });
         });
     }
     interface QualityCallback {void accept(Map<Integer,Long> choices);}
@@ -548,12 +579,12 @@ final class PhoneDownloads {
         String id=v.videoId,key=owner+":"+id;
         Transfer transfer=new Transfer(c,v,owner,generation);
         if(!transfer.current()){if(recovered)prepared.remove(owner);return;}
-        if(active.putIfAbsent(key,"Downloading")!=null){if(!recovered)transfer.tell("Already in Downloads");return;}
+        if(active.putIfAbsent(key,Job.DOWNLOAD)!=null){if(!recovered)transfer.tell("Already in Downloads");return;}
         enqueue(key,transfer);
         Runnable download=()->{
             File tmp=null,meta=null;
             boolean deferred=false;
-            boolean limited=false;
+            boolean limited=false,storageFull=false;
             try {
                 transfer.checkOwner();
                 File dir=prepare(c,owner);
@@ -589,7 +620,7 @@ final class PhoneDownloads {
                     transfer.checkOwner();
                     try {format.save(tmp,transfer);info=format.source;break;}
                     catch(StaleTransfer | NetworkLimit paused){throw paused;}
-                    catch(StorageFull full){transfer.tell("Not enough storage. Keep 64 MiB free.");return;}
+                    catch(StorageFull full){deferred=true;storageFull=true;return;}
                     catch(IOException | RuntimeException ignored) {
                         transfer.checkOwner();
                         if(PhoneOffline.disconnected(c)){deferred=true;return;}
@@ -601,7 +632,9 @@ final class PhoneDownloads {
                 if(info==null) {transfer.tell("No compatible audio and video download available for this video");return;}
                 JSONArray segments=new JSONArray();
                 SponsorProfiles profile=new SponsorProfiles(c,info.getChannelId()!=null?info.getChannelId():v.channelId,info.getAuthor());
-                Set<String> categories=SponsorProfiles.lookupCategories(profile.categories(),new SponsorOptions(c).on("manualFull"));
+                Set<String> enabledCategories=profile.categories();
+                enabledCategories.addAll(SponsorCatalog.extraCategories(c));
+                Set<String> categories=SponsorProfiles.lookupCategories(enabledCategories,new SponsorOptions(c).on("manualFull"));
                 boolean enabled=profile.enabled() && !profile.needsChannel() && !categories.isEmpty();
                 boolean failed=false;
                 if(enabled)try{segments=fetch(api,id,categories);}catch(Exception unavailable){failed=true;}
@@ -642,7 +675,8 @@ final class PhoneDownloads {
                     // A retry must be able to acquire the key as soon as it can start a new scan.
                     if(deferred){
                         prepared.remove(owner);
-                        if(limited)transfer.tell("Download paused by your mobile data limit. Reopen Downloads on unmetered Wi-Fi to retry.");
+                        if(storageFull)transfer.tell("Download paused. Free up space, then retry in Downloads. Keep 64 MiB free.");
+                        else if(limited)transfer.tell("Download paused by your mobile data limit. Reopen Downloads on unmetered Wi-Fi to retry.");
                         else if(!recovered)transfer.tell("Download paused. Reopen Downloads when connected to retry.");
                     }
                 }
@@ -712,10 +746,16 @@ final class PhoneDownloads {
             if(!video || !audio) throw new IOException();
         } finally {extractor.release();}
     }
-    static String progress() {
+    static int statusMessage() {
+        if(active.isEmpty())return 0;
         String prefix=DownloadStore.owner()+":";
-        for(Map.Entry<String,String> job:active.entrySet())if(job.getKey().startsWith(prefix) && !"Downloading".equals(job.getValue()))return " "+job.getValue();
-        return "";
+        Job selected=null;
+        for(Map.Entry<String,Job> entry:active.entrySet()){
+            Job job=entry.getValue();
+            if(job.message!=0 && entry.getKey().startsWith(prefix) &&
+                    (selected==null || job.ordinal()<selected.ordinal()))selected=job;
+        }
+        return selected==null?0:selected.message;
     }
     private static String lookupHandle(String channel){
         if(channel==null || !channel.startsWith("UC"))return null;
@@ -728,6 +768,24 @@ final class PhoneDownloads {
                 }).blockingGet();
         }catch(RuntimeException offline){return null;}
     }
+    static Video restoreVideo(String id,String owner,JSONObject data)throws JSONException{
+        Video v=Video.from(id);v.title=data.optString("title",id);v.channelId=data.optString("channel",null);
+        if(data.optString("handle").startsWith("@"))v.downloadHandle=data.getString("handle");
+        v.downloadOwner=owner;v.offlineSkipsAvailable=data.optBoolean("available");
+        v.author=data.optString("author");v.playDownload=true;v.offlineSegments=new ArrayList<>();
+        v.isAuthorVerified=data.optBoolean("verified");
+        String url=data.optString("thumbnail");
+        v.cardImageUrl=url.startsWith("https://")?url:"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg";
+        v.badge=HomeLayoutPolicy.runtimeBadge(data.optString("badge"),data.optLong("duration"));
+        v.secondTitle=downloadStats(data,System.currentTimeMillis());
+        JSONArray segments=data.getJSONArray("segments");
+        for(int j=0;j<segments.length();j++) {
+            v.offlineSegments.add(readSegment(segments.getJSONObject(j)));
+        }
+        v.restoreDownloadDuration(data.optLong("duration"));
+        return v;
+    }
+
     static synchronized List<Video> list(Context c) {
         List<Video> list=new ArrayList<>();
         if(!AccountsData.instance(c).isPasswordAccepted())return list;
@@ -738,19 +796,7 @@ final class PhoneDownloads {
             try {
                 JSONObject data=read(f);
                 if(!owner.equals(data.optString("scope")) && !(owner+"_yt_scope").equals(data.optString("scope")))continue;
-                Video v=Video.from(id);v.title=data.optString("title",id);v.channelId=data.optString("channel",null);
-                if(data.optString("handle").startsWith("@"))v.downloadHandle=data.getString("handle");
-                v.downloadOwner=owner;v.offlineSkipsAvailable=data.optBoolean("available");
-                v.author=data.optString("author");v.playDownload=true;v.offlineSegments=new ArrayList<>();
-                v.isAuthorVerified=data.optBoolean("verified");
-                String url=data.optString("thumbnail");
-                v.cardImageUrl=url.startsWith("https://")?url:"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg";
-                v.badge=HomeLayoutPolicy.runtimeBadge(data.optString("badge"),data.optLong("duration"));
-                v.secondTitle=downloadStats(data,System.currentTimeMillis());
-                JSONArray segments=data.getJSONArray("segments");
-                for(int j=0;j<segments.length();j++) {
-                    v.offlineSegments.add(readSegment(segments.getJSONObject(j)));
-                }
+                Video v=restoreVideo(id,owner,data);
                 list.add(v);
                 boolean missing=needsDetails(data) || id.equals(v.title) || v.title==null || v.title.trim().isEmpty();
                 if(missing || v.downloadHandle==null)scheduleDetails(c,v,f,missing);
@@ -829,7 +875,7 @@ final class PhoneDownloads {
                 catch(RuntimeException offline){/* Still save the duration from the file. */}
                 String channel=v.channelId==null && details!=null?details.getChannelId():v.channelId;
                 String handle=v.downloadHandle==null?lookupHandle(channel):null;
-                if(active.putIfAbsent(key,"Updating details")!=null)return;
+                if(active.putIfAbsent(key,Job.DETAILS)!=null)return;
                 File tmp=file(index.getParentFile(),id,".tmp");
                 try{
                     if(!media.isFile() || index.lastModified()!=stamp || generation!=MediaServicePrefs.INSTANCE.getGeneration()
@@ -956,7 +1002,7 @@ final class PhoneDownloads {
         for(String id:ids){
             if(id==null || !id.matches("[a-zA-Z0-9_-]{11}"))continue;
             String key=owner+":"+id;
-            if(active.putIfAbsent(key,"Deleting")!=null)continue;
+            if(active.putIfAbsent(key,Job.DELETE)!=null)continue;
             try{
                 File video=file(dir,id,".mp4"),meta=file(dir,id,".json");
                 if(!video.isFile() || !meta.isFile())continue;

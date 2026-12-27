@@ -70,7 +70,19 @@ public class PlaylistIsolationTest {
         } finally {host.finish();}
     }
 
-    @Test public void cancellingPlaylistCreationPreservesPendingPickerChoices() throws Exception {
+    private static android.widget.EditText nameField(View view){
+        if(view instanceof android.widget.EditText)return (android.widget.EditText)view;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                android.widget.EditText field=nameField(group.getChildAt(i));
+                if(field!=null)return field;
+            }
+        }
+        return null;
+    }
+
+    @Test public void playlistCreationPreservesPendingPickerChoices() throws Exception {
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         Constructor<PlaylistSave> ctor=PlaylistSave.class.getDeclaredConstructor(Activity.class,String.class);
         ctor.setAccessible(true);
@@ -98,6 +110,20 @@ public class PlaylistIsolationTest {
                 for(View row:rows)assertTrue(((CheckBox)row).isChecked());
                 for(PlaylistInfo entry:entries)assertFalse(entry.isSelected());
             }
+            // Keep the edited picker open when Create starts. No network calls in this test.
+            io.reactivex.schedulers.TestScheduler paused=new io.reactivex.schedulers.TestScheduler();
+            io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                    io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+            try{
+                io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->paused);
+                picker.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+                YourTubeDialog editor=(YourTubeDialog)ShadowDialog.getLatestDialog();
+                nameField(editor.getWindow().getDecorView()).setText("New list");
+                editor.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                assertFalse(editor.isShowing());
+                assertTrue(picker.isShowing());
+                for(View row:rows)assertTrue(((CheckBox)row).isChecked());
+            }finally{io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);}
         } finally {picker.dismiss();host.finish();}
     }
 

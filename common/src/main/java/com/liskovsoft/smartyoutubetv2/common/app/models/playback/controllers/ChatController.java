@@ -48,6 +48,10 @@ public class ChatController extends BasePlayerController {
         return true;
     }
 
+    public void detachChat(ChatReceiver receiver) {
+        if (active == receiver) disposeActions();
+    }
+
     public void closeTemporaryChat() {
         mClosedForVideo = true;
         disposeActions();

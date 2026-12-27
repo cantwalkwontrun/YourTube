@@ -334,13 +334,20 @@ public class AudioClockTest {
 
     public static int invalidLatencyMs(){return 10_000;}
 
+    public static int unavailableLatencyMs(){return -1;}
     @Test public void rejectedDriverReadingIsNotAValidZeroDelay() throws Exception {
+        assertRejectedLatency("invalidLatencyMs");
+    }
+    @Test public void negativeDriverReadingPreservesMeasuredDelay() throws Exception {
+        assertRejectedLatency("unavailableLatencyMs");
+    }
+    private void assertRejectedLatency(String method) throws Exception {
         sample(240,60,10);
         sample(280,100,40);
         ReflectionHelpers.callInstanceMethod(tracker,"pause");
         ReflectionHelpers.callInstanceMethod(tracker,"start");
         sample(320,100,10);
-        ReflectionHelpers.setField(tracker,"getLatencyMethod",AudioClockTest.class.getMethod("invalidLatencyMs"));
+        ReflectionHelpers.setField(tracker,"getLatencyMethod",AudioClockTest.class.getMethod(method));
         ReflectionHelpers.setField(tracker,"lastLatencySampleTimeUs",System.nanoTime()/1000-600_000L);
         assertEquals(740_000,sample(920,100,600),10_000);
         assertEquals(Boolean.TRUE,ReflectionHelpers.getField(tracker,"invalidDriverLatency"));

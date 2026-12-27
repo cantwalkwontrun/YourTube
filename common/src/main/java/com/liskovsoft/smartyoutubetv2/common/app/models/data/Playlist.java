@@ -160,7 +160,8 @@ public class Playlist {
         // Moving a row above the cursor is not a playback advance.
         // Only prune previous rows on forward playback transitions.
         int excess = Math.min(mCurrentIndex, mPlaylist.size() - mPlaylistMaxSize);
-        if (excess > 0) {
+        // Entries behind the cursor are still upcoming when repeat wraps.
+        if (excess > 0 && !isLoopingQueue()) {
             mPlaylist.subList(0, excess).clear();
             mCurrentIndex -= excess;
         }
@@ -364,8 +365,13 @@ public class Playlist {
 
     /** Undo a single removal, restoring the cursor even for a previous occurrence. */
     public boolean restoreQueueRow(long revision, Video removed, int index) {
+        return restoreQueueRow(revision, removed, index, loopQueue);
+    }
+
+    public boolean restoreQueueRow(long revision, Video removed, int index, boolean wasLooping) {
         if (revision != mOrderRevision || Video.isEmpty(removed) || index < 0 || index > mPlaylist.size()) return false;
         mPlaylist.add(index, removed);
+        loopQueue = wasLooping;
         if (index <= mCurrentIndex) mCurrentIndex++;
         changed();
         return true;

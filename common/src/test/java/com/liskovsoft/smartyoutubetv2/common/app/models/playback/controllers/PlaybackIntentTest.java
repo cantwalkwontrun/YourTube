@@ -253,7 +253,7 @@ public class PlaybackIntentTest {
     private void checkEnd(long original, boolean pause, int expected) throws Exception {
         position = original;
         Runnable retry = pendingNext(new FixtureLoader() {
-            @Override public void loadNext() { advances++; }
+            @Override void loadNext(boolean playbackEnded) { assertTrue(playbackEnded); advances++; }
         }, false);
         if (pause) view.setPlayWhenReady(false);
         else if (expected == 0) position -= 1_000;
@@ -309,6 +309,52 @@ public class PlaybackIntentTest {
         assertEquals(1, restarts);
     }
 
+    @Test public void lateEndCannotStopReplacementPlayer() throws Exception {
+        PlaybackView[] active={view};
+        VideoLoaderController loader=new FixtureLoader(){
+            @Override public PlaybackView getPlayer(){return active[0];}
+        };
+        position=600_000;
+        Runnable completion=pendingNext(loader,false);
+        active[0]=(PlaybackView)Proxy.newProxyInstance(PlaybackView.class.getClassLoader(),
+                new Class<?>[]{PlaybackView.class},(proxy,method,args)->{
+                    throw new AssertionError("Stale completion reached replacement player: "+method.getName());
+                });
+        completion.run();
+        assertTrue(ready);
+    }
+
+    @Test public void manualNextDuringEndWaitStillStopsWhenQueueIsEmpty() throws Exception {
+        VideoLoaderController loader = new FixtureLoader();
+        video.isRemote = video.isSynced = true;
+        position = 600_000;
+        prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, new SuggestionsController() {
+            @Override boolean awaitingPhoneQueue() { return waiting; }
+            @Override public Video getNext() { return null; }
+        });
+        loader.onPlayEnd();
+        loader.loadNext();
+        waiting = false;
+        ((Runnable)field(VideoLoaderController.class, "mMetadataSync").get(loader)).run();
+        assertFalse(ready);
+    }
+
+    @Test public void syncedEndWithoutSuccessorStopsButManualNextDoesNotPause() throws Exception {
+        VideoLoaderController loader = new FixtureLoader();
+        video.isSynced = true;
+        prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, new SuggestionsController() {
+            @Override public Video getNext() { return null; }
+        });
+        position = 599_950;
+        loader.loadNext();
+        assertTrue(ready);
+        position = 598_000;
+        loader.onPlayEnd();
+        assertFalse(ready);
+    }
+
     @Test public void failedCastMetadataStopsPollingAfterSixRetries() throws Exception {
         video.isRemote = true;
         video.isSynced = false;
@@ -318,20 +364,20 @@ public class PlaybackIntentTest {
         };
         Class<VideoLoaderController> type = VideoLoaderController.class;
         field(type, "mSuggestionsController").set(loader, suggestions);
-        Method wait = type.getDeclaredMethod("waitMetadataSync", Video.class, boolean.class);
+        Method wait = type.getDeclaredMethod("waitMetadataSync", Video.class, boolean.class, boolean.class);
         wait.setAccessible(true);
         try {
             // Manual Next attempts away from the end must not exhaust the automatic retries.
-            for (int i = 0; i < 7; i++) wait.invoke(loader, video, false);
+            for (int i = 0; i < 7; i++) wait.invoke(loader, video, false, false);
             assertTrue(ready);
             assertNull(field(type, "mMetadataSync").get(loader));
-            position = 600_000;
+            position = 598_000; // Missing final segment, reported as completion.
             for (int i = 0; i < 6; i++) {
-                wait.invoke(loader, video, false);
+                wait.invoke(loader, video, false, true);
                 assertTrue(ready);
                 assertNotNull(field(type, "mMetadataSync").get(loader));
             }
-            wait.invoke(loader, video, false);
+            wait.invoke(loader, video, false, true);
             assertFalse(ready);
             assertNull(field(type, "mMetadataSync").get(loader));
         } finally {

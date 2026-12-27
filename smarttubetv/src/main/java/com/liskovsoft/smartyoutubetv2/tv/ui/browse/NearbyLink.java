@@ -212,6 +212,26 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     static void command(String action,String id,long value,String title) {
         enqueue(action,id,value,title,null);
     }
+    // Acknowledged seeks leave the queue after the receiver snapshot has been updated.
+    static long seekOrigin(JSONObject snapshot){
+        long position=snapshot.optLong("position");
+        NearbyLink current=link;
+        if(current==null || !NearbyQueue.sameOccurrence(snapshot,current.state))return position;
+        String video=snapshot.optJSONObject("current").optString("id");
+        for(JSONObject cmd:current.commands){
+            if("seek".equals(cmd.optString("action")) && cmd.has("target") &&
+                    NearbyQueue.matches(cmd,video,snapshot.optInt("queuePosition"),snapshot.optLong("revision")))
+                position=cmd.optLong("value",position);
+        }
+        return position;
+    }
+
+    static boolean transport(JSONObject rendered,String action,long value){
+        NearbyLink current=link;
+        return current!=null && !current.disconnectPending && NearbyQueue.sameOccurrence(rendered,state())
+                && enqueue(action,null,value,null,null,null);
+    }
+
     // Keep local play/pause intent through older replies without editing the TV snapshot.
     static boolean displayedPlaying(JSONObject snapshot){
         boolean playing=snapshot.optBoolean("playing");
@@ -240,11 +260,11 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private static void enqueue(String action,String id,long value,String title,JSONObject row) {
         enqueue(action,id,value,title,row,null);
     }
-    private static void enqueue(String action,String id,long value,String title,JSONObject row,Video video) {
-        if(link==null)return;
-        if(!link.compatible){toast(link.ctx,"Update YourTube on both devices to cast.");return;}
+    private static boolean enqueue(String action,String id,long value,String title,JSONObject row,Video video) {
+        if(link==null)return false;
+        if(!link.compatible){toast(link.ctx,"Update YourTube on both devices to cast.");return false;}
         if(!online() && !("add".equals(action)||"first".equals(action)||"disconnect".equals(action))) {
-            toast(link.ctx,"Waiting for the TV. Try again when connected.");return;
+            toast(link.ctx,"Waiting for the TV. Try again when connected.");return false;
         }
         try {
             JSONObject cmd=new JSONObject().put("action",action).put("id",id).put("value",value).put("title",title)
@@ -252,36 +272,48 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
             if("remote".equals(action))cmd.put("queuedAt",SystemClock.elapsedRealtime());
             // Automatic session renewal in accept() must never take over the TV screen.
             if("connect".equals(action)){
-                for(JSONObject queued:link.commands)if("connect".equals(queued.optString("action")))return;
+                for(JSONObject queued:link.commands)if("connect".equals(queued.optString("action")))return false;
                 cmd.put("showTv",true);
             }
             if(NearbyQueue.transport(action)){
                 JSONObject snapshot=link.state;
                 JSONObject current=snapshot.optJSONObject("current");
-                if(current==null){toast(link.ctx,"Waiting for the TV player");return;}
+                if(current==null){toast(link.ctx,"Waiting for the TV player");return false;}
                 cmd.put("target",current.optString("id")).put("at",snapshot.optInt("queuePosition"))
                         .put("order",snapshot.optLong("revision",-1));
             }
             if(video!=null)cmd.put("creator",card(video));
             if(row!=null)cmd.put("index",row.getInt("index")).put("revision",row.getLong("revision"));
-            if("disconnect".equals(action) && link.disconnectPending)return;
+            if("disconnect".equals(action) && link.disconnectPending)return false;
             if(!"disconnect".equals(action) && link.commands.remainingCapacity()<=1){
-                toast(link.ctx,"Please wait for the TV");return;
+                toast(link.ctx,"Please wait for the TV");return false;
             }
             if(!online())toast(link.ctx,"Waiting to send to the TV");
             if(!link.commands.offer(cmd)) toast(link.ctx,"Please wait for the TV");
             else{
                 if("disconnect".equals(action)){link.disconnectPending=true;link.volume.clear();volumeChanged.run();}
                 link.wake();
+                return true;
             }
         } catch(JSONException ignored) {}
+        return false;
     }
-    private static void toast(Context c,String message) { Toast.makeText(c,message,Toast.LENGTH_LONG).show(); }
-    static boolean remoteReady(Object session){
+    private static void toast(Context c,String message) {
+        NearbyLink current=link;
+        if(current!=null && current.phone && Looper.myLooper()==Looper.getMainLooper()
+                && PhoneNotice.queue(c,message))return;
+        Toast.makeText(c,message,Toast.LENGTH_LONG).show();
+    }
+    static boolean remoteSession(Object session){
         NearbyLink current=link;
         return current!=null && current.phone && session!=null && session==castSession() &&
-                current.online && !current.disconnectPending && current.compatible &&
+                !current.disconnectPending && current.compatible &&
                 current.state.optBoolean("tvRemote") && enabled(current.ctx);
+    }
+
+    static boolean remoteReady(Object session){
+        NearbyLink current=link;
+        return current!=null && current.online && remoteSession(session);
     }
 
     static void repeatDirection(Object session,String key){
@@ -363,6 +395,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
 
     static void changeSync(Activity host,boolean allow){
         if(casting()){toast(host,"Disconnect casting before changing sync");return;}
+        if(pendingChanges()){toast(host,"Reconnect to send pending TV actions before changing sync.");return;}
         stop();
         prefs(host).edit().putBoolean("sync",allow).apply();
         start(host);

@@ -139,7 +139,7 @@ public class RemoteWifiTest {
             try{RemoteWifi.approve(s,code,"TV",name->false,p->fail("Declined"));fail("Declined");}
             catch(IOException expected){assertEquals("Declined",expected.getMessage());}
         },s->{
-            try{RemoteWifi.request(s,code,"Phone",()->true,null);fail("No link expected");}catch(IOException expected){}
+            try{RemoteWifi.request(s,code,"Phone",()->true,null);fail("No link expected");}catch(RemoteWifi.ApprovalStopped expected){}
         });
     }
 

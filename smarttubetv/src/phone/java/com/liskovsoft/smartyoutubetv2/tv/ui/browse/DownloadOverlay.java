@@ -20,6 +20,9 @@ final class DownloadOverlay extends View {
 
     public DownloadOverlay(Context context){this(context,-1);}
     DownloadOverlay(Context context,int percent){
+        this(context,new PhoneDownloads.Progress(PhoneDownloads.Stage.DOWNLOAD,percent));
+    }
+    DownloadOverlay(Context context,PhoneDownloads.Progress progress){
         super(context);
         dp=getResources().getDisplayMetrics().density;
         paint.setTextSize(14*getResources().getDisplayMetrics().scaledDensity);
@@ -29,7 +32,7 @@ final class DownloadOverlay extends View {
         cycle.setDuration(1100);
         cycle.setRepeatCount(ValueAnimator.INFINITE);
         cycle.addUpdateListener(a->{phase=(float)a.getAnimatedValue();invalidate();});
-        update(percent);
+        update(progress);
     }
 
     private PhoneDownloads.Stage stage;

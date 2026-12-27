@@ -139,6 +139,27 @@ public class PhoneMenuSheetTest {
         assertEquals(1, clicks);
     }
 
+    @Test public void upwardScrollDoesNotDismissTheSheet(){
+        layout(16);
+        send(MotionEvent.ACTION_DOWN,150);
+        send(MotionEvent.ACTION_MOVE,110);
+        send(MotionEvent.ACTION_MOVE,20);
+        send(MotionEvent.ACTION_UP,20);
+        assertEquals(0,dismissals);
+        assertEquals(0,clicks);
+    }
+
+    @Test public void swipePaysForRemainingScrollThenDismissesOnRelease(){
+        layout(16);
+        sheet.scrollTo(0,20);
+        send(MotionEvent.ACTION_DOWN,30);
+        send(MotionEvent.ACTION_MOVE,60);
+        send(MotionEvent.ACTION_MOVE,180);
+        send(MotionEvent.ACTION_UP,180);
+        assertEquals(1,dismissals);
+        assertEquals(0,clicks);
+    }
+
     @Test public void longMenuScrollsBeforeDragTakesOver() {
         layout(16);
         sheet.scrollTo(0, 120);

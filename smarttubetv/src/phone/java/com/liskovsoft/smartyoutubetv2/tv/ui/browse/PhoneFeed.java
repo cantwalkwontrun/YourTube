@@ -80,7 +80,7 @@ final class PhoneFeed {
 
     // Keep one previous screenful of rows (at least a full page) when trimming.
     static int trimHome(int rendered,int columns){
-        return rendered<2*SIZE?0:SIZE/columns*columns;
+        return rendered<2*SIZE?0:stride(columns);
     }
     static boolean nearEnd(int bottom,int scrollY,int height){
         return height>0 && bottom>0 && bottom-scrollY<=height+height/2;
@@ -106,9 +106,19 @@ final class PhoneFeed {
         String key=group.getNextPageKey();
         if(key!=null && !key.isEmpty() && keys.add(key))cursors.addLast(group);
     }
-    void position(int count,int anchor){
-        if(anchor>=0)start=anchor/SIZE*SIZE;
-        start=Math.max(0,Math.min(start,Math.max(0,count-1)/SIZE*SIZE));
+    // One pass per tap. A failed shelf must not trap later shelves or be discarded.
+    boolean defer(MediaGroup failed,int remaining){
+        if(failed==null || cursors.peekFirst()!=failed || cursors.size()<2)return false;
+        cursors.addLast(cursors.removeFirst());
+        return remaining>1;
+    }
+    static int stride(int columns){return columns>1 && columns<=SIZE?SIZE/columns*columns:SIZE;}
+    void position(int count,int anchor){position(count,anchor,1);}
+    void position(int count,int anchor,int columns){
+        // Start on a complete grid row, matching trimHome on a three-column tablet.
+        int stride=stride(columns);
+        if(anchor>=0)start=anchor/stride*stride;
+        start=Math.max(0,Math.min(start,Math.max(0,count-1)/stride*stride));
     }
     boolean more(int count){return start+SIZE<count || !cursors.isEmpty();}
 

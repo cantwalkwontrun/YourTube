@@ -103,13 +103,14 @@ final class PhonePlaylistEdit {
     private void prompt(String title){
         EditText input=new EditText(host);
         input.setSingleLine();
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(150)});
         input.setText(title);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(150)});
         input.selectAll();
         YourTubeDialog dialog=new YourTubeDialog.Builder(host).setTitle("Rename playlist").setView(input)
                 .setNegativeButton("Cancel",null).setPositiveButton("Rename",null).show();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(button->{
             if(!active()){dialog.dismiss();return;}
+            if(title.contentEquals(input.getText())){dialog.dismiss();return;}
             String name=input.getText().toString().trim();
             if(name.isEmpty()){input.setError("Enter a playlist name");return;}
             if(name.equals(title)){dialog.dismiss();return;}

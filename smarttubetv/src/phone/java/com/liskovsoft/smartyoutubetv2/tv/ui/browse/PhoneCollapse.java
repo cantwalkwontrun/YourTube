@@ -56,7 +56,6 @@ final class PhoneCollapse {
         details.setAlpha(Math.max(0,1-2*fraction));
         backdrop.setAlpha(Math.min(1,4*fraction));
     }
-    boolean returning(){return animator!=null && !finished && !minimising;}
 
     private void stopAnimation(){
         animator.removeAllListeners();
@@ -75,7 +74,6 @@ final class PhoneCollapse {
         float travel=Math.max(surface.getHeight(),target.top-surface.getTop());
         apply(Math.max(0,Math.min(1,dragOrigin+distance/travel)));
     }
-    void release(){finish(progress>=.22f);}
     void finish(boolean minimise){
         if(finished || minimising)return;
         if(animator!=null){

@@ -149,6 +149,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
     private MediaSessionCompat mMediaSession;
     private Runnable closePhoneMedia;
+    private Runnable stopListeningForRouteLoss;
     private MediaSessionConnector mMediaSessionConnector;
     private DoubleTapPlayerAdapter mDoubleTapPlayerAdapter;
     private YouTubeOverlay mYouTubeOverlay;
@@ -498,6 +499,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mRowsSupportFragment.getBridgeAdapter().getPresenterMapper().clear();
             mRowsSupportFragment = null;
         }
+        if (stopListeningForRouteLoss != null) {
+            stopListeningForRouteLoss.run();
+            stopListeningForRouteLoss = null;
+        }
         if (closePhoneMedia != null) {
             closePhoneMedia.run();
             closePhoneMedia=null;
@@ -554,6 +559,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         //createDebugManager();
 
+        // Headphone disconnects must still pause local audio with notifications disabled.
+        stopListeningForRouteLoss = PhoneScreen.listenForRouteLoss(getContext(), () -> setPlaybackFromUser(false));
         createMediaSession();
 
         initializePlayerRows();
@@ -1068,7 +1075,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         refreshMarks();
     }
 
+    long marksRevision;
     private void refreshMarks() {
+        marksRevision++;
         marks.clear();
         marks.addAll(sponsorMarks);
         marks.addAll(chapterMarks);

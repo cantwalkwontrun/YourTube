@@ -164,7 +164,7 @@ final class SettingsPanel {
                 query=edit.getText().toString().trim();
                 refresh();
                 scroll.scrollTo(0,0);
-                if (rows.getChildCount()>0) rows.getChildAt(0).requestFocus();
+                if (!rows.requestFocus(View.FOCUS_DOWN)) search.requestFocus();
             }).setNeutralButton("Clear",(d,i)->clearSearch()).setNegativeButton("Cancel",null).create();
         edit.setOnEditorActionListener((v,action,e)->{dialog.getButton(-1).performClick();return true;});
         dialog.show();
@@ -300,15 +300,6 @@ final class SettingsPanel {
         }),labels);
     }
 
-    private boolean editableSection(int id) {
-        if (id==MediaGroup.TYPE_SETTINGS) return false;
-        if (id!=MediaGroup.TYPE_NEWS) return true;
-        // Match BrowsePresenter.initSectionMapping. An unavailable destination
-        // should not have a switch or match a sidebar settings search.
-        String country=com.liskovsoft.sharedutils.locale.LocaleUtility.getCurrentLocale(ui.host).getCountry();
-        return !"RU".equals(country) && !"BY".equals(country);
-    }
-
     private void sidebarSections() {
         if (!active() || GeneralData.instance(ui.host).isChildModeEnabled()) return;
         SidebarService sidebar=SidebarService.instance(ui.host);
@@ -322,7 +313,7 @@ final class SettingsPanel {
                 SidebarService.defaultTvSection(a.getValue())));
         for (Map.Entry<Integer,Integer> entry:entries) {
             int id=entry.getValue();
-            if (!editableSection(id)) continue;
+            if (!SidebarService.editableSection(ui.host,id)) continue;
             androidx.appcompat.widget.SwitchCompat toggle=new androidx.appcompat.widget.SwitchCompat(
                     new androidx.appcompat.view.ContextThemeWrapper(ui.host,androidx.appcompat.R.style.Theme_AppCompat));
             toggle.setText(entry.getKey());
@@ -366,7 +357,7 @@ final class SettingsPanel {
         if (!general.isChildModeEnabled()) {
             StringBuilder terms=new StringBuilder("left bar navigation side panel");
             for (Map.Entry<Integer,Integer> entry:SidebarService.instance(ui.host).getDefaultSections().entrySet())
-                if (editableSection(entry.getValue())) terms.append(' ').append(ui.host.getString(entry.getKey()));
+                if (SidebarService.editableSection(ui.host,entry.getValue())) terms.append(' ').append(ui.host.getString(entry.getKey()));
             row(ui.host.getString(com.liskovsoft.smartyoutubetv2.common.R.string.side_panel_sections),"›",
                     "Show or hide sections in the sidebar. Profile and Settings stay available.",
                     this::sidebarSections,terms.toString());
@@ -546,7 +537,7 @@ final class SettingsPanel {
             row("DeArrow advanced","›","Original language and fallback thumbnail choices.",()->pages.open(item),nested(item));
         heading("Queue and casting");
         row(RemoteSetup.SHOW_CODE,"›","On your phone or tablet, tap Cast in YourTube to scan this QR code or enter the TV code.",
-                ()->RemoteSetup.showCode(ui.host),"link with tv code add device pair phone tablet scan qr wifi wi-fi remote nearby link watch on tv");
+                ()->RemoteSetup.showCode(ui.host),"link with tv code add devices pair pairing connect phone tablet scan qr wifi wi-fi remote nearby link watch on tv");
         row("Cast name",CastName.get(ui.host,CastName.DEFAULT),
             "Name this TV for casting from YouTube. Use a room name, up to 40 characters. Enter YourTube to reset.",
             this::editCastName,"device name rename TV receiver screen name installation name");

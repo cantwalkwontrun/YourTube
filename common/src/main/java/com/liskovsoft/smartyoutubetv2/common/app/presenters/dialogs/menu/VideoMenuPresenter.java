@@ -482,12 +482,12 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                         mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE);
                     }
                     mDialogPresenter.closeDialog();
-                    showHideBlockedChannelsSection(blockedChannelData);
+                    showHideBlockedChannelsSection(blockedChannelData, !isBlocked);
                 }));
     }
 
-    private void showHideBlockedChannelsSection(BlockedChannelData blockedChannelData) {
-        if (blockedChannelData.getChannelCount() == 1) { // show on add first channel
+    private void showHideBlockedChannelsSection(BlockedChannelData blockedChannelData, boolean adding) {
+        if (adding && blockedChannelData.getChannelCount() == 1) { // show on add first channel
             BrowsePresenter.instance(getContext()).enableSection(MediaGroup.TYPE_BLOCKED_CHANNELS, true);
         } else if (blockedChannelData.isEmpty()) { // hide on remove all
             BrowsePresenter.instance(getContext()).enableSection(MediaGroup.TYPE_BLOCKED_CHANNELS, false);

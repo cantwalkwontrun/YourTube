@@ -145,6 +145,12 @@ final class PairScanner {
         Runnable tick=new Runnable(){
             @Override public void run(){
                 if(!d.isShowing())return;
+                if(remote && NearbyLink.casting()){
+                    d.dismiss();
+                    onCancel.run();
+                    android.widget.Toast.makeText(host,"Disconnect casting before linking another device.",android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
                 long seconds=(end-SystemClock.elapsedRealtime()+999)/1000;
                 if(seconds<=0){d.dismiss();onExpired.run();return;}
                 countdown.setText(host.getString(R.string.yt_pair_expires,seconds/60,seconds%60));

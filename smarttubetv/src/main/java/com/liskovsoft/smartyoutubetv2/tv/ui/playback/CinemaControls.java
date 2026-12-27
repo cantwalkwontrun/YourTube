@@ -725,7 +725,7 @@ final class CinemaControls extends FrameLayout {
         switch(mode) {
             case SPEED: rate=Math.max(1,Math.min(12,rate+step));break;
             case SEEK: seek(CinemaPolicy.step(playerData.getSeekIncrementMs(),repeats,step));break;
-            case CAST: mode=Mode.MAIN;break;
+            case CAST: if(step<0)mode=Mode.MAIN;break;
             case MAIN:
                 if (step>0 && action==8) mode=Mode.CAST;
                 else action=CinemaPolicy.move(action,step,allowed);

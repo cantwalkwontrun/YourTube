@@ -73,6 +73,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private final List<Disposable> mActions;
     private final HomePageRequests homePages = new HomePageRequests();
 
+    public boolean canLoadHomePage(VideoGroup group) {
+        return isHomeSection() && group!=null && homePages.available(group,group.getNextPageKey());
+    }
+
     public boolean loadHomePage(VideoGroup group) {
         if (!isHomeSection() || getView()==null || group==null ||
                 !homePages.reserve(group,group.getNextPageKey())) return false;
@@ -143,8 +147,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         updateSections();
 
         // Move default focus
-        int selectedSectionIndex = findSectionIndex(mCurrentSection != null ? mCurrentSection.getId() : mBootstrapSectionId);
+        int requested = mBootstrapSectionId;
         mBootstrapSectionId = -1;
+        int selectedSectionIndex = requested != -1 ? resolveShortcut(requested)
+                : mCurrentSection != null ? findSectionIndex(mCurrentSection.getId()) : -1;
         getView().selectSection(selectedSectionIndex != -1 ? selectedSectionIndex : mBootSectionIndex, true);
     }
 
@@ -1153,16 +1159,21 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
-        int sectionIndex = findSectionIndex(sectionId);
-
-        if (sectionIndex == -1) {
-            enableSection(sectionId, true);
-            sectionIndex = findSectionIndex(sectionId);
-            getSidebarService().enableSection(sectionId, false); // enable temporally (till restart)
-        }
-
+        int sectionIndex = resolveShortcut(sectionId);
         if (sectionIndex != -1) {
             getView().selectSection(sectionIndex, true);
+        }
+    }
+
+    private int resolveShortcut(int sectionId) {
+        int index = findSectionIndex(sectionId);
+        if (index != -1 || getGeneralData().isChildModeEnabled() || getSidebarService().isSectionPinned(sectionId)) return index;
+        // Cold launches and warm shortcuts should both open a hidden section for this visit.
+        try {
+            enableSection(sectionId, true);
+            return findSectionIndex(sectionId);
+        } finally {
+            getSidebarService().enableSection(sectionId, false);
         }
     }
 
@@ -1285,8 +1296,12 @@ final class HomePageRequests {
         return token!=null && token.equals(failed.get(row));
     }
 
+    boolean available(Object row,String token) {
+        return row!=null && token!=null && !token.isEmpty() && (!seen.containsKey(row) || !seen.get(row).contains(token));
+    }
+
     boolean reserve(Object row,String token) {
-        if (row==null || token==null || token.isEmpty()) return false;
+        if (!available(row,token)) return false;
         if (!seen.containsKey(row)) seen.put(row,new java.util.HashSet<>());
         if (!seen.get(row).add(token)) return false;
         failed.remove(row);

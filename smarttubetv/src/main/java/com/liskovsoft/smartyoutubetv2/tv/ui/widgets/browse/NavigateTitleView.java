@@ -289,17 +289,18 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
 
         Account current = MediaServiceManager.instance().getSelectedAccount();
 
-        if (current != null && current.getAvatarImageUrl() != null) {
-            loadIcon(mAccountView, current.getAvatarImageUrl(), false);
-            String accountName = current.getName() != null ? current.getName() : current.getEmail();
-            //TooltipCompatHandler.setTooltipText(mAccountView, Utils.updateTooltip(getContext(), accountName));
-            TooltipCompatHandler.setTooltipText(mAccountView, accountName);
-        } else {
-            Colors orbColors = mAccountView.getOrbColors();
-            mAccountView.setOrbColors(new Colors(orbColors.color, orbColors.brightColor, ContextCompat.getColor(getContext(), R.color.orb_icon_color)));
-            mAccountView.setOrbIcon(ContextCompat.getDrawable(getContext(), R.drawable.browse_title_account));
-            TooltipCompatHandler.setTooltipText(mAccountView, getContext().getString(R.string.dialog_account_none));
-        }
+        String name=current==null?null:current.getName();
+        if (current!=null && android.text.TextUtils.isEmpty(name))name=current.getEmail();
+        if (android.text.TextUtils.isEmpty(name))name=getContext().getString(
+                current==null?R.string.dialog_account_none:R.string.settings_accounts);
+        TooltipCompatHandler.setTooltipText(mAccountView,name);
+        mAccountView.setContentDescription(name);
+
+        String avatar=current==null?null:current.getAvatarImageUrl();
+        Colors colors=mAccountView.getOrbColors();
+        mAccountView.setOrbColors(new Colors(colors.color,colors.brightColor,ContextCompat.getColor(getContext(),R.color.orb_icon_color)));
+        mAccountView.setOrbIcon(ContextCompat.getDrawable(getContext(),R.drawable.browse_title_account));
+        loadIcon(mAccountView,avatar,false);
     }
 
     private void updateLanguageIcon() {
@@ -320,9 +321,16 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             return;
         }
 
-        // The view with GONE visibility has zero width and height
+        // Ignore delayed loads and callbacks belonging to a previous account.
+        view.setTag(R.id.account_orb,url);
+        if (android.text.TextUtils.isEmpty(url)) return;
         if (view.getWidth() <= 0 || view.getHeight() <= 0) {
-            Utils.postDelayed(() -> loadIcon(view, url, useCache), 500);
+            view.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+                public void onLayoutChange(android.view.View v,int l,int t,int r,int b,int x,int y,int right,int bottom) {
+                    v.removeOnLayoutChangeListener(this);
+                    if (r>l && b>t && url.equals(v.getTag(R.id.account_orb))) loadIcon(view,url,useCache);
+                }
+            });
             return;
         }
 
@@ -355,6 +363,7 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
                 .into(new SimpleTarget<Drawable>(iconWidth, iconHeight) {
                     @Override
                     public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
+                        if (!url.equals(view.getTag(R.id.account_orb))) return;
                         Colors orbColors = view.getOrbColors();
                         view.setOrbColors(new Colors(orbColors.color, orbColors.brightColor, Color.TRANSPARENT));
                         view.setOrbIcon(resource);

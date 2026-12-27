@@ -92,7 +92,7 @@ final class PhoneGestures {
         surface.removeCallbacks(hide);surface.postDelayed(hide,800);
     }
     private void click(){
-        if(active.enabled() && surface.isShown() && !pressed && !discard)surface.performClick();
+        if(same() && !pressed && !discard)surface.performClick();
     }
     private void resetSession(){
         pressed=false;previousTap=-1;
@@ -122,14 +122,17 @@ final class PhoneGestures {
     }
     private void move(int seconds){
         long next=seek(target,side,seconds,player.getDurationMs());
-        if(next!=target)player.setPositionMs(next);
+        if(next==target)return;
+        player.setPositionMs(next);
         target=next;
-        hud((side<0?"◀  −":"▶  +")+Math.round(Math.abs(target-origin)/1000f)+" s");
+        hideHud();
+        surface.showSeek(target-origin);
     }
     private void repeat(){
         if(!pressed || discard || !seekable())return;
         holding=true;previousTap=-1;
-        move(step);surface.postDelayed(hold,480);
+        move(step);
+        if(side<0?target>0:target<player.getDurationMs())surface.postDelayed(hold,480);
     }
     private void begin(MotionEvent e){
         pressed=true;dragging=holding=discard=false;

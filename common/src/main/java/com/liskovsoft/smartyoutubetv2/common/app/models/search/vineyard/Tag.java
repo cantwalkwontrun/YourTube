@@ -81,7 +81,7 @@ public class Tag implements Comparable<Tag>, Parcelable {
         List<Tag> result = new ArrayList<>();
 
         for (String tag : tags) {
-            result.add(new Tag(tag));
+            if (tag != null && !tag.trim().isEmpty()) result.add(new Tag(tag));
         }
 
         return result;

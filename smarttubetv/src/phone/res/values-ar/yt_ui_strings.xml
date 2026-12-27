@@ -1,5 +1,10 @@
 <resources>
-    <string name="yt_ui_downloading">"جارٍ التنزيل%1$s"</string>
+    <string name="yt_offline_refreshing_skips">جارٍ تحديث SponsorBlock…</string>
+    <string name="yt_offline_repairing">جارٍ إصلاح التنزيل…</string>
+    <string name="yt_offline_deleting">جارٍ حذف التنزيل…</string>
+    <string name="yt_offline_cancelling">جارٍ إلغاء التنزيل…</string>
+    <string name="yt_offline_skips_updated">تم تحديث مقاطع SponsorBlock المحفوظة</string>
+    <string name="yt_offline_skips_failed">تعذّر تحديث المقاطع. تم الاحتفاظ بالمقاطع السابقة.</string>
     <string name="yt_ui_times">"%1$s / %2$s"</string>
     <string name="yt_channel_more">…المزيد</string>
     <string name="yt_channel_subscribed">مشترك</string>

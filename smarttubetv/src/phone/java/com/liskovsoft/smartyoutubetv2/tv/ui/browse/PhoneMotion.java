@@ -145,6 +145,16 @@ final class PhoneMotion {
         }
     }
 
+    // Before API 23 the focus highlight shares the background layer.
+    static void background(View view,Drawable base){
+        if(Build.VERSION.SDK_INT<23 && view.getOnFocusChangeListener() instanceof Highlight){
+            Drawable highlight=(Highlight)view.getOnFocusChangeListener();
+            view.setBackground(null);
+            base=new LayerDrawable(new Drawable[]{base,highlight});
+        }
+        view.setBackground(base);
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     static void responsive(View view){
         if(view.getOnFocusChangeListener() instanceof Highlight)return;

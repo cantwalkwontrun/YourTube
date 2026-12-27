@@ -122,7 +122,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 for (CommentItem commentItem : commentGroup.getComments()) {
                     if (commentItem == null || hidden.contains(commentItem.getId()) ||
                             TextUtils.isEmpty(commentItem.getMessage())) continue;
-                    for (ChatItemMessage row : ChatItemMessage.fromSplit(view.getContext(), commentItem)) {
+                    for (ChatItemMessage row : ChatItemMessage.fromSplit(view.getContext(), mCommentsReceiver.confirmed(commentItem))) {
                         appendMessage(adapter, row);
                     }
                 }
@@ -146,12 +146,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
                 mBackupMessages = ((CommentsBackup) backup).backupMessages;
                 mFocusedMessage = ((CommentsBackup) backup).focusedMessage;
                 mCurrentGroup = ((CommentsBackup) backup).currentGroup;
-                adapter.addToEnd(mBackupMessages, false);
-                adapter.setFocusedMessage(mFocusedMessage);
-                if (adapter.getMessagesCount() == 0) { // No comments under the video
-                    adapter.setLoadingMessage(mCommentsReceiver.getErrorMessage());
-                }
-                if (mFocusedMessage != null) adapter.scrollToPosition(adapter.getMessagePosition(mFocusedMessage));
+                restoreComments(adapter);
             }
 
             @Override
@@ -165,8 +160,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         if (mBackupMessages == null) {
             mCommentsReceiver.onStart();
         } else {
-            adapter.addToEnd(mBackupMessages, false);
-            adapter.setFocusedMessage(mFocusedMessage);
+            restoreComments(adapter);
         }
 
         if (mIsTransparent) {
@@ -181,6 +175,27 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
         }
 
         return view;
+    }
+
+    private void restoreComments(MessagesListAdapter<ChatItemMessage> adapter) {
+        adapter.addToEnd(mBackupMessages, false);
+        // A vote can finish while a replies dialog owns the screen. Sync each
+        // comment once, since onSync replaces all of its split rows together.
+        CommentItem previous = null;
+        for (ChatItemMessage row : mBackupMessages) {
+            CommentItem item = row.getCommentItem();
+            if (item == previous) continue;
+            previous = item;
+            CommentItem confirmed = mCommentsReceiver.confirmed(item);
+            if (confirmed != item) mCommentsReceiver.sync(confirmed);
+        }
+        adapter.setFocusedMessage(mFocusedMessage);
+        if (adapter.getMessagesCount() == 0) {
+            adapter.setLoadingMessage(mCommentsReceiver.getErrorMessage());
+        } else if (mFocusedMessage != null) {
+            int index = adapter.getMessagePosition(mFocusedMessage);
+            if (index >= 0) adapter.scrollToPosition(index);
+        }
     }
 
     private void appendMessage(MessagesListAdapter<ChatItemMessage> adapter, ChatItemMessage message) {
@@ -282,6 +297,7 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
             voteMenu.dismiss();
             voteMenu = null;
         }
+        if (mCommentsReceiver != null) mCommentsReceiver.setCallback(null);
         backupMessages();
         super.onDestroyView();
     }
@@ -289,8 +305,9 @@ public class CommentsPreferenceDialogFragment extends LeanbackPreferenceDialogFr
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (mCommentsReceiver != null && mBackupMessages != null && mCurrentGroup != null) {
-            mCommentsReceiver.onFinish(new CommentsBackup(mBackupMessages, mFocusedMessage, mCurrentGroup));
+        if (mCommentsReceiver != null) {
+            mCommentsReceiver.onFinish(mBackupMessages != null && mCurrentGroup != null
+                    ? new CommentsBackup(mBackupMessages, mFocusedMessage, mCurrentGroup) : null);
         }
     }
 

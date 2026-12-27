@@ -335,7 +335,7 @@
     <string name="lb_playback_controls_skip_next">Volgende overslaan</string>
     <string name="alt_presets_behavior">Alt-presets  behavior (bandbreedte beperken)</string>
     <string name="alt_presets_behavior_desc">De app zal proberen de bandbreedte te behouden die overeenkomt met de geselecteerde preset in plaats van te matchen tussen resolutie, fps en codec.</string>
-    <string name="disable_vsync"></string>
+    <string name="disable_vsync">Uitlijning met verticale synchronisatie uitschakelen</string>
     <string name="disable_vsync_desc">Met deze optie wordt het uitlijnen van frames met het verticale synchronisatiesignaal van het scherm uitgeschakeld. Dit kan de prestaties op low-end apparaten verbeteren door CPU-bronnen vrij te maken.</string>
     <string name="skip_codec_profile_check">Controle op codec-profielniveau overslaan</string>
     <string name="skip_codec_profile_check_desc">Controleer de codec-ondersteuning niet bij het starten van een video.  Zou handig kunnen zijn bij buggy-firmware.</string>
