@@ -235,6 +235,55 @@ public class PhoneLockPlaybackTest {
         }finally{media.close();}
     }
 
+    @Test public void autoplayRetainsServiceOnlyDuringRequestedHandoff(){
+        checkHandoff(false,false);
+    }
+    @Test public void stopDuringHandoffReleasesServiceImmediately(){
+        checkHandoff(true,false);
+    }
+    @Test public void stalledHandoffCannotExtendWakeLockWithMetadata(){
+        checkHandoff(false,true);
+    }
+    private void checkHandoff(boolean stop,boolean stall){
+        Application app=RuntimeEnvironment.getApplication();
+        boolean[] requested={true};
+        PhoneMedia media=new PhoneMedia(app,null,token(),()->requested[0]);
+        MediaMetadataCompat metadata=new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE,"First").build();
+        PlaybackStateCompat playing=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_PLAYING,1000,1f).build();
+        PlaybackStateCompat ended=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_STOPPED,1000,0f).build();
+        PlaybackStateCompat idle=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_NONE,0,0f).build();
+        PhonePlaybackService service=Robolectric.buildService(PhonePlaybackService.class).create().get();
+        try{
+            media.publish(true,metadata,playing);
+            service.onStartCommand(new Intent(),0,1);
+            media.publish(true,metadata,ended);
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(5000,java.util.concurrent.TimeUnit.MILLISECONDS);
+            media.publish(true,null,idle);
+            assertTrue(service.holdsCpu());
+            if(stop){
+                requested[0]=false;
+                media.publish(true,metadata,idle);
+                assertFalse(service.holdsCpu());
+            }else if(!stall){
+                media.publish(true,metadata,playing);
+            }
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(PhoneMedia.HANDOFF_MS-5000,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(!stop && !stall,service.holdsCpu());
+            assertEquals(stop || stall,shadowOf(service).isStoppedBySelf());
+            if(!stop && !stall){
+                requested[0]=false;
+                media.publish(true,metadata,ended);
+                assertFalse(service.holdsCpu());
+            }
+            assertNull(shadowOf((NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE))
+                    .getNotification(PhoneMedia.ID));
+        }finally{media.close();service.onDestroy();}
+    }
+
     @Test public void serviceRetainsCpuUntilCurrentSessionPauses(){
         Application app=RuntimeEnvironment.getApplication();
         Object first=new Object(),second=new Object();

@@ -33,6 +33,9 @@ public class WatchLaterTest {
                             public String getTitle() { return "Watch later"; }
                             public String getPlaylistId() { return "other".equals(state) ? "PL" : "WL"; }
                             public boolean isSelected() { return "selected".equals(state); }
+                            public Boolean getMembership() {
+                                return "unknown".equals(state) ? null : PlaylistInfo.super.getMembership();
+                            }
                             public int getSize() { return 0; }
                             public int getCurrentIndex() { return 0; }
                         }));
@@ -48,9 +51,17 @@ public class WatchLaterTest {
     }
 
     @Test public void removalRequiresAnExplicitUncheckedWatchLaterRow() {
-        TestObserver<PlaylistInfo> result = change(false, true, "missing", "selected", "unchecked");
+        TestObserver<PlaylistInfo> result = change(false, true, "unknown", "selected", "unchecked");
         time.advanceTimeBy(1, TimeUnit.SECONDS);
         result.assertValue(item -> !item.isSelected()).assertComplete();
+        assertEquals(1, writes);
+        assertEquals(3, reads);
+    }
+
+    @Test public void unknownMembershipCannotConfirmFailedRemoval() {
+        TestObserver<PlaylistInfo> result = change(false, true, "unknown", "unknown", "unknown");
+        time.advanceTimeBy(1, TimeUnit.SECONDS);
+        result.assertNoValues().assertError(java.util.NoSuchElementException.class);
         assertEquals(1, writes);
         assertEquals(3, reads);
     }

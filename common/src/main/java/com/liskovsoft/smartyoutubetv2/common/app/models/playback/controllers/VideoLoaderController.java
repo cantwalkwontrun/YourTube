@@ -35,6 +35,7 @@ public class VideoLoaderController extends BasePlayerController {
     private final Runnable mReloadVideo = () -> {
         getMainController().onNewVideo(getVideo());
     };
+    private Runnable mBackoffRetry;
     private Runnable mLoadNext;
     private long mLoadGeneration;
     private Runnable mMetadataSync;
@@ -73,6 +74,7 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
+        cancelBackoff();
         if (item.playDownload && mPlaylist.contains(item)) {
             // The Downloads screen seeds the complete queue before opening a row.
             // Re-adding a selected row would move it behind the remaining items.
@@ -113,6 +115,16 @@ public class VideoLoaderController extends BasePlayerController {
     @Override
     public void onEngineReleased() {
         disposeActions();
+    }
+
+    @Override
+    public void onFinish() {
+        cancelBackoff();
+    }
+
+    @Override
+    public void onPlay() {
+        cancelBackoff();
     }
 
     @Override
@@ -464,8 +476,29 @@ public class VideoLoaderController extends BasePlayerController {
         player.showBackground(bgImageUrl); // remove bg (if video playing) or set another bg
     }
 
+    void reloadAfterBackoff(int delayMs) {
+        cancelBackoff();
+        Utils.removeCallbacks(mReloadVideo, mRestartEngine);
+        PlaybackView player = getPlayer();
+        Video video = getVideo();
+        if (player == null || !player.isEngineInitialized() || video == null) return;
+        long generation = mLoadGeneration;
+        mBackoffRetry = () -> {
+            mBackoffRetry = null;
+            if (generation == mLoadGeneration && player == getPlayer() && video == getVideo()
+                    && player.isEngineInitialized()) mReloadVideo.run();
+        };
+        Utils.postDelayed(mBackoffRetry, Math.max(1_000, delayMs));
+    }
+
+    void cancelBackoff() {
+        if (mBackoffRetry == null) return;
+        Utils.removeCallbacks(mBackoffRetry);
+        mBackoffRetry = null;
+    }
+
     private void reloadVideo(int delayMs) {
-        if (getPlayer() == null) {
+        if (getPlayer() == null || mBackoffRetry != null) {
             return;
         }
 
@@ -519,7 +552,7 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     private void restartEngine(int delayMs) {
-        if (getPlayer() != null) {
+        if (getPlayer() != null && mBackoffRetry == null) {
             Log.d(TAG, "Restarting the engine...");
             Utils.postDelayed(mRestartEngine, delayMs);
         }
@@ -548,6 +581,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         mLoadGeneration++;
+        cancelBackoff();
         metadataWaits=0;
         MediaServiceManager.instance().disposeActions();
         RxHelper.disposeActions(mFormatInfoAction);

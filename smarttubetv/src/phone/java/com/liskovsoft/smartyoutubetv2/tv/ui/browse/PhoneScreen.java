@@ -94,7 +94,7 @@ public final class PhoneScreen extends LinearLayout {
     private Video playingRow;
     private Runnable refreshPlayingRow;
     private int editableRows;
-    private final List<Video> videos=new ArrayList<>();
+    private final PhoneFeed.Rows videos=new PhoneFeed.Rows();
     private final Set<String> ids=new HashSet<>();
     private Disposable loading, playlists, channelRequest;
     private PhoneFeed.Branding branding=new PhoneFeed.Branding();
@@ -1293,11 +1293,11 @@ public final class PhoneScreen extends LinearLayout {
             display(pages.current,true);
         }
     }
-    private PhoneFeed.Merge merge(List<Video> out,Set<String> seen){
+    private PhoneFeed.Merge merge(PhoneFeed.Rows out,Set<String> seen){
         return new PhoneFeed.Merge(out,seen,page==0 && query.isEmpty()?options:null);
     }
     private boolean updateFeed(List<MediaGroup> groups,boolean preserve){
-        List<Video> replacement=new ArrayList<>();
+        PhoneFeed.Rows replacement=new PhoneFeed.Rows();
         Set<String> seen=new HashSet<>();
         PhoneFeed.Merge incoming=merge(replacement,seen);
         for(MediaGroup group:groups)incoming.collect(group);
@@ -1493,7 +1493,7 @@ public final class PhoneScreen extends LinearLayout {
             .subscribe(batch->{
                 if(destination!=pages.current || !owner.equals(sessionOwner()) || page!=0 || !query.isEmpty())return;
                 if(PhoneOffline.disconnected(host)){connectionProblem(true);return;}
-                List<Video> replacement=new ArrayList<>();
+                PhoneFeed.Rows replacement=new PhoneFeed.Rows();
                 Set<String> seen=new HashSet<>();
                 PhoneFeed.Merge incoming=merge(replacement,seen);
                 for(MediaGroup group:batch.groups)incoming.collect(group);
@@ -1713,7 +1713,7 @@ public final class PhoneScreen extends LinearLayout {
         // A shelf may return only duplicates. Bound the work before asking for fresh Home rows.
         Observable<List<MediaGroup>> source=cursor!=null?
                 Observable.fromCallable(()->Collections.singletonList(api.continueFeed(cursor))):
-                HomeRefresh.request(api,false,new HashSet<>(ids),options).map(batch->batch.groups);
+                HomeRefresh.request(api,false,ids,options).map(batch->batch.groups);
         loading=source.subscribeOn(io.reactivex.schedulers.Schedulers.io())
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(groups->{
@@ -3818,7 +3818,7 @@ public final class PhoneScreen extends LinearLayout {
                 case "Delete download":confirmDelete(Collections.singletonList(v),false);break;
                 case "Refresh offline SponsorBlock segments":
                     java.lang.ref.WeakReference<PhoneScreen> screen=new java.lang.ref.WeakReference<>(this);
-                    PhoneDownloads.refresh(host,v,()->{
+                    PhoneDownloads.refresh(host,v,presenter.getController(SponsorBlockController.class),()->{
                         PhoneScreen target=screen.get();
                         if(target!=null && target.isAttachedToWindow() && target.page==PhoneTabs.DOWNLOADS)
                             target.bindDownloadStatus();
@@ -4483,7 +4483,8 @@ public final class PhoneScreen extends LinearLayout {
         android.content.Intent intent=new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         if(!(host instanceof com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity))return;
-        try{host.startActivityForResult(intent,725);}
+        // Our FragmentActivity swallows ActivityNotFoundException in the two-argument overload.
+        try{host.startActivityForResult(intent,725,null);}
         catch(android.content.ActivityNotFoundException | SecurityException | IllegalStateException e){
             PhoneNotice.show(host,"Voice search unavailable. Type your search instead.");
             return;

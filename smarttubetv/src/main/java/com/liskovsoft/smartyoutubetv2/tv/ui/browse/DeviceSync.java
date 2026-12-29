@@ -122,8 +122,7 @@ final class DeviceSync {
         byte[] previous=dst.read();
         JSONObject file=SyncPlan.decode(previous,owner);
         JSONObject local=main(this::snapshot);
-        JSONObject settings=file.getJSONObject("settings");
-        for(String key:SyncPlan.KEYS)if(local.has(key))settings.put(key,local.get(key));
+        SyncPreferences.mergeBackup(file.getJSONObject("settings"),local);
         file.put("device",Build.MODEL).put("updated",System.currentTimeMillis());
         main(()->{guard();return null;});
         if(scheduled&&prefs.getInt("days",0)==0)return;

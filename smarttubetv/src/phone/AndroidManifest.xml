@@ -103,12 +103,14 @@
         <receiver android:name="com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneMediaButton"
             android:exported="false" />
 
+        <!-- Route external launches into the app task even when the caller omits NEW_TASK.
+             Splash finishes after dispatch. Browse and Playback can share the task. -->
         <activity
             android:name="com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity"
             android:theme="@style/YourTubePhoneLaunch"
             android:exported="true"
             android:resizeableActivity="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|layoutDirection"
             android:screenOrientation="unspecified">
             <intent-filter>

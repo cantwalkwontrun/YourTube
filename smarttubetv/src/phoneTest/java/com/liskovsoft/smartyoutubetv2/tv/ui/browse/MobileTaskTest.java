@@ -22,6 +22,17 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28, application=Application.class)
 public class MobileTaskTest {
+    @Test public void externalLaunchUsesAppTaskEvenWithoutNewTaskFlag() throws Exception {
+        BrowseActivity home = Robolectric.buildActivity(BrowseActivity.class).get();
+        Intent external = new Intent(Intent.ACTION_MAIN).setClass(home, SplashActivity.class);
+        ActivityInfo entry = home.getPackageManager().getActivityInfo(external.getComponent(), 0);
+        ActivityInfo browse = home.getPackageManager().getActivityInfo(
+                new ComponentName(home, BrowseActivity.class), 0);
+        assertTrue(entry.exported);
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, entry.launchMode);
+        assertEquals(browse.taskAffinity, entry.taskAffinity);
+    }
+
     @Test public void launchPlayMinimizeAndRestoreReuseThePane() throws Exception {
         SplashActivity splash = Robolectric.buildActivity(SplashActivity.class).get();
         BrowseActivity home = Robolectric.buildActivity(BrowseActivity.class).get();

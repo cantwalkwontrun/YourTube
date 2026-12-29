@@ -112,7 +112,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
     private boolean mIsSuggestionsHorizontallyScrolled;
     private boolean mIsQueueRespectsPlaybackMode;
     private boolean mIsLiveEdgeEnabled;
-    private final PendingProfileSave mSave = new PendingProfileSave(this::persistDataInt);
+    private final PendingProfileSave mSave;
 
     @Override public void beforeProfileChange() {
         mSave.flush();
@@ -120,6 +120,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
 
     private PlayerTweaksData(Context context) {
         mPrefs = AppPrefs.instance(context);
+        mSave = new PendingProfileSave(mPrefs, VIDEO_PLAYER_TWEAKS_DATA, this::snapshot);
         mPrefs.addListener(this);
         restoreData();
     }
@@ -720,7 +721,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
     }
 
     private void restoreData() {
-        String data = mPrefs.getProfileData(VIDEO_PLAYER_TWEAKS_DATA);
+        String data = mSave.read();
 
         String[] split = Helpers.splitData(data);
 
@@ -806,8 +807,8 @@ public class PlayerTweaksData implements ProfileChangeListener {
         mSave.schedule(10_000);
     }
 
-    private void persistDataInt() {
-        mPrefs.setProfileData(VIDEO_PLAYER_TWEAKS_DATA, Helpers.mergeData(
+    private String snapshot() {
+        return Helpers.mergeData(
                 mIsAmlogicFixEnabled, mIsAmazonFrameDropFixEnabled, mIsSnapToVsyncDisabled,
                 mIsProfileLevelCheckSkipped, mIsSWDecoderForced, mIsTextureViewEnabled,
                 null, mIsSetOutputSurfaceWorkaroundEnabled, mIsAudioSyncFixEnabled, mIsKeepFinishedActivityEnabled, mIsHlsStreamsForced,
@@ -823,7 +824,7 @@ public class PlayerTweaksData implements ProfileChangeListener {
                 null, mIsAudioFocusEnabled, mIsDontResizeVideoToFitDialogEnabled, mIsSuggestionsHorizontallyScrolled,
                 mIsQuickSkipShortsAltEnabled, mIsQuickSkipVideosAltEnabled, mIsAudioTimeStretchingEnabled, mIsQueueRespectsPlaybackMode, null,
                 mIsLiveEdgeEnabled, mIsQuickSkipChaptersEnabled
-                ));
+                );
     }
 
     private void updateDefaultValues() {

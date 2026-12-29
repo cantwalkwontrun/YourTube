@@ -133,8 +133,11 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                     list.addView(loading,-1,dp(52));
                     receiver.onLoadMore(group);
                 });
-            if(list.getChildCount()==0)list.addView(text(receiver.getErrorMessage(),14,0xffbbbbc5));
+            showEmptyIfNeeded();
         });
+    }
+    private void showEmptyIfNeeded(){
+        if(list.getChildCount()==0)list.addView(text(receiver.getErrorMessage(),14,0xffbbbbc5));
     }
     final class CommentVote extends LinearLayout {
         private final ImageView thumb,down;
@@ -248,7 +251,10 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             ReplyList replies=(ReplyList)row.getParent();
             replies.removeView(row);
             replies.showEmptyIfNeeded();
-        }else row.setVisibility(View.GONE);
+        }else{
+            list.removeView(row);
+            showEmptyIfNeeded();
+        }
         PhoneNotice.show(context,"Comment hidden on this profile");
     }
 

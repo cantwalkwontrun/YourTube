@@ -30,7 +30,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     private static final int MAX_SABR_ERROR_FIX_ATTEMPTS = 1;
     private final BufferingDetector mBufferingDetector = new BufferingDetector(this);
     private VideoLoaderController mVideoLoaderController;
-    private String mSabrErrorFixVideoId;
+    private Video mFailedSabrVideo;
     private int mSabrErrorFixAttempts;
     private static final int MAX_FORMAT_RETRIES = 3;
     private int mFormatRetries;
@@ -133,7 +133,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     @Override
     public void onPlay() {
         mBufferingDetector.onStopBuffering();
-        mSabrErrorFixAttempts = 0;
+        mFailedSabrVideo = null;
     }
 
     @Override
@@ -148,6 +148,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
 
     @Override
     public void onFinish() {
+        mFailedSabrVideo = null;
         mFailedFormatVideo = null;
         mBufferingDetector.reset();
     }
@@ -185,8 +186,20 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     private boolean applySabrErrorAction(Throwable error) {
         Video video = getVideo();
 
-        if (!(error instanceof SabrStreamError) || video == null || checkAttempts(video)) {
+        if (!(error instanceof SabrStreamError) || video == null) {
             return false;
+        }
+
+        if (checkAttempts(video)) {
+            if (!(error instanceof SabrBackoffError)) return false;
+            // The generic fallback would bypass the requested wait with a one-second reload.
+            mVideoLoaderController.cancelBackoff();
+            if (getPlayer() != null) {
+                getPlayer().setPlayWhenReady(false);
+                getPlayer().setTitle(error.getMessage());
+                getPlayer().showOverlay(true);
+            }
+            return true;
         }
 
         if (error instanceof SabrReloadPlayerError) {
@@ -194,9 +207,6 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             SabrReloadPlayerError reloadError = (SabrReloadPlayerError) error;
             YouTubeServiceManager.instance().reloadPlayerResponse(video.videoId, reloadError.reloadPlaybackToken);
         } else if (error instanceof SabrBackoffError) {
-            // The server told us to back off, honor it instead of re-requesting
-            // immediately - otherwise we burn exactly the waiting period the server asked for.
-            // SABR may hang if the server issues a high backoffTime
             YouTubeServiceManager.instance().invalidateFormatCache();
         } else if (error instanceof PoTokenError) {
             // SABR server stopped sending media pending the poToken's attestation
@@ -206,17 +216,21 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
         }
 
         MessageHelpers.showLongMessage(getContext(), "%s. Attempt: %s", error.getMessage(), mSabrErrorFixAttempts);
-        mVideoLoaderController.reloadVideo();
+        if (error instanceof SabrBackoffError) {
+            mVideoLoaderController.reloadAfterBackoff(((SabrBackoffError) error).backoffMs);
+        } else {
+            mVideoLoaderController.reloadVideo();
+        }
         return true;
     }
 
     private boolean checkAttempts(Video video) {
-        if (!Helpers.equals(video.videoId, mSabrErrorFixVideoId)) {
-            mSabrErrorFixVideoId = video.videoId;
+        // Automatic reloads reuse the object. Separate queue entries can share a video ID.
+        if (video != mFailedSabrVideo) {
+            mFailedSabrVideo = video;
             mSabrErrorFixAttempts = 0;
         }
 
-        // Reload doesn't help. Fallback to the common error handling (switch the client).
         return ++mSabrErrorFixAttempts > MAX_SABR_ERROR_FIX_ATTEMPTS;
     }
 

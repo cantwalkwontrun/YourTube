@@ -281,6 +281,47 @@ public class PhoneThreadsTest {
         assertSame(original,receiver.confirmed(original));
     }
 
+    @Test public void hidingLastRootShowsEmptyStateOnlyAfterPaginationEnds(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->
+                    m.getName().equals("getErrorMessage")?"No comments":null);
+        for(String next:new String[]{null,"more"}){
+            LinearLayout list=new LinearLayout(host);
+            host.setContentView(list);
+            PhoneThreads threads=new PhoneThreads(list,receiver);
+            CommentItem root=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                    CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                        if(m.getName().equals("getId"))return "last-root-"+next;
+                        if(m.getName().equals("getMessage"))return "Comment";
+                        if(m.getReturnType()==boolean.class)return false;
+                        return null;
+                    });
+            threads.onCommentGroup(new CommentGroup(){
+                public java.util.List<CommentItem> getComments(){return java.util.Collections.singletonList(root);}
+                public String getNextCommentsKey(){return next;}
+            });
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            java.util.ArrayList<View> labels=new java.util.ArrayList<>();
+            list.findViewsWithText(labels,"Comment options",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            labels.get(0).performClick();
+            labels.clear();
+            ShadowDialog.getLatestDialog().getWindow().getDecorView().findViewsWithText(labels,"Hide comment",View.FIND_VIEWS_WITH_TEXT);
+            labels.get(0).performClick();
+            assertTrue(PhoneThreads.hidden(host).contains(root.getId()));
+            if(next!=null){
+                assertEquals(1,list.getChildCount());
+                android.widget.Button more=(android.widget.Button)list.getChildAt(0);
+                assertEquals("More comments",more.getText().toString());
+                assertTrue(more.performClick());
+                threads.onCommentGroup(emptyPage(null));
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+            assertEquals(1,list.getChildCount());
+            assertEquals("No comments",((android.widget.TextView)list.getChildAt(0)).getText().toString());
+        }
+    }
+
     @Test public void hidingLastReplyOffersRetryOnReopen(){
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         LinearLayout list=new LinearLayout(host);

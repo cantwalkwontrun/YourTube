@@ -205,7 +205,8 @@ public class TrackSelectorManager implements TrackSelectorCallback {
                     continue;
                 }
 
-                if (!isTrackUnique(mediaTrack)) {
+                // HLS WebVTT renditions legitimately omit codec and bitrate.
+                if (rendererIndex != RENDERER_INDEX_SUBTITLE && !isTrackUnique(mediaTrack)) {
                     continue;
                 }
 

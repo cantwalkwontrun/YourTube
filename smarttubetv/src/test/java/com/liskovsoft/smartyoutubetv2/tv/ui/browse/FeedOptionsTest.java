@@ -327,6 +327,20 @@ public class FeedOptionsTest {
         }
     }
 
+    @Test public void homeAppendSkipsReplayedCardsButKeepsBetterCopies() throws Exception {
+        Video original=clip("abcdefghij7",600_000);
+        Video replacement=clip(original.videoId,600_000);
+        assertNotSame(original,replacement);
+        HomeLayoutPolicy.CardFilter unexpected=(card,now)->{
+            throw new AssertionError("A replay or new ID should not scan history during append");
+        };
+        assertFalse(HomeLayoutPolicy.acceptAppend(original,original,unexpected));
+        assertTrue(HomeLayoutPolicy.acceptAppend(null,replacement,unexpected));
+        assertTrue(HomeLayoutPolicy.acceptAppend(original,replacement,(card,now)->card==replacement));
+        assertFalse(HomeLayoutPolicy.acceptAppend(original,replacement,(card,now)->true));
+        assertFalse(HomeLayoutPolicy.acceptAppend(original,replacement,(card,now)->false));
+    }
+
     @Test public void homeFilteringUsesLatestProgressForMixedLinkAndCard() throws Exception {
         Video card = clip("abcdefghij7", 600_000);
         card.itemType = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_VIDEO;

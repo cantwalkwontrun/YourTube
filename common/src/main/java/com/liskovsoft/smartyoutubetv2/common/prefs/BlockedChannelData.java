@@ -24,7 +24,7 @@ public class BlockedChannelData implements ProfileChangeListener {
     private final AppPrefs mPrefs;
     // IDs are case sensitive. Older entries may contain only a display name.
     private final Map<String, Channel> mChannels = new HashMap<>();
-    private final PendingProfileSave mSave = new PendingProfileSave(this::persistStateInt);
+    private final PendingProfileSave mSave;
     private final List<BlockedChannelListener> mListeners = new ArrayList<>();
 
     private static class Channel {
@@ -63,6 +63,7 @@ public class BlockedChannelData implements ProfileChangeListener {
 
     private BlockedChannelData(Context context) {
         mPrefs = AppPrefs.instance(context);
+        mSave = new PendingProfileSave(mPrefs, BLOCKED_CHANNEL_DATA, this::snapshot);
         mPrefs.addListener(this);
         restoreState();
     }
@@ -175,7 +176,7 @@ public class BlockedChannelData implements ProfileChangeListener {
     }
 
     private synchronized void restoreState() {
-        String data = mPrefs.getProfileData(BLOCKED_CHANNEL_DATA);
+        String data = mSave.read();
 
         String[] split = Helpers.splitData(data);
 
@@ -202,8 +203,8 @@ public class BlockedChannelData implements ProfileChangeListener {
         mSave.schedule(10_000);
     }
 
-    private void persistStateInt() {
-        mPrefs.setProfileData(BLOCKED_CHANNEL_DATA, Helpers.mergeData(sortedChannels(), null));
+    private String snapshot() {
+        return Helpers.mergeData(sortedChannels(), null);
     }
 
     public void addListener(BlockedChannelListener listener) {

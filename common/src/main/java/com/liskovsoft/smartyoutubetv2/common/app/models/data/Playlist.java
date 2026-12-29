@@ -449,6 +449,58 @@ public class Playlist {
         return true;
     }
 
+    /** Bind before asynchronous menu preparation. Only a fresh browse card may match by ID. */
+    public final class QueueMenuTarget {
+        private final long revision = mOrderRevision;
+        private final Video video;
+        private final int index;
+        private final boolean browseCard;
+
+        private QueueMenuTarget(Video video, boolean queueRow) {
+            this.video = video;
+            int found = -1;
+            for (int i = 0; i < mPlaylist.size(); i++) {
+                if (mPlaylist.get(i) != video) continue;
+                // A retained object shared by two rows needs an absolute selection.
+                if (found >= 0) {
+                    found = -2;
+                    break;
+                }
+                found = i;
+            }
+            index = found;
+            browseCard = !queueRow && found == -1;
+        }
+
+        public boolean valid() {
+            if (revision != mOrderRevision || Video.isEmpty(video)) return false;
+            return browseCard || (index >= 0 && mPlaylist.get(index) == video);
+        }
+
+        public boolean canRemove() {
+            return valid() && (browseCard ? !sameId(video, getCurrent()) && containsAfterCurrent(video)
+                                          : index > mCurrentIndex);
+        }
+
+        public boolean remove() {
+            return canRemove() && (browseCard ? removeUpcoming(video) : editQueueRow(revision, index, video.videoId, 0));
+        }
+
+        public boolean canSchedule() {
+            // Requeueing a previous row must not silently move a different upcoming copy.
+            return valid() && !sameId(video, getCurrent()) &&
+                    (browseCard || index > mCurrentIndex || !containsAfterCurrent(video));
+        }
+
+        public boolean schedule(boolean first) {
+            return canSchedule() && Playlist.this.schedule(video, first);
+        }
+    }
+
+    public QueueMenuTarget queueMenuTarget(Video video, boolean queueRow) {
+        return new QueueMenuTarget(video, queueRow);
+    }
+
     public boolean removeUpcoming(Video video) {
         // A row selection identifies an occurrence. A browse card only identifies a video.
         if (editUpcoming(video, 0)) return true;

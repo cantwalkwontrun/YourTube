@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment;
 import java.io.*;
 import java.lang.ref.WeakReference;
@@ -97,6 +98,9 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
     private boolean mediaActive(long now){
         return NearbyVolume.fresh(now,lastReply) && mediaEligible();
     }
+    long mediaFreshnessRemaining(){
+        return NearbyVolume.freshnessRemaining(SystemClock.elapsedRealtime(),lastReply);
+    }
     // Keep an existing card through one short stall. Never extend command or volume freshness.
     static long mediaGraceRemaining(NearbyVolume.Target owner){
         NearbyLink current=link;
@@ -138,37 +142,66 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         return step==0?null:new JSONObject().put("action","volume").put("value",step).put("op",UUID.randomUUID().toString());
     }
     // Use the TV's reported scale for the slider, independent of the hardware-key preference.
-    private boolean setRemoteVolume(long level,PlaybackView player){
+    private boolean setRemoteVolume(long level,PlaybackView player,boolean gainScale){
         if(phone || level<0 || level>1000)return false;
-        AudioManager audio=(AudioManager)ctx.getSystemService(Context.AUDIO_SERVICE);
-        if(audio==null)return false;
-        try{
-            if(!audio.isVolumeFixed()){
-                int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC,Math.round(max*level/1000f),AudioManager.FLAG_SHOW_UI);
-            }else if(player!=null && player.isEngineInitialized())player.setVolume(level/1000f);
-            else return false;
-            return true;
-        }catch(SecurityException | IllegalStateException unavailable){return false;}
+        return applyTvVolume(ctx,player,(int)level,0,gainScale);
     }
 
     private boolean adjustVolume(long step,PlaybackView player){
         if(phone || (step!=-1 && step!=1))return false;
+        return applyTvVolume(ctx,player,0,(int)step,false);
+    }
+
+    static boolean applyTvVolume(Context ctx,PlaybackView player,int level,int step,boolean gainScale){
         AudioManager audio=(AudioManager)ctx.getSystemService(Context.AUDIO_SERVICE);
         if(audio==null)return false;
+        boolean denied=false;
         try{
-            if(!audio.isVolumeFixed()){
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,step>0?AudioManager.ADJUST_RAISE:
+            if(!Utils.hasVolumeFallback(player) && !audio.isVolumeFixed()){
+                if(gainScale)return false;
+                if(step==0){
+                    int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC,Math.round(max*level/1000f),AudioManager.FLAG_SHOW_UI);
+                }else audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,step>0?AudioManager.ADJUST_RAISE:
                         AudioManager.ADJUST_LOWER,AudioManager.FLAG_SHOW_UI);
+                return true;
+            }
+        }catch(SecurityException | IllegalArgumentException rejected){
+            denied=true;
+        }catch(IllegalStateException unavailable){return false;}
+        try{
+            if(player==null || !player.isEngineInitialized())return false;
+            if(denied)Utils.usePlayerVolumeAfterDenial(player);
+            if(step==0){
+                // Several stream-scale drags may already be in flight when a write is denied.
+                boolean stale=Utils.hasVolumeFallback(player) && !gainScale;
+                player.setVolume(stale?Math.min(player.getVolume(),level/1000f):level/1000f);
             }else{
-                if(player==null || !player.isEngineInitialized())return false;
-                int level=Math.round(player.getVolume()*100);
-                int target=Math.max(0,Math.min(100,level+(int)step*5));
+                int gain=Math.round(player.getVolume()*100);
+                int target=Math.max(0,Math.min(100,gain+step*5));
                 player.setVolume(target/100f);
                 com.liskovsoft.sharedutils.helpers.MessageHelpers.showMessage(ctx,"Volume "+target+"%");
             }
             return true;
         }catch(SecurityException | IllegalStateException unavailable){return false;}
+    }
+
+    static void appendVolume(Context ctx,PlaybackView player,JSONObject reply) throws JSONException {
+        AudioManager audio=(AudioManager)ctx.getSystemService(Context.AUDIO_SERVICE);
+        try{
+            if(audio!=null && !Utils.hasVolumeFallback(player) && !audio.isVolumeFixed()){
+                int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int level=audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                reply.put("volumeMax",max).put("volumeLevel",level).put("volumeGain",false);
+                return;
+            }
+        }catch(SecurityException | IllegalArgumentException rejected){
+            if(player!=null && player.isEngineInitialized())Utils.usePlayerVolumeAfterDenial(player);
+        }catch(IllegalStateException unavailable){return;}
+        if(player!=null && player.isEngineInitialized()){
+            reply.put("volumeMax",20).put("volumeLevel",Math.round(player.getVolume()*20))
+                    .put("volumeGain",Utils.hasVolumeFallback(player));
+        }
     }
     private final String instance=UUID.randomUUID().toString();
     private String receiver;
@@ -890,8 +923,8 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
                 if("disconnect".equals(action)) disconnect();
                 else if("remote".equals(action)){
                     if(!enabled(ctx))reply.put("error","TV remote unavailable.");
-                    else if("volume".equals(id)){
-                        if(!setRemoteVolume(value,player))reply.put("error","TV volume control unavailable.");
+                    else if("volume".equals(id) || "volumeGain".equals(id)){
+                        if(!setRemoteVolume(value,player,"volumeGain".equals(id)))reply.put("error","TV volume control unavailable.");
                     }else if(!TvRemote.dispatch(id,cmd.optString("title")))
                         reply.put("error","Open YourTube on the TV to use the remote.");
                 }
@@ -993,13 +1026,7 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         reply.put("volumeKeys",true).put("tvRemote",true);
         reply.put("queueControls",true).put("loopQueue",queue.isLoopingQueue()).put("casting",casting).put("queuePosition",queue.currentPosition()).put("queueMove",true).put("clearUpcoming",true).put("clearQueue",true);
         if(!casting) return reply;
-        AudioManager audio=(AudioManager)ctx.getSystemService(Context.AUDIO_SERVICE);
-        if(audio!=null && !audio.isVolumeFixed()){
-            reply.put("volumeMax",audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
-                 .put("volumeLevel",audio.getStreamVolume(AudioManager.STREAM_MUSIC));
-        }else if(player!=null && player.isEngineInitialized()){
-            reply.put("volumeMax",20).put("volumeLevel",Math.round(player.getVolume()*20));
-        }
+        appendVolume(ctx,player,reply);
         VideoStateController state = p.getController(VideoStateController.class);
         Video v = playbackTarget(p, player, state);
         if (v != null) reply.put("current", card(v));

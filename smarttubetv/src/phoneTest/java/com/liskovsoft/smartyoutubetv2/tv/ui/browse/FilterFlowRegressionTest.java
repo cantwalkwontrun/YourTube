@@ -164,7 +164,7 @@ public class FilterFlowRegressionTest {
     }
 
     @Test public void repeatedShelfScansOldRowsOnlyOnceAndReplacesOnlyHiddenCopies() throws Exception {
-        class CountingList extends ArrayList<Video>{
+        class CountingList extends PhoneFeed.Rows{
             int reads;
             @Override public Video get(int index){reads++;return super.get(index);}
         }
@@ -190,6 +190,45 @@ public class FilterFlowRegressionTest {
         assertFalse(rows.get(470).isShorts);
         assertFalse(rows.get(500).isShorts);
         assertEquals(501,ids.size());
+
+        rows.reads=0;
+        for(int page=0;page<3;page++){
+            PhoneFeed.Merge next=new PhoneFeed.Merge(rows,ids,options);
+            next.add(sample(501+page));
+            next.add(sample(501+page));
+            next.add(sample(470));
+            assertTrue(next.replaced.isEmpty());
+        }
+        assertEquals("Only the two duplicate lookups per page read old rows",6,rows.reads);
+    }
+
+    @Test public void feedbackRemovalAndRefreshInvalidateDuplicatePositions() throws Exception {
+        FeedOptions options=(FeedOptions)field("options");
+        options.f.shorts=true;
+        PhoneFeed.Rows rows=new PhoneFeed.Rows();
+        Set<String> ids=new HashSet<>();
+        PhoneFeed.Merge first=new PhoneFeed.Merge(rows,ids,options);
+        Video hidden=sample(2);
+        hidden.isShorts=true;
+        first.add(sample(1));
+        first.add(hidden);
+        first.add(sample(3));
+        first.add(sample(3));
+        Iterator<Video> it=rows.iterator();
+        it.next();
+        it.remove();
+        PhoneFeed.Merge next=new PhoneFeed.Merge(rows,ids,options);
+        next.add(sample(2));
+        assertEquals(Collections.singleton(0),next.replaced.keySet());
+        assertFalse(rows.get(0).isShorts);
+        assertEquals(sample(3).videoId,rows.get(1).videoId);
+
+        rows.clear();
+        rows.addAll(Arrays.asList(sample(3),hidden));
+        PhoneFeed.Merge refreshed=new PhoneFeed.Merge(rows,ids,options);
+        refreshed.add(sample(2));
+        assertEquals(Collections.singleton(1),refreshed.replaced.keySet());
+        assertFalse(rows.get(1).isShorts);
     }
 
     @Test public void allFilteredDoesNotDropRawPage() throws Exception {

@@ -7,6 +7,9 @@ import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
 import java.io.File;
 import java.io.FileWriter;
 import java.util.List;
@@ -107,11 +110,11 @@ public class PhoneDataIntegrityTest {
         int[] callbacks={0};
         java.util.concurrent.CountDownLatch hold=holdDownloadWorker();
         try{
-            PhoneDownloads.refresh(app,video,()->{
+            PhoneDownloads.refresh(app,video,null,()->{
                 assertEquals(0,PhoneDownloads.statusMessage());
                 callbacks[0]++;
             });
-            PhoneDownloads.refresh(app,video,()->fail("A busy duplicate must not start"));
+            PhoneDownloads.refresh(app,video,null,()->fail("A busy duplicate must not start"));
             assertEquals("Updating SponsorBlock…",app.getString(PhoneDownloads.statusMessage()));
         }finally{hold.countDown();}
         drainDownloads("WORK");
@@ -119,6 +122,60 @@ public class PhoneDataIntegrityTest {
         assertEquals(1,callbacks[0]);
         assertEquals(0,PhoneDownloads.statusMessage());
         assertEquals(1,meta.length());
+    }
+
+    @Test public void emptyOfflineRefreshClearsPlayingMarkerWithoutReopening() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(app);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(app,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        JSONObject segment=new JSONObject().put("start",10000).put("end",20000).put("category","sponsor");
+        JSONObject data=new JSONObject().put("scope",owner).put("available",true).put("segments",new JSONArray().put(segment));
+        Video playing=PhoneDownloads.restoreVideo("sbactive123",owner,data);
+        File meta=new File(dir,playing.videoId+".json");
+        try(FileWriter out=new FileWriter(meta)){out.write(data.toString());}
+        MediaItemService api=(MediaItemService)java.lang.reflect.Proxy.newProxyInstance(
+            MediaItemService.class.getClassLoader(),new Class<?>[]{MediaItemService.class},(proxy,method,args)->{
+                if(!method.getName().equals("getSponsorSegments"))throw new IllegalArgumentException();
+                return java.util.Collections.emptyList();
+            });
+        int[] markers={-1};
+        PlaybackView view=(PlaybackView)java.lang.reflect.Proxy.newProxyInstance(
+            PlaybackView.class.getClassLoader(),new Class<?>[]{PlaybackView.class},(proxy,method,args)->{
+                switch(method.getName()){
+                    case "isEngineInitialized":return true;
+                    case "getDurationMs":return 90000L;
+                    case "getPositionMs":return 0L;
+                    case "isPlaying":return false;
+                    case "setSponsorMarkers":markers[0]=args[0]==null?-1:((List<?>)args[0]).size();break;
+                }
+                return null;
+            });
+        SponsorBlockController controller=new SponsorBlockController(){
+            @Override public android.content.Context getContext(){return app;}
+            @Override public Video getVideo(){return playing;}
+            @Override public PlaybackView getPlayer(){return view;}
+        };
+        SponsorBlockData sb=SponsorBlockData.instance(app);
+        try{
+            sb.setSponsorBlockEnabled(true);
+            sb.setAction("sponsor",SponsorBlockData.ACTION_SKIP_ONLY);
+            sb.enableColorMarker("sponsor");
+            controller.onVideoLoaded(playing);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(1,markers[0]);
+            PhoneDownloads.refresh(app,Video.from(playing),controller,()->{},()->api);
+            drainDownloads("WORK");
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertTrue(playing.offlineSkipsAvailable);
+            assertTrue(playing.offlineSegments.isEmpty());
+            assertEquals(0,markers[0]);
+        }finally{
+            controller.onEngineReleased();
+            sb.resetPlaybackDefaults();
+            meta.delete();
+        }
     }
 
     @Test public void refreshReplacesSkipsForQueuedAndParkedDownloadsOnly() throws Exception {
@@ -147,7 +204,11 @@ public class PhoneDataIntegrityTest {
             queue.openDownloads(java.util.Arrays.asList(a,b),a);
             long revision=queue.orderRevision();
             int[] callbacks={0};
-            PhoneDownloads.refresh(app,Video.from(b),()->callbacks[0]++,()->api);
+            SponsorBlockController controller=new SponsorBlockController(){
+                @Override public Video getVideo(){return stream;}
+                @Override public void refresh(){fail("A stream with the same video ID must keep its live data");}
+            };
+            PhoneDownloads.refresh(app,Video.from(b),controller,()->callbacks[0]++,()->api);
             drainDownloads("WORK");
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals(1,callbacks[0]);

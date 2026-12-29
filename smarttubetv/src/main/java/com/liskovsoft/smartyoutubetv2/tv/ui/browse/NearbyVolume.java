@@ -13,8 +13,12 @@ final class NearbyVolume {
         final long at;
         Step(int direction,long at){this.direction=direction;this.at=at;}
     }
+    static long freshnessRemaining(long now,long reply){
+        // Age 2500 ms is still fresh. Expire on the first millisecond after it.
+        return reply>0 && now>=reply ? Math.max(0L,2501L-(now-reply)) : 0;
+    }
     static boolean fresh(long now,long reply){
-        return reply>0 && now>=reply && now-reply<=2500;
+        return freshnessRemaining(now,reply)>0;
     }
     // A local press must not change target halfway through a hold (and vice versa).
     synchronized int key(int direction,boolean down,long start,long now,int repeats,boolean active,boolean hold){

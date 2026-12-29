@@ -41,6 +41,14 @@ public class PhoneCastServiceTest {
     }
 
     @Test public void latePausedReplyKeepsCardButRevokesStaleControls()throws Exception{
+        checkStalledReply(false);
+    }
+
+    @Test public void optimisticPauseDoesNotExtendControlFreshness()throws Exception{
+        checkStalledReply(true);
+    }
+
+    private void checkStalledReply(boolean pauseDuringStall)throws Exception{
         Application app=RuntimeEnvironment.getApplication();
         com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(app);
         AppPrefs profiles=AppPrefs.instance(app);
@@ -55,7 +63,8 @@ public class PhoneCastServiceTest {
             ReflectionHelpers.setStaticField(NearbyLink.class,"link",phone);
             for(String flag:new String[]{"phone","online","casting","compatible"})ReflectionHelpers.setField(phone,flag,true);
             JSONObject reply=new JSONObject().put("current",new JSONObject().put("id","video"))
-                    .put("volumeKeys",true).put("playing",false);
+                    .put("receiver","tv").put("queuePosition",1).put("revision",1)
+                    .put("volumeKeys",true).put("playing",pauseDuringStall).put("moving",pauseDuringStall);
             ReflectionHelpers.setField(phone,"state",reply);
             android.os.SystemClock.sleep(1);
             ReflectionHelpers.setField(phone,"lastReply",android.os.SystemClock.elapsedRealtime());
@@ -64,10 +73,18 @@ public class PhoneCastServiceTest {
             PhoneCastService.Route active=ReflectionHelpers.getStaticField(PhoneCastService.class,"route");
             assertNotNull(active);
             assertNotNull(active.provider);
+            if(pauseDuringStall){
+                assertEquals(PlaybackState.STATE_PLAYING,active.playback.getState());
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(2400,java.util.concurrent.TimeUnit.MILLISECONDS);
+                assertTrue(NearbyLink.transport(reply,"pause",0));
+            }
             assertEquals(PlaybackState.STATE_PAUSED,active.playback.getState());
             android.app.NotificationManager manager=app.getSystemService(android.app.NotificationManager.class);
             int cardId=ReflectionHelpers.getStaticField(PhoneCastService.class,"ID");
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(3000,java.util.concurrent.TimeUnit.MILLISECONDS);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(pauseDuringStall?100:2500,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertNotNull(active.provider);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(1,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(PlaybackState.STATE_CONNECTING,active.playback.getState());
             assertNotNull(Shadows.shadowOf(manager).getNotification(cardId));
             assertNull(NearbyLink.mediaOwner());
             assertSame(active,ReflectionHelpers.getStaticField(PhoneCastService.class,"route"));

@@ -91,6 +91,7 @@ import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -137,6 +138,9 @@ public class Utils {
     public static final float[] SPEED_LIST_SHORT =
             new float[] {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f, 3.25f, 3.5f, 3.75f, 4.0f};
     private static Boolean sGlobalVolumeFixed;
+    // A policy denial can be temporary. Keep this player's reads and writes on
+    // the same gain control, without declaring the whole device fixed-volume.
+    private static WeakReference<PlayerManager> sVolumeFallback = new WeakReference<>(null);
     private static final Runnable sForceFinishTheApp = () -> Runtime.getRuntime().exit(0);
 
     public static void displayShareVideoDialog(Context context, String videoId) {
@@ -275,18 +279,15 @@ public class Utils {
         return (int) (delta > 0 ? Math.ceil(target) : delta < 0 ? Math.floor(target) : Math.round(target));
     }
 
-    private static void setGlobalVolume(Context context, int volume, int delta) {
-        if (context != null) {
-            AudioManager audioManager = (AudioManager) context.getSystemService(GLOBAL_VOLUME_SERVICE);
-            if (audioManager != null) {
-                int streamMaxVolume = audioManager.getStreamMaxVolume(GLOBAL_VOLUME_TYPE);
-                try {
-                    audioManager.setStreamVolume(GLOBAL_VOLUME_TYPE, streamIndex(streamMaxVolume, volume, delta), 0);
-                } catch (SecurityException | IllegalArgumentException e) {
-                    // Not allowed to change Do Not Disturb state
-                    e.printStackTrace();
-                }
-            }
+    private static boolean setGlobalVolume(Context context, int volume, int delta) {
+        AudioManager audio = (AudioManager) context.getSystemService(GLOBAL_VOLUME_SERVICE);
+        if (audio == null) return false;
+        try {
+            int max = audio.getStreamMaxVolume(GLOBAL_VOLUME_TYPE);
+            audio.setStreamVolume(GLOBAL_VOLUME_TYPE, streamIndex(max, volume, delta), 0);
+            return true;
+        } catch (SecurityException | IllegalArgumentException denied) {
+            return false;
         }
     }
 
@@ -338,18 +339,26 @@ public class Utils {
         return sGlobalVolumeFixed;
     }
 
+    public static boolean hasVolumeFallback(PlayerManager player) {
+        return player != null && sVolumeFallback.get() == player;
+    }
+
+    public static void usePlayerVolumeAfterDenial(PlayerManager player) {
+        if (player != null) sVolumeFallback = new WeakReference<>(player);
+    }
+
     /**
      * Volume: 0 - 100
      */
     public static int getVolume(Context context, PlayerManager player) {
         if (context != null) {
-            if (isGlobalVolumeFixed(context)) {
+            if (isGlobalVolumeFixed(context) || hasVolumeFallback(player)) {
                 return getPlayerVolume(player);
             } else {
                 try {
                     return getGlobalVolume(context);
-                } catch (SecurityException e) {
-                    // Permission denial: writing to settings requires:android.permission.WRITE_SECURE_SETTINGS
+                } catch (SecurityException | IllegalArgumentException denied) {
+                    usePlayerVolumeAfterDenial(player);
                     return getPlayerVolume(player);
                 }
             }
@@ -380,16 +389,21 @@ public class Utils {
         }
 
         if (context != null) {
-            if (isGlobalVolumeFixed(context)) {
+            if (isGlobalVolumeFixed(context) || hasVolumeFallback(player)) {
                 setPlayerVolume(context, player, volume);
-            } else {
+            } else if (setGlobalVolume(context, volume, delta)) {
                 try {
-                    setGlobalVolume(context, volume, delta);
                     showSystemVolumeUI(context);
-                } catch (SecurityException e) {
-                    // Permission denial: writing to settings requires:android.permission.WRITE_SECURE_SETTINGS
-                    setPlayerVolume(context, player, volume);
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                    // The stream write succeeded. Never apply the command twice.
                 }
+            } else if (player != null) {
+                usePlayerVolumeAfterDenial(player);
+                // The phone targeted the system scale. Rebase steps on gain and
+                // never raise a quiet player on the first absolute handoff.
+                int gain = getPlayerVolume(player);
+                int target = delta == 0 ? Math.min(gain, volume) : gain + delta;
+                setPlayerVolume(context, player, Math.max(0, Math.min(100, target)));
             }
         }
     }

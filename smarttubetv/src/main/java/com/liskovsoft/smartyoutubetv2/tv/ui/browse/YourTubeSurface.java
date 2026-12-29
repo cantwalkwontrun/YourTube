@@ -760,6 +760,7 @@ final class YourTubeSurface extends LinearLayout {
     boolean homeEmpty() {
         return grid==null || sectionId!=MediaGroup.TYPE_HOME || source.isEmpty();
     }
+    private final HomeLayoutPolicy.CardFilter homeFilter = this::matchesHome;
     private boolean matchesHome(Video v,long now) {
         return !v.isUnplayable && options.accept(v,now);
     }
@@ -842,10 +843,8 @@ final class YourTubeSurface extends LinearLayout {
             }
             if (v.isUnplayable && group.getAction()!=VideoGroup.ACTION_REMOVE &&
                     group.getAction()!=VideoGroup.ACTION_REMOVE_AUTHOR) continue;
-            if (group.getAction()==VideoGroup.ACTION_APPEND && source.containsKey(v.videoId)) {
-                long now=System.currentTimeMillis();
-                if (matchesHome(source.get(v.videoId),now) || !matchesHome(v,now)) continue;
-            }
+            if (group.getAction()==VideoGroup.ACTION_APPEND &&
+                    !HomeLayoutPolicy.acceptAppend(source.get(v.videoId),v,homeFilter)) continue;
             if (group.getAction() == VideoGroup.ACTION_REMOVE) {
                 dismissals.video(v.videoId);
                 source.remove(v.videoId);
@@ -1812,6 +1811,14 @@ final class HomeDismissals {
 
 final class HomeLayoutPolicy {
     private HomeLayoutPolicy() {}
+    interface CardFilter { boolean matches(Video card,long now); }
+    static boolean acceptAppend(Video existing,Video incoming,CardFilter filter) {
+        if (existing==null) return true;
+        // Continuations replay earlier cards. Only a different copy can improve a match.
+        if (existing==incoming) return false;
+        long now=System.currentTimeMillis();
+        return !filter.matches(existing,now) && filter.matches(incoming,now);
+    }
     private static final java.util.regex.Pattern MINUTES=java.util.regex.Pattern.compile("[0-9]{2,6}:[0-5][0-9]");
     static String runtimeBadge(String badge,long duration) {
         if (duration>0 && (badge==null || badge.trim().isEmpty())) return PlaybackTime.padded(duration);

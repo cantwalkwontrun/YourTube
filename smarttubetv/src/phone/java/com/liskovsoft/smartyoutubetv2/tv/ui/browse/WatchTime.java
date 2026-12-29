@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.util.Calendar;
+import java.util.IdentityHashMap;
 
 /** Main-thread counter shared by the player and the browser during mini-player handoff.
  * Stores at most 14 active dates, never a video identifier or a playback position. */
@@ -10,6 +11,9 @@ final class WatchTime {
     private static final long MINUTE = 60_000L;
     private static final int DAYS = 14;
     private static WatchTime current;
+    // Keep unfinished break timers in this process only. A switch is a pause,
+    // so sample() still checks the time since this profile last played.
+    private static final IdentityHashMap<SharedPreferences, WatchTime> paused = new IdentityHashMap<>();
     private final SharedPreferences prefs;
     private long lastTick = -1, lastPlay = -1, sinceBreak, pending;
     private int pendingDay;
@@ -18,8 +22,14 @@ final class WatchTime {
     static WatchTime forAccount(Context context, String key) {
         SharedPreferences store = context.getSharedPreferences("watch_time_" + key, Context.MODE_PRIVATE);
         if (current == null || current.prefs != store) {
-            if (current != null) current.stop();
-            current = new WatchTime(store);
+            if (current != null) {
+                current.stop();
+                if (current.interval > 0 && current.sinceBreak > 0) {
+                    paused.put(current.prefs, current);
+                }
+            }
+            current = paused.remove(store);
+            if (current == null) current = new WatchTime(store);
         }
         return current;
     }

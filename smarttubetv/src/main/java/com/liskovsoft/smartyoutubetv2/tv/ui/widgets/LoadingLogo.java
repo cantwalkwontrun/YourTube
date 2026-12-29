@@ -19,6 +19,7 @@ public final class LoadingLogo extends View {
     private static long pendingLaunchEnd;
     private final RectF bounds=new RectF();
     private final long launchEnd;
+    private boolean browseLaunch;
     private boolean launchMotion;
     public interface ProgressSource {
         /** 0..100 for a measured buffer, or -1 when the amount is unknown. */
@@ -81,18 +82,19 @@ public final class LoadingLogo extends View {
     public static LoadingLogo continueLaunch(FrameLayout root) {
         long end = pendingLaunchEnd;
         pendingLaunchEnd = 0;
-        long remaining = end - SystemClock.elapsedRealtime();
-        if (remaining <= 0 || !YourTubeMotion.enabled(root)) return null;
+        if (end <= SystemClock.elapsedRealtime() || !YourTubeMotion.enabled(root)) return null;
         LoadingLogo view = new LoadingLogo(root.getContext(), null, end);
+        view.browseLaunch = true;
         // The TV surface can be added after the browse activity's content.
         androidx.core.view.ViewCompat.setTranslationZ(view, 1f);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-        view.postDelayed(view.fadeLaunch, remaining);
         return view;
     }
 
-    private final Runnable fadeLaunch = () -> animate().alpha(0f).setDuration(FADE_OUT_MS)
-            .withEndAction(this::dismissLaunch).start();
+    private final Runnable fadeLaunch = () -> {
+        if (getVisibility() == GONE) dismissLaunch();
+        else animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(this::dismissLaunch).start();
+    };
 
     public void dismissLaunch() {
         if (launchEnd != 0 && getParent() instanceof FrameLayout) {
@@ -346,7 +348,17 @@ public final class LoadingLogo extends View {
         invalidate();
     }
 
-    @Override protected void onAttachedToWindow() {super.onAttachedToWindow();refreshMotion();}
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (browseLaunch) {
+            // View.postDelayed starts counting only after attachment. Use the splash deadline
+            // here, and defer removal until the parent finishes attaching its children.
+            long remaining = launchEnd - SystemClock.elapsedRealtime();
+            if (remaining <= 0) setVisibility(GONE);
+            postDelayed(fadeLaunch, Math.max(0, remaining));
+        }
+        refreshMotion();
+    }
     @Override protected void onVisibilityChanged(View changed,int visibility) {
         super.onVisibilityChanged(changed,visibility);refreshMotion();
     }

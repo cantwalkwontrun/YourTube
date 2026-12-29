@@ -55,6 +55,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     private Disposable mSubscribeAction;
     private Disposable mPlaylistsInfoAction;
     private Video mVideo;
+    private Playlist.QueueMenuTarget mQueueTarget;
     public static WeakReference<Video> sVideoHolder = new WeakReference<>(null);
     private boolean mIsNotInterestedButtonEnabled;
     private boolean mIsNotRecommendChannelEnabled;
@@ -69,7 +70,6 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     private boolean mIsAddToWatchLaterButtonEnabled;
     private boolean mIsAddToPlaylistButtonEnabled;
     private boolean mIsAddToRecentPlaylistButtonEnabled;
-    private boolean mIsReturnToBackgroundVideoEnabled;
     private boolean mIsOpenPlaylistButtonEnabled;
     private boolean mIsAddToPlaybackQueueButtonEnabled;
     private boolean mIsPlayNextButtonEnabled;
@@ -146,16 +146,25 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     public void showMenu(Video video, VideoMenuCallback callback) {
+        showMenu(video, callback, false);
+    }
+
+    public void showMenu(Video video, VideoMenuCallback callback, boolean queueRow) {
         mCallback = callback;
-        showMenu(video);
+        prepareMenu(video, queueRow);
     }
 
     public void showMenu(Video video) {
+        prepareMenu(video, false);
+    }
+
+    private void prepareMenu(Video video, boolean queueRow) {
         if (video == null) {
             return;
         }
 
         mVideo = video;
+        mQueueTarget = Playlist.instance().queueMenuTarget(video, queueRow || video.belongsToPlaybackQueue());
         sVideoHolder = new WeakReference<>(video);
 
         MediaServiceManager.instance().authCheck(this::bootstrapPrepareAndShowDialogSigned, this::prepareAndShowDialogUnsigned);
@@ -742,7 +751,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendReturnToBackgroundVideoButton() {
-        if (!mIsReturnToBackgroundVideoEnabled || !PlaybackPresenter.instance(getContext()).isRunningInBackground()) {
+        if (!canReturnToBackgroundVideo()) {
             return;
         }
 
@@ -759,14 +768,8 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         return remote != null && remote.ownsCastQueue();
     }
 
-    private boolean canEditQueue() {
-        if (queueLocked() || Video.isEmpty(mVideo)) return false;
-        Video playing = Playlist.instance().getCurrent();
-        return playing == null || !mVideo.videoId.equals(playing.videoId);
-    }
-
-    private boolean editQueue(Playlist queue, boolean remove, boolean first) {
-        if (!canEditQueue() || !(remove ? queue.removeUpcoming(mVideo) : queue.schedule(mVideo, first))) {
+    private boolean editQueue(boolean remove, boolean first) {
+        if (queueLocked() || !(remove ? mQueueTarget.remove() : mQueueTarget.schedule(first))) {
             closeDialog();
             return false;
         }
@@ -780,7 +783,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
-        if (!canEditQueue()) {
+        if (queueLocked() || !mQueueTarget.canSchedule()) {
             return;
         }
 
@@ -796,7 +799,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                 UiOptionItem.from(
                         getContext().getString(R.string.add_to_playback_queue),
                         optionItem -> {
-                            if (!editQueue(playlist, false, false)) return;
+                            if (!editQueue(false, false)) return;
                             if (mCallback != null) {
                                 mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_ADD_TO_QUEUE);
                             }
@@ -814,13 +817,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
-        if (!canEditQueue()) {
-            return;
-        }
-
-        Playlist playlist = Playlist.instance();
-
-        if (!playlist.containsAfterCurrent(mVideo)) {
+        if (queueLocked() || !mQueueTarget.canRemove()) {
             return;
         }
 
@@ -828,7 +825,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                 UiOptionItem.from(
                         getContext().getString(R.string.remove_from_playback_queue),
                         optionItem -> {
-                            if (!editQueue(playlist, true, false)) return;
+                            if (!editQueue(true, false)) return;
                             if (mCallback != null) {
                                 mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE_FROM_QUEUE);
                             }
@@ -846,7 +843,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
-        if (!canEditQueue()) {
+        if (queueLocked() || !mQueueTarget.canSchedule()) {
             return;
         }
 
@@ -860,7 +857,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                 UiOptionItem.from(
                         getContext().getString(R.string.play_next),
                         optionItem -> {
-                            if (!editQueue(playlist, false, true)) return;
+                            if (!editQueue(false, true)) return;
                             if (mCallback != null) {
                                 mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_PLAY_NEXT);
                             }
@@ -1005,7 +1002,6 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         MainUIData mainUIData = MainUIData.instance(getContext());
 
         mIsOpenPlaylistButtonEnabled = true;
-        mIsReturnToBackgroundVideoEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_EXIT_FROM_PIP);
         mIsOpenChannelButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_OPEN_CHANNEL);
         mIsAddToRecentPlaylistButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_RECENT_PLAYLIST);
         mIsAddToPlaybackQueueButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_ADD_TO_QUEUE);

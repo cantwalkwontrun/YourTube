@@ -11,7 +11,7 @@ import java.util.List;
 public class YouTubePlaylistInfo implements PlaylistInfo {
     private String mTitle;
     private String mPlaylistId;
-    private boolean mIsSelected;
+    private Boolean mMembership;
 
     public static List<PlaylistInfo> from(PlaylistsResult info) {
         if (info == null || info.getPlaylists() == null) {
@@ -32,7 +32,7 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
 
         info.mTitle = playlist.getTitle();
         info.mPlaylistId = playlist.getPlaylistId();
-        info.mIsSelected = playlist.isSelected();
+        info.mMembership = playlist.getMembership();
 
         return info;
     }
@@ -42,7 +42,7 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
 
         info.mTitle = itemGroup.getTitle();
         info.mPlaylistId = String.valueOf(itemGroup.getId());
-        info.mIsSelected = isSelected;
+        info.mMembership = isSelected;
 
         return info;
     }
@@ -59,7 +59,13 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
 
     @Override
     public boolean isSelected() {
-        return mIsSelected;
+        return Boolean.TRUE.equals(mMembership);
+    }
+
+    @Override
+    @androidx.annotation.Nullable
+    public Boolean getMembership() {
+        return mMembership;
     }
 
     @Override
@@ -73,6 +79,6 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
     }
 
     public void setSelected(boolean selected) {
-        mIsSelected = selected;
+        mMembership = selected;
     }
 }

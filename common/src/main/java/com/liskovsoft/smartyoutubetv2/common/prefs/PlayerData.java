@@ -100,7 +100,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     private float mPitch;
     private long mAfrSwitchTimeMs;
     private List<String> mLastAudioLanguages;
-    private final PendingProfileSave mSave = new PendingProfileSave(this::persistStateInt);
+    private final PendingProfileSave mSave;
 
     @Override public void beforeProfileChange() {
         mSave.flush();
@@ -136,6 +136,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
 
     private PlayerData(Context context) {
         mPrefs = AppPrefs.instance(context);
+        mSave = new PendingProfileSave(mPrefs, VIDEO_PLAYER_DATA, this::snapshot);
         mPrefs.addListener(this);
         initSubtitleStyles();
         initDefaultFormats();
@@ -822,7 +823,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     }
 
     private void restoreState() {
-        String data = mPrefs.getProfileData(VIDEO_PLAYER_DATA);
+        String data = mSave.read();
 
         String[] split = Helpers.splitData(data);
 
@@ -917,8 +918,8 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         mSave.schedule(10_000);
     }
 
-    private void persistStateInt() {
-        mPrefs.setProfileData(VIDEO_PLAYER_DATA, Helpers.mergeData(mOKButtonBehavior, mUiHideTimeoutSec, null,
+    private String snapshot() {
+        return Helpers.mergeData(mOKButtonBehavior, mUiHideTimeoutSec, null,
                 mSeekPreviewMode, mIsSeekConfirmPauseEnabled, mIsClockEnabled, mIsRemainingTimeEnabled, mBackgroundMode, null,
                 mVideoFormat, mAudioFormat, mSubtitleFormat, mVideoBufferType, mSubtitleStyleIndex, mResizeMode, mSpeed,
                 mIsAfrEnabled, mIsAfrFpsCorrectionEnabled, mIsAfrResSwitchEnabled, null, mAudioDelayMs, mIsAllSpeedEnabled, null, null,
@@ -929,7 +930,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
                 mZoomPercents, mPlaybackMode, mAudioLanguage, mSubtitleLanguage, mEnabledSubtitlesPerChannel, mIsSubtitlesPerChannelEnabled,
                 mIsSpeedPerChannelEnabled, Helpers.mergeArray(mSpeeds.values().toArray()), mPitch, mIsSkipShortsEnabled, mLastAudioLanguages,
                 mIsVideoFlipEnabled, mIsAudioDelayEnabled, mSkipShortsForAfr
-        ));
+        );
     }
 
     @Override

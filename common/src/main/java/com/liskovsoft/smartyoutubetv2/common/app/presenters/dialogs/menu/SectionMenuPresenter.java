@@ -13,7 +13,6 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
-import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter.MenuAction;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter.VideoMenuCallback;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.ContextMenuManager;
@@ -32,7 +31,6 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
     private final AppDialogPresenter mDialogPresenter;
     private Video mVideo;
     private BrowseSection mSection;
-    private boolean mIsReturnToBackgroundVideoEnabled;
     private boolean mIsMarkAllChannelsWatchedEnabled;
     private boolean mIsRefreshEnabled;
     private boolean mIsRenameSectionEnabled;
@@ -205,7 +203,7 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendReturnToBackgroundVideoButton() {
-        if (!mIsReturnToBackgroundVideoEnabled || !PlaybackPresenter.instance(getContext()).isRunningInBackground()) {
+        if (!canReturnToBackgroundVideo()) {
             return;
         }
 
@@ -271,7 +269,6 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
 
         MainUIData mainUIData = MainUIData.instance(getContext());
 
-        mIsReturnToBackgroundVideoEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_EXIT_FROM_PIP);
         mIsRenameSectionEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_RENAME_SECTION);
     }
 

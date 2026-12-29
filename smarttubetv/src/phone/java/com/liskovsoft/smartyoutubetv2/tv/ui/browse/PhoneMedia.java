@@ -19,6 +19,8 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import static android.support.v4.media.MediaMetadataCompat.*;
 
 /** Android renders and advances the timeline from the same session used for headset controls. */
@@ -60,12 +62,30 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     private final long generation=++nextGeneration;
     private boolean closed;
     private int retries;
+    static final long HANDOFF_MS=30_000L;
+    private boolean waiting;
+    interface Handoff { boolean pending(); }
+    private final Handoff handoff;
+    private final Runnable expireHandoff=this::expire;
+    private void expire(){
+        waiting=false;
+        if(!closed && generation==publishedGeneration){
+            PhonePlaybackService.end(this,null);
+            notifications.cancel(ID);
+        }
+    }
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
     PhoneMedia(Context context,MediaSessionCompat session){
-        this(context,session,(MediaSession.Token)session.getSessionToken().getToken());
+        this(context,session,(MediaSession.Token)session.getSessionToken().getToken(),
+                handoffFor(PlaybackPresenter.instance(context)));
     }
 
     PhoneMedia(Context context,MediaSessionCompat session,MediaSession.Token token){
+        this(context,session,token,()->false);
+    }
+
+    PhoneMedia(Context context,MediaSessionCompat session,MediaSession.Token token,Handoff handoff){
+        this.handoff=handoff;
         this.token=token;
         app=context.getApplicationContext();
         this.session=session;
@@ -131,8 +151,23 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
     @android.annotation.SuppressLint("MissingPermission")
     void publish(boolean active,MediaMetadataCompat metadata,PlaybackStateCompat state){
         if(closed || generation<publishedGeneration)return;
-        if(!active || !PhoneScreen.localMediaAllowed() || metadata==null || state==null ||
-                state.getState()==PlaybackStateCompat.STATE_NONE || state.getState()==PlaybackStateCompat.STATE_STOPPED){
+        boolean local=active && PhoneScreen.localMediaAllowed();
+        boolean reset=state!=null && (state.getState()==PlaybackStateCompat.STATE_NONE ||
+                state.getState()==PlaybackStateCompat.STATE_STOPPED);
+        if(local && reset && PhonePlaybackService.ownsPlayback(this) && handoff.pending()){
+            // resetPlayerState stops ExoPlayer before the next format request. Keep the
+            // existing service only. Repeated metadata callbacks cannot extend the deadline.
+            if(!waiting){
+                waiting=true;
+                main.postDelayed(expireHandoff,HANDOFF_MS);
+            }
+            return;
+        }
+        if(waiting){
+            waiting=false;
+            main.removeCallbacks(expireHandoff);
+        }
+        if(!local || metadata==null || state==null || reset){
             PhonePlaybackService.end(this,null);
             if(generation==publishedGeneration)notifications.cancel(ID);
             return;
@@ -169,5 +204,10 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         else PhonePlaybackService.end(this,notification);
         try{notifications.notify(ID,notification);}
         catch(SecurityException denied){ /* Playback can continue with notifications disabled. */ }
+    }
+
+    private static Handoff handoffFor(PlaybackPresenter presenter){
+        VideoStateController state=presenter.getController(VideoStateController.class);
+        return ()->presenter.isEngineInitialized() && state!=null && state.isAttaching() && state.requestedPlayback(false);
     }
 }

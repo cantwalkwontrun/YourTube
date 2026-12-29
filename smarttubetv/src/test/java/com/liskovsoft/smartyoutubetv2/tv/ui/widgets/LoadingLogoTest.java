@@ -94,6 +94,47 @@ public class LoadingLogoTest {
         }
     }
 
+    @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    @Test public void delayedBrowseAttachmentKeepsTheSplashDeadline() {
+        float previous = ValueAnimator.getDurationScale();
+        org.robolectric.android.controller.ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class);
+        try {
+            ShadowValueAnimator.setDurationScale(1f);
+            Activity host = controller.setup().get();
+            GlobalPreferences.instance(host);
+            FrameLayout root = new FrameLayout(host);
+            Object info = ReflectionHelpers.getField(host.getWindow().getDecorView(), "mAttachInfo");
+            ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE);
+            LoadingLogo.launch(host);
+            idle(350);
+            LoadingLogo browse = LoadingLogo.continueLaunch(root);
+            assertNotNull(browse);
+            assertFalse(browse.isAttachedToWindow());
+            idle(600);
+            host.setContentView(root);
+            assertTrue(browse.isAttachedToWindow());
+            idle(100);
+            assertSame(root, browse.getParent());
+            assertEquals(1f, browse.getAlpha(), .001f);
+            // At 1450 ms the 1100 ms launch and 200 ms fade should both be over.
+            idle(400);
+            assertNull(browse.getParent());
+
+            FrameLayout lateRoot = new FrameLayout(host);
+            LoadingLogo.launch(host);
+            LoadingLogo expired = LoadingLogo.continueLaunch(lateRoot);
+            assertNotNull(expired);
+            idle(1200);
+            host.setContentView(lateRoot);
+            assertEquals(View.GONE, expired.getVisibility());
+            idle(32);
+            assertNull(expired.getParent());
+        } finally {
+            controller.pause().stop().destroy();
+            ShadowValueAnimator.setDurationScale(previous);
+        }
+    }
+
     private void checkVisibility(float scale) {
         float previous = ValueAnimator.getDurationScale();
         org.robolectric.android.controller.ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class);

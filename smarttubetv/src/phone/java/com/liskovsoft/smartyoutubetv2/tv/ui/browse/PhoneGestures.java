@@ -179,7 +179,6 @@ final class PhoneGestures {
                 hud("Brightness  "+Math.round(params.screenBrightness*100)+"%");
             }
         }catch(SecurityException denied){hud("Control unavailable");}
-        dragging=true;
     }
     boolean handle(MotionEvent event){
         if(!active.enabled())return false;
@@ -191,12 +190,17 @@ final class PhoneGestures {
         if(action==MotionEvent.ACTION_CANCEL || event.getPointerCount()>1 || !same()){
             pressed=false;previousTap=-1;surface.removeCallbacks(hold);return true;
         }
-        if(action==MotionEvent.ACTION_MOVE && !holding && !discard){
+        // A quick swipe can first cross touch slop on release.
+        if((action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP) && !holding && !discard){
             float dx=Math.abs(event.getX()-x),dy=y-event.getY();
-            if(!dragging && Math.max(dx,Math.abs(dy))<=slop)return true;
-            previousTap=-1;surface.removeCallbacks(hold);
-            if(!dragging && (!swipe || Math.abs(dy)<dx*1.25f))discard=true;
-            else adjust(dy/Math.max(1,surface.getHeight()));
+            if(dragging || Math.max(dx,Math.abs(dy))>slop){
+                previousTap=-1;surface.removeCallbacks(hold);
+                if(!dragging && (!swipe || Math.abs(dy)<dx*1.25f))discard=true;
+                else{
+                    adjust(dy/Math.max(1,surface.getHeight()));
+                    dragging=true;
+                }
+            }
         }
         if(action==MotionEvent.ACTION_UP){
             pressed=false;surface.removeCallbacks(hold);

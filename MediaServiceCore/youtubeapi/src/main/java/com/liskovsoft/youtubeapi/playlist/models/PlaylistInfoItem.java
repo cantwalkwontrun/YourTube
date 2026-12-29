@@ -28,6 +28,13 @@ public class PlaylistInfoItem {
     }
 
     public boolean isSelected() {
-        return CONTAINS_SELECTED_ALL.equals(mContainsSelected);
+        return Boolean.TRUE.equals(getMembership());
+    }
+
+    @androidx.annotation.Nullable
+    public Boolean getMembership() {
+        if (CONTAINS_SELECTED_ALL.equals(mContainsSelected)) return true;
+        if (CONTAINS_SELECTED_NONE.equals(mContainsSelected)) return false;
+        return null;
     }
 }

@@ -44,6 +44,16 @@ public class HomeRefreshTest {
             batch.rank(Arrays.asList("old","a","b","c","d","b","sub"),Collections.singleton("old"),id->id));
         assertEquals(1,calls);
     }
+    @Test public void requestSnapshotsTheLiveFeedBeforeSubscription(){
+        String[] ids=new String[16];
+        for(int i=0;i<ids.length;i++)ids[i]="video"+i;
+        Set<String> known=new HashSet<>(Arrays.asList(ids));
+        ContentService api=service(Observable.just(Collections.singletonList(group(ids)),
+                Collections.singletonList(group("later"))),Observable.never());
+        Observable<HomeRefresh> request=HomeRefresh.request(api,false,known);
+        known.clear();
+        assertEquals(2,request.blockingFirst().groups.size());
+    }
     @Test public void noRequestsForAnonymousSubscriptionsOrGenericFeeds(){
         ContentService api=service(Observable.just(Collections.singletonList(group("a"))),Observable.never());
         HomeRefresh batch=HomeRefresh.request(api,false,Collections.emptySet()).blockingFirst();

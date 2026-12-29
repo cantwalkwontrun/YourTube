@@ -804,7 +804,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
             @Override
             public boolean dispatchStop(Player player, boolean reset) {
-                return player == mPlayer && PhoneScreen.localMediaAllowed() && super.dispatchStop(player, reset);
+                if (player != mPlayer || !PhoneScreen.localMediaAllowed()) return false;
+                // A phone transport stop during a format fetch must also cancel deferred play.
+                if (closePhoneMedia != null) PlaybackFragment.this.setPlaybackFromUser(false);
+                return super.dispatchStop(player, reset);
             }
 
             @Override

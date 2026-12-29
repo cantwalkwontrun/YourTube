@@ -65,6 +65,7 @@ public class SponsorBlockController extends BasePlayerController {
     private final Set<SponsorSegment> confirmedMutes = new HashSet<>();
     private boolean allowUnknownChannel;
     private long markerDuration;
+    private boolean hasMarkers;
     private boolean segmentMuted;
     private SponsorOptions options;
     private SponsorRules rules;
@@ -190,6 +191,7 @@ public class SponsorBlockController extends BasePlayerController {
         source=null;
         lastStart=lastEnd=undoAt=replayUntil=previewUntil=-1;
         markerDuration=0;
+        hasMarkers=false;
         if (getPlayer()!=null){getPlayer().setSponsorMarkers(null);sendChapters();}
     }
 
@@ -223,7 +225,7 @@ public class SponsorBlockController extends BasePlayerController {
         boolean cached=v.playDownload && v.offlineSegments!=null;
         if (cached && !v.offlineSkipsAvailable && v.offlineSegments.isEmpty()) {
             lookupFailed=true;
-            source="No offline segments saved. Refresh offline SponsorBlock segments in Downloads, then reopen the video.";
+            source="No offline segments saved. Refresh offline SponsorBlock segments in Downloads.";
             return;
         }
         final int token=generation;
@@ -303,6 +305,7 @@ public class SponsorBlockController extends BasePlayerController {
     }
 
     private void prepare() {
+        hasMarkers=false;
         automatic.clear();
         prompts.clear();
         mutes.clear();
@@ -369,6 +372,7 @@ public class SponsorBlockController extends BasePlayerController {
         }
         if (pendingPrompt!=null && !prompts.contains(pendingPrompt)) closePrompt();
         confirmedMutes.retainAll(prompts);
+        hasMarkers=!markers.isEmpty();
         getPlayer().setSponsorMarkers(markers);
         sendChapters();
         schedule(0);
@@ -390,9 +394,13 @@ public class SponsorBlockController extends BasePlayerController {
     }
     private void schedule(long ms) {
         handler.removeCallbacks(check);
-        if (profile!=null && current() && (!automatic.isEmpty() || !mutes.isEmpty() || !prompts.isEmpty()
-                || point!=null || promptEnd>=0 || segmentMuted || previewUntil>=0 || markerDuration<=0 && !segments.isEmpty()))
+        if (profile==null || !current()) return;
+        if (!automatic.isEmpty() || !mutes.isEmpty() || !prompts.isEmpty()
+                || point!=null || promptEnd>=0 || segmentMuted || previewUntil>=0 || markerDuration<=0 && !segments.isEmpty())
             handler.postDelayed(check,ms);
+        // A positive duration can still change after the initial track selection.
+        // Keep marker fractions current even when no playback action is pending.
+        else if (hasMarkers) handler.postDelayed(check,1000);
     }
 
     @Override public void onPlay() { schedule(0); }

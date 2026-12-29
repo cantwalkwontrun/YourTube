@@ -9,6 +9,7 @@ import com.liskovsoft.youtubeapi.formatbuilders.utils.MediaFormatUtils;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import android.os.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
@@ -446,10 +447,10 @@ final class PhoneDownloads {
             finally{tmp.delete();active.remove(key);changed();}
         });
     }
-    static void refresh(Context context,Video v,Runnable onFinished){
-        refresh(context,v,onFinished,()->YouTubeServiceManager.instance().getMediaItemService());
+    static void refresh(Context context,Video v,SponsorBlockController controller,Runnable onFinished){
+        refresh(context,v,controller,onFinished,()->YouTubeServiceManager.instance().getMediaItemService());
     }
-    static void refresh(Context context,Video v,Runnable onFinished,Callable<MediaItemService> service){
+    static void refresh(Context context,Video v,SponsorBlockController controller,Runnable onFinished,Callable<MediaItemService> service){
         Context c=context.getApplicationContext();
         if(!DownloadStore.allowed(c,v))return;
         String owner=v.downloadOwner,id=v.videoId,key=owner+":"+id;
@@ -482,10 +483,19 @@ final class PhoneDownloads {
             List<SponsorSegment> saved=result;
             new Handler(Looper.getMainLooper()).post(()->{
                 if(!scope.current())return;
-                if(saved!=null)Playlist.instance().forEachDownload(owner,id,row->{
-                    row.offlineSegments=saved;
-                    row.offlineSkipsAvailable=true;
-                });
+                if(saved!=null){
+                    Playlist.DownloadUpdate update=row->{
+                        row.offlineSegments=saved;
+                        row.offlineSkipsAvailable=true;
+                    };
+                    Playlist.instance().forEachDownload(owner,id,update);
+                    // Playback may have switched videos or retained a separate copy during the fetch.
+                    Video playing=controller!=null?controller.getVideo():null;
+                    if(playing!=null && playing.playDownload && owner.equals(playing.downloadOwner) && id.equals(playing.videoId)){
+                        update.apply(playing);
+                        controller.refresh();
+                    }
+                }
                 onFinished.run();
                 PhoneNotice.show(c,c.getText(saved!=null?R.string.yt_offline_skips_updated:R.string.yt_offline_skips_failed));
             });

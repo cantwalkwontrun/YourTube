@@ -5,6 +5,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
+import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,13 +31,14 @@ public class PlaylistPlacementTest {
     }
 
     private final List<String> actions=new ArrayList<>();
-    private boolean present, changed, switchOnRead, missing;
+    private boolean present, changed, switchOnRead, missing, unknownMembership;
     private PlaylistServiceWrapper service;
 
     @Before public void setUp(){
         GlobalPreferences.instance(RuntimeEnvironment.getApplication());
         service=new PlaylistServiceWrapper(){
             @Override boolean containsForAccount(Map<String,String> headers,String id,String video){
+                if (unknownMembership) throw new IllegalStateException("No membership data");
                 return present;
             }
 
@@ -80,11 +82,30 @@ public class PlaylistPlacementTest {
         assertEquals(Collections.singletonList("ACTION_MOVE_VIDEO_BEFORE"),actions);
     }
 
+    @Test public void unknownCachedMembershipRequiresAccountLookupBeforeAdding() throws Exception {
+        YouTubePlaylistInfo unknown = new YouTubePlaylistInfo() {
+            @Override public String getPlaylistId() { return "WL"; }
+        };
+        java.lang.reflect.Method merge = PlaylistServiceWrapper.class.getDeclaredMethod(
+                "getCachedPlaylistInfo", List.class, String.class);
+        merge.setAccessible(true);
+        merge.invoke(service, Collections.singletonList(unknown), "abcdefghijk");
+        present = true;
+        edit("WL", true);
+        assertEquals(Collections.singletonList("ACTION_MOVE_VIDEO_BEFORE"), actions);
+    }
+
     @Test public void accountChangeDuringLookupSendsNoWrite(){
         present=true;
         switchOnRead=true;
         try{edit("WL",true);fail("Expected account change");}
         catch(PlaylistService.MoveFailed expected){assertTrue(actions.isEmpty());}
+    }
+
+    @Test public void unresolvedMembershipCannotBeRecoveredAsALostEditReply() {
+        unknownMembership = true;
+        try { edit("WL", true); fail("Expected membership lookup failure"); }
+        catch (PlaylistService.PlacementFailed expected) { assertTrue(actions.isEmpty()); }
     }
 
     @Test public void unresolvedEntryDoesNotFallBackToDeletingOrAdding(){

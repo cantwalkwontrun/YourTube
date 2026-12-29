@@ -193,6 +193,28 @@ final class SyncPreferences {
         if(!current.has(key) && incoming.has(key))current.put(key,"");
     }
 
+    // Replace selected categories, retaining only phone fields missing from this
+    // device's snapshot. An explicit false or default value is a reset.
+    static void mergeBackup(JSONObject settings,JSONObject local)throws JSONException {
+        for(String category:SyncPlan.KEYS)if(local.has(category)){
+            JSONObject next=local.getJSONObject(category);
+            JSONObject previous=settings.optJSONObject(category);
+            if(previous!=null && ("appearance".equals(category) || "device".equals(category))){
+                JSONObject merged=new JSONObject();
+                includePhone(category,merged,previous);
+                for(Iterator<String> keys=next.keys();keys.hasNext();)merged.remove(keys.next());
+                overlay(merged,previous);
+                for(Iterator<String> keys=next.keys();keys.hasNext();){
+                    String key=keys.next();
+                    merged.put(key,next.get(key));
+                }
+                validate(category,merged);
+                next=merged;
+            }
+            settings.put(category,next);
+        }
+    }
+
     static void apply(Context c,String category,JSONObject data)throws Exception {
         AppPrefs prefs=AppPrefs.instance(c);
         synchronized(prefs){

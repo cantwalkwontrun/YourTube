@@ -127,6 +127,65 @@ public class AccountsDataTest {
         assertEquals(7, player.getUiHideTimeoutSec());
     }
 
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void failedPlayerFlushRetriesOriginalFileWhileAnotherProfileIsActive() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        prefs.enableMultiProfiles(true);
+        prefs.onAccountChanged(profile(1));
+        PlayerData player = PlayerData.instance(app);
+        String target = prefs.profileStorageKey("video_player_data");
+        File blocked = new File(app.getFilesDir(), "app_prefs/" + target + ".tmp");
+        File keep = new File(blocked, "occupied");
+        assertTrue(blocked.mkdirs());
+        try {
+            assertTrue(keep.createNewFile());
+            player.setSeekIncrementMs(30_000);
+            prefs.onAccountChanged(profile(2));
+            assertNull(prefs.readAppData(target));
+            assertEquals(10_000, player.getSeekIncrementMs());
+            player.setSeekIncrementMs(5_000);
+        } finally {
+            keep.delete();
+            blocked.delete();
+        }
+        ShadowLooper.shadowMainLooper().idleFor(Duration.ofSeconds(3));
+        assertNotNull(prefs.readAppData(target));
+        assertEquals(5_000, player.getSeekIncrementMs());
+        prefs.onAccountChanged(profile(1));
+        assertEquals(30_000, player.getSeekIncrementMs());
+        prefs.onAccountChanged(profile(2));
+        assertEquals(5_000, player.getSeekIncrementMs());
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void returningBeforeRecoveryPreservesEditsAndNewerSaveWins() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        prefs.enableMultiProfiles(true);
+        prefs.onAccountChanged(profile(1));
+        PlayerData player = PlayerData.instance(app);
+        String target = prefs.profileStorageKey("video_player_data");
+        File blocked = new File(app.getFilesDir(), "app_prefs/" + target + ".tmp");
+        File keep = new File(blocked, "occupied");
+        assertTrue(blocked.mkdirs());
+        try {
+            assertTrue(keep.createNewFile());
+            player.setSeekIncrementMs(30_000);
+            prefs.onAccountChanged(profile(2));
+            prefs.onAccountChanged(profile(1));
+            assertEquals(30_000, player.getSeekIncrementMs());
+            player.setSeekIncrementMs(15_000);
+        } finally {
+            keep.delete();
+            blocked.delete();
+        }
+        player.persistNow();
+        ShadowLooper.shadowMainLooper().idleFor(Duration.ofSeconds(3));
+        player.onProfileChanged();
+        assertEquals(15_000, player.getSeekIncrementMs());
+    }
+
     private static Account profile(int id) {
         return new Account() {
             public int getId() { return id; }

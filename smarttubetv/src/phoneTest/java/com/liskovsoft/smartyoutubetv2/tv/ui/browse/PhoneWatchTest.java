@@ -865,6 +865,29 @@ public class PhoneWatchTest {
         seekTouch(frame,down,MotionEvent.ACTION_DOWN,x);
         return down;
     }
+    @Test public void fullScreenFlickCrossingSlopOnlyOnReleaseAdjustsBrightnessWithoutSeeking(){
+        ((ViewGroup)screen.getParent()).removeView(screen);
+        android.app.Dialog window=new android.app.Dialog(host);
+        window.setContentView(screen);
+        window.show();
+        long[] position={30000};
+        try{
+            advance(1);
+            layout(360,740);
+            find(player,"Full screen").performClick();
+            layout(740,360);
+            attachSeekPlayer(position,Video.from("abcdefghij1"));
+            player.reveal(false);
+            host.getWindow().getAttributes().screenBrightness=.5f;
+            long down=secondPress(player,40);
+            seekTouch(player,down,MotionEvent.ACTION_MOVE,41);
+            float releaseY=86+player.getHeight()/3f;
+            MotionEvent up=MotionEvent.obtain(down,down+20,MotionEvent.ACTION_UP,40,releaseY,0);
+            try{player.dispatchTouchEvent(up);}finally{up.recycle();}
+            assertEquals(30000L,position[0]);
+            assertEquals(.05f,host.getWindow().getAttributes().screenBrightness,.001f);
+        }finally{window.dismiss();PlaybackPresenter.instance(host).setView(null);}
+    }
     @Test public void holdSecondTapRepeatsUntilReleaseWithoutExtraJump(){
         ((ViewGroup)screen.getParent()).removeView(screen);
         android.app.Dialog window=new android.app.Dialog(host);

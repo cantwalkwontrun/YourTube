@@ -118,6 +118,52 @@ public class WatchTimeTest {
         }
     }
 
+    @Test public void briefProfileSwitchPreservesOnlyThatProfilesBreakProgress() {
+        Context app = RuntimeEnvironment.getApplication();
+        watch = WatchTime.forAccount(app, "timer_a");
+        try {
+            watch.clear();
+            watch.setInterval(15);
+            playSeconds(14 * 60);
+            watch = WatchTime.forAccount(app, "timer_b");
+            watch.clear();
+            watch.setInterval(15);
+            playSeconds(60);
+            assertNull(watch.reminder(wall));
+
+            watch = WatchTime.forAccount(app, "timer_a");
+            playSeconds(59);
+            assertNull(watch.reminder(wall));
+            tick(1000);
+            assertEquals("Time to take a break", watch.reminder(wall));
+            assertEquals(15 * MINUTE, watch.totals(now())[13]);
+
+            watch = WatchTime.forAccount(app, "timer_b");
+            playSeconds(14 * 60);
+            assertEquals("Time to take a break", watch.reminder(wall));
+
+            playSeconds(14 * 60);
+            WatchTime.forAccount(app, "timer_a");
+            elapsed += 30 * MINUTE;
+            wall += 30 * MINUTE;
+            watch = WatchTime.forAccount(app, "timer_b");
+            playSeconds(60);
+            assertNull(watch.reminder(wall));
+
+            watch.clear();
+            WatchTime.forAccount(app, "timer_a");
+            watch = WatchTime.forAccount(app, "timer_b");
+            playSeconds(14 * 60);
+            assertNull(watch.reminder(wall));
+        } finally {
+            for (String key : new String[]{"timer_a", "timer_b"}) {
+                WatchTime timer = WatchTime.forAccount(app, key);
+                timer.setInterval(0);
+                timer.clear();
+            }
+        }
+    }
+
     @Test public void midnightSplitsAcrossLeapYearEndAndExactMidnightCountsForYesterday() {
         wall = local(2025, Calendar.JANUARY, 1, 0, 0).getTimeInMillis() - 750;
         tick(0);

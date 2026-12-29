@@ -245,7 +245,17 @@ public class PhoneRemoteTest {
             assertTrue(NearbyLink.remoteReady(session));
             card.show();
             View root=card.getWindow().getDecorView();
-            assertEquals(7,((SeekBar)find(root,"TV volume")).getProgress());
+            SeekBar slider=(SeekBar)find(root,"TV volume");
+            assertEquals(7,slider.getProgress());
+            Queue<JSONObject> commands=ReflectionHelpers.getField(phone,"commands");
+            ReflectionHelpers.callInstanceMethod(card,"volumeTo",ReflectionHelpers.ClassParameter.from(SeekBar.class,slider));
+            assertEquals("volume",commands.remove().getString("id"));
+            // A fallback acknowledgement must supersede the normal 900ms slider debounce.
+            state.put("volumeGain",true).put("volumeLevel",4);
+            ReflectionHelpers.callInstanceMethod(card,"syncVolume");
+            assertEquals(4,slider.getProgress());
+            ReflectionHelpers.callInstanceMethod(card,"volumeTo",ReflectionHelpers.ClassParameter.from(SeekBar.class,slider));
+            assertEquals("volumeGain",commands.remove().getString("id"));
             assertNotNull(find(root,"Disconnect"));
             assertNotNull(find(root,"Manage TV"));
             ViewGroup body=ReflectionHelpers.getField(card,"body");
@@ -266,7 +276,6 @@ public class PhoneRemoteTest {
             assertTrue(close.getRight()<=disconnect.getLeft() || close.getBottom()<=disconnect.getTop());
             find(root,"Remote").performClick();
             assertNotNull(find(root,"Voice search"));
-            Queue<JSONObject> commands=ReflectionHelpers.getField(phone,"commands");
             if(playing){playback(card,phone,state,body,commands);return;}
             for(String name:new String[]{"Up","Right","Down","Left","Select","Back on TV"}){
                 find(root,name).performClick();

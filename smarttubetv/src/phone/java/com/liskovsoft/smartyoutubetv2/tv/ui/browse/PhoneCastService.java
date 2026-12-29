@@ -73,7 +73,8 @@ public final class PhoneCastService extends Service {
             return;
         }
         MAIN.removeCallbacks(expire);
-        MAIN.postDelayed(expire,2501);
+        // Optimistic play/pause updates must not restart the TV reply timeout.
+        MAIN.postDelayed(expire,owner.mediaFreshnessRemaining());
         if(requested || running!=null)return;
         requested=true;
         Intent intent=new Intent(app,PhoneCastService.class);

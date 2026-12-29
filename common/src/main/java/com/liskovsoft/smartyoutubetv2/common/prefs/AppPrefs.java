@@ -172,6 +172,10 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
         return profileData(key, isMultiProfilesEnabled());
     }
 
+    synchronized String profileStorageKey(String key) {
+        return getProfileKey(key, isMultiProfilesEnabled());
+    }
+
     private YourTubeAppearance mAppearance;
     private String mAppearanceScope;
 

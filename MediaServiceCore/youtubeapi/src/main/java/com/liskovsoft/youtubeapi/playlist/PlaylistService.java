@@ -40,8 +40,8 @@ public class PlaylistService {
         if (result != null && result.getPlaylists() != null) {
             for (PlaylistInfoItem item : result.getPlaylists()) {
                 if (item != null && playlistId.equals(item.getPlaylistId())) {
-                    if (item.isSelected()) return true;
-                    if ("NONE".equals(item.getContainsSelected())) return false;
+                    Boolean membership = item.getMembership();
+                    if (membership != null) return membership;
                 }
             }
         }
@@ -55,9 +55,12 @@ public class PlaylistService {
         }
     }
 
-    // Membership cannot confirm a move. Preserve this failure through Watch later's
-    // recovery for saves whose network response was lost.
-    public static final class MoveFailed extends IllegalStateException {
+    // Readback cannot prove a move or an edit that stopped before dispatch.
+    public static class PlacementFailed extends IllegalStateException {
+        PlacementFailed(String message, RuntimeException cause) { super(message, cause); }
+    }
+
+    public static final class MoveFailed extends PlacementFailed {
         public MoveFailed(RuntimeException cause) { super("Could not move the playlist entry", cause); }
     }
 

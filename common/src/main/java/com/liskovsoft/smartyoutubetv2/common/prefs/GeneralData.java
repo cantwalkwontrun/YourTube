@@ -85,7 +85,7 @@ public class GeneralData implements ProfileChangeListener {
     private int mLocalDriveBackupFreqDays;
     private List<Video> mOldPinnedItems;
     private boolean mIsRemapSToSpeedToggleEnabled;
-    private final PendingProfileSave mSave = new PendingProfileSave(this::persistStateInt);
+    private final PendingProfileSave mSave;
 
     @Override public void beforeProfileChange() {
         mSave.flush();
@@ -102,6 +102,7 @@ public class GeneralData implements ProfileChangeListener {
     private GeneralData(Context context) {
         initialiseTimeFormat(context);
         mPrefs = AppPrefs.instance(context);
+        mSave = new PendingProfileSave(mPrefs, GENERAL_DATA, this::snapshot);
         mPrefs.addListener(this);
         restoreState();
     }
@@ -596,7 +597,7 @@ public class GeneralData implements ProfileChangeListener {
      * Happened inside cleanupPinnedItems()
      */
     private synchronized void restoreState() {
-        String data = mPrefs.getProfileData(GENERAL_DATA);
+        String data = mSave.read();
 
         String[] split = Helpers.splitData(data);
 
@@ -688,8 +689,11 @@ public class GeneralData implements ProfileChangeListener {
 
     // PIN changes must reach disk before a profile switch cancels posted callbacks.
     private synchronized boolean persistStateInt() {
-        // Zero index is skipped. Selected sections were there.
-        return mPrefs.setProfileData(GENERAL_DATA, Helpers.mergeData(mBackupZipName, null, null, mAppExitShortcut, mIsReturnToLauncherEnabled,
+        return mSave.commitNow();
+    }
+
+    private synchronized String snapshot() {
+        return Helpers.mergeData(mBackupZipName, null, null, mAppExitShortcut, mIsReturnToLauncherEnabled,
                 mBackgroundShortcut, mOldPinnedItems, mIsHideShortsFromSubscriptionsEnabled,
                 mFastForwardRewindAction, null, mIsProxyEnabled, mIsBridgeCheckEnabled, mIsOkButtonLongPressDisabled, mLastPlaylistId,
                 null, mIsHideUpcomingEnabled, mPageUpDownAction, null, mChannelUpDownAction, null, null, null, null, null,
@@ -702,7 +706,7 @@ public class GeneralData implements ProfileChangeListener {
                 mIsHideWatchedFromNotificationsEnabled, mChangelog, mPlayerExitShortcut, null, mIsFullscreenModeEnabled, null,
                 mIsRememberPinnedPositionEnabled, mSelectedItems, mIsFirstUseTooltipEnabled, mIsDeviceSpecificBackupEnabled, null,
                 null, mSearchExitShortcut, mGDriveBackupFreqDays, mLocalDriveBackupFreqDays, null,
-                mIsRemapSToSpeedToggleEnabled));
+                mIsRemapSToSpeedToggleEnabled);
     }
 
     @Override

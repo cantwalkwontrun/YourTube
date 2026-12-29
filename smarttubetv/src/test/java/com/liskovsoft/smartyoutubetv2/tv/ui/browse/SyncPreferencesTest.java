@@ -56,6 +56,56 @@ public class SyncPreferencesTest {
         }
     }
 
+    @Test public void freshTvBackupRetainsOnlyMissingPhoneFields()throws Exception {
+        JSONObject settings=new JSONObject()
+                .put("appearance",new JSONObject().put("tabs","7,0").put("compact",true)
+                        .put("menu","Options").put("unknown","private"))
+                .put("device",new JSONObject().put("jump","30").put("noTap",true).put("buffer",1))
+                .put("filters",new JSONObject().put("channels",new JSONObject().put("old",true)))
+                .put("playback",new JSONObject().put("speed",1.5));
+        JSONObject tv=new JSONObject()
+                .put("appearance",new JSONObject().put("menu","Home"))
+                .put("device",new JSONObject().put("ok",0).put("buffer",2))
+                .put("filters",new JSONObject().put("channels",new JSONObject()));
+        SyncPreferences.mergeBackup(settings,tv);
+        JSONObject appearance=settings.getJSONObject("appearance"),device=settings.getJSONObject("device");
+        assertEquals("7,0",appearance.getString("tabs"));
+        assertTrue(appearance.getBoolean("compact"));
+        assertEquals("Home",appearance.getString("menu"));
+        assertFalse(appearance.has("unknown"));
+        assertEquals("30",device.getString("jump"));
+        assertTrue(device.getBoolean("noTap"));
+        assertEquals(2,device.getInt("buffer"));
+        assertEquals(0,settings.getJSONObject("filters").getJSONObject("channels").length());
+        assertEquals(1.5,settings.getJSONObject("playback").getDouble("speed"),0);
+    }
+
+    @Test public void explicitPhoneResetsOverrideBackupWithoutClearingAbsentFields()throws Exception {
+        JSONObject settings=new JSONObject()
+                .put("appearance",new JSONObject().put("tabs","7,0").put("compact",true).put("large",true))
+                .put("device",new JSONObject().put("jump","30").put("noTap",true));
+        JSONObject reset=new JSONObject()
+                .put("appearance",new JSONObject().put("tabs","0,1,2,3,7").put("compact",false))
+                .put("device",new JSONObject().put("ok",0).put("buffer",1).put("jump","10").put("noTap",false));
+        SyncPreferences.mergeBackup(settings,reset);
+        JSONObject appearance=settings.getJSONObject("appearance"),device=settings.getJSONObject("device");
+        assertEquals("0,1,2,3,7",appearance.getString("tabs"));
+        assertFalse(appearance.getBoolean("compact"));
+        assertTrue(appearance.getBoolean("large"));
+        assertEquals("10",device.getString("jump"));
+        assertFalse(device.getBoolean("noTap"));
+    }
+
+    @Test public void retainedPhoneFieldsMustMatchSchema()throws Exception {
+        for(JSONObject bad:new JSONObject[]{new JSONObject().put("tabs","0,0"),new JSONObject().put("compact","true")}){
+            try{
+                SyncPreferences.mergeBackup(new JSONObject().put("appearance",bad),
+                        new JSONObject().put("appearance",new JSONObject()));
+                fail();
+            }catch(JSONException expected){}
+        }
+    }
+
     @Test public void rejectsOutOfBoundsAndLegacySeparators()throws Exception {
         JSONObject blocked=new JSONObject().put("id","").put("name","Example");
         JSONObject filters=new JSONObject().put("blocked",new JSONArray().put(blocked));

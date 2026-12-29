@@ -28,7 +28,7 @@ public final class WatchLater {
             if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
             // An edit response alone cannot establish membership. Never retry the mutation.
             return edit.ignoreElements().onErrorComplete(error ->
-                            !(error instanceof com.liskovsoft.youtubeapi.playlist.PlaylistService.MoveFailed))
+                            !(error instanceof com.liskovsoft.youtubeapi.playlist.PlaylistService.PlacementFailed))
                     .andThen(confirm(api, videoId, active, selected, scheduler, 0));
         }).subscribeOn(scheduler);
     }
@@ -39,7 +39,7 @@ public final class WatchLater {
             if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
             return api.getPlaylistsInfoObserve(videoId).firstOrError().observeOn(scheduler)
                     .flattenAsObservable(items -> items)
-                    .filter(item -> "WL".equals(item.getPlaylistId()) && item.isSelected() == selected)
+                    .filter(item -> "WL".equals(item.getPlaylistId()) && Boolean.valueOf(selected).equals(item.getMembership()))
                     .firstOrError()
                     .onErrorResumeNext(error -> {
                         if (attempt >= 2 || !active.getAsBoolean()) return Single.error(error);

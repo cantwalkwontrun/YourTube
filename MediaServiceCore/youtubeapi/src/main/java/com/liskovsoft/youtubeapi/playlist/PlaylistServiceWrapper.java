@@ -244,7 +244,7 @@ public class PlaylistServiceWrapper extends PlaylistService {
             if (last != null && now - last.time < FRESH_NS) return last.added;
             if (owner == cachedOwner && videoId.equals(cachedVideoId) && now - cachedAt < FRESH_NS && mCachedPlaylistInfos != null) {
                 for (PlaylistInfo info : mCachedPlaylistInfos) {
-                    if (id.equals(info.getPlaylistId())) return info.isSelected();
+                    if (id.equals(info.getPlaylistId())) return info.getMembership();
                 }
             }
             Edit created = recentEdits.get(prefix);
@@ -290,7 +290,13 @@ public class PlaylistServiceWrapper extends PlaylistService {
 
     void write(Map<String, String> headers, String id, String videoId, boolean add, long owner, Runnable checkAccount) {
         Boolean selected = add ? membership(owner, id, videoId) : Boolean.FALSE;
-        if (selected == null) selected = containsForAccount(headers, id, videoId);
+        if (selected == null) {
+            try {
+                selected = containsForAccount(headers, id, videoId);
+            } catch (RuntimeException failure) {
+                throw new PlacementFailed("Could not determine playlist membership before saving", failure);
+            }
+        }
         checkAccount.run();
         if (selected) {
             moveForAccount(headers, id, videoId, checkAccount);

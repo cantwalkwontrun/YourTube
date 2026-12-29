@@ -16,6 +16,54 @@ public class QueueOccurrenceTest {
     @Before public void start(){queue.clear();}
     @After public void end(){queue.clear();}
 
+    @Test public void previousRowCannotRemoveOrMoveUpcomingDuplicate(){
+        Video previous=Video.from("same"), playing=Video.from("playing"), next=Video.from("same");
+        queue.setCurrent(previous);
+        queue.restoreTail(Arrays.asList(playing,next));
+        queue.setCurrent(playing);
+        Playlist.QueueMenuTarget history=queue.queueMenuTarget(previous,true);
+        assertFalse(history.canRemove());
+        assertFalse(history.canSchedule());
+        assertFalse(history.remove());
+        assertSame(previous,queue.getPrevious());
+        assertSame(next,queue.getNext());
+    }
+
+    @Test public void staleMenuCannotRemoveSurvivingDuplicateOrReplacement(){
+        Video first=Video.from("same"), second=Video.from("same");
+        queue.setCurrent(Video.from("playing"));
+        queue.restoreTail(Arrays.asList(first,second));
+        Playlist.QueueMenuTarget selected=queue.queueMenuTarget(second,true);
+        Playlist.QueueMenuTarget other=queue.queueMenuTarget(first,true);
+        assertTrue(selected.remove());
+        assertSame(first,queue.getNext());
+        assertFalse(other.remove());
+        assertFalse(other.schedule(true));
+        assertFalse(selected.remove());
+        assertFalse(queue.queueMenuTarget(second,true).remove());
+        assertSame(first,queue.getNext());
+        assertTrue(queue.queueMenuTarget(Video.from("same"),false).remove());
+        assertNull(queue.getNext());
+    }
+
+    @Test public void sharedRowObjectRequiresAnAbsoluteSelection(){
+        Video shared=Video.from("same");
+        queue.setCurrent(Video.from("playing"));
+        queue.restoreTail(Arrays.asList(shared,shared));
+        assertFalse(queue.queueMenuTarget(shared,true).remove());
+        assertEquals(3,queue.queueSize());
+    }
+
+    @Test public void upcomingCopyOfPlayingVideoCanBeRemovedByIdentity(){
+        Video playing=Video.from("same"), next=Video.from("same");
+        queue.setCurrent(playing);
+        queue.restoreTail(Arrays.asList(next));
+        assertFalse(queue.queueMenuTarget(playing,true).remove());
+        assertTrue(queue.queueMenuTarget(next,true).remove());
+        assertSame(playing,queue.getCurrent());
+        assertNull(queue.getNext());
+    }
+
     @Test public void clearAtLastVideoPreservesExactOccurrenceAndDisablesRepeat(){
         Video last=Video.from("same");
         queue.setCurrent(Video.from("same"));

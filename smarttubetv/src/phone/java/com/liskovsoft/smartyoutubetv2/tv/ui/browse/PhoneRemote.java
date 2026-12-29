@@ -29,6 +29,7 @@ final class PhoneRemote extends Dialog {
     private final String name;
     private final LinearLayout body;
     private SeekBar level;
+    private boolean gainScale;
     private boolean dragging,remote;
     private long syncAfter;
     private int layoutWidth,layoutHeight,gesture;
@@ -187,8 +188,11 @@ final class PhoneRemote extends Dialog {
         body.addView(footer,MATCH_PARENT,WRAP_CONTENT);
     }
     private void syncVolume(){
-        if(remote || dragging || SystemClock.uptimeMillis()<syncAfter)return;
+        if(remote || dragging)return;
         JSONObject state=NearbyLink.state();
+        boolean gain=state.optBoolean("volumeGain");
+        if(gain==gainScale && SystemClock.uptimeMillis()<syncAfter)return;
+        gainScale=gain;
         int max=state.optInt("volumeMax");
         ((View)level.getParent()).setVisibility(max>0?View.VISIBLE:View.GONE);
         if(max>0){
@@ -199,7 +203,7 @@ final class PhoneRemote extends Dialog {
     private void volumeTo(SeekBar bar){
         if(!current() || bar.getMax()<=0)return;
         syncAfter=SystemClock.uptimeMillis()+900;
-        NearbyLink.remote(session,"volume",Math.round(1000f*bar.getProgress()/bar.getMax()),null);
+        NearbyLink.remote(session,gainScale?"volumeGain":"volume",Math.round(1000f*bar.getProgress()/bar.getMax()),null);
     }
     private void pad(){
         if(!current())return;
@@ -429,8 +433,9 @@ final class PhoneRemote extends Dialog {
         if(!FeedOptions.voiceAllowed(host) || !(host instanceof MotherActivity)){typeSearch();return;}
         Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        try{host.startActivityForResult(intent,VOICE);}
-        catch(android.content.ActivityNotFoundException | SecurityException unavailable){typeSearch();return;}
+        // Let a missing recognizer reach the typed-search fallback.
+        try{host.startActivityForResult(intent,VOICE,null);}
+        catch(android.content.ActivityNotFoundException | SecurityException | IllegalStateException unavailable){typeSearch();return;}
         java.lang.ref.WeakReference<PhoneRemote> request=new java.lang.ref.WeakReference<>(this);
         ((MotherActivity)host).addOnResult((code,result,data)->{
             PhoneRemote card=request.get();

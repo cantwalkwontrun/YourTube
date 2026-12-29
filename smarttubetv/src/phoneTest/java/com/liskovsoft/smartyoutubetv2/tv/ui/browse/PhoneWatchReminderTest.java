@@ -14,6 +14,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CastJournal;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import java.lang.reflect.Proxy;
 import java.util.Calendar;
@@ -134,6 +135,30 @@ public class PhoneWatchReminderTest {
         assertEquals(500L, total());
         tick();
         assertEquals(1000L, total());
+    }
+
+    @Test public void historyDisabledPausesBreakProgressAndDoesNotBridgeTheGap() {
+        GeneralData data = GeneralData.instance(host);
+        int original = data.getHistoryState();
+        try {
+            data.setHistoryState(GeneralData.HISTORY_ENABLED);
+            watch.setInterval(1);
+            tick();
+            for (int i = 0; i < 119; i++) tick();
+            data.setHistoryState(GeneralData.HISTORY_DISABLED);
+            tick();
+            tick();
+            assertTrue(playing);
+            assertEquals(59_500L, total());
+            data.setHistoryState(GeneralData.HISTORY_ENABLED);
+            tick();
+            assertTrue(playing);
+            tick();
+            assertFalse(playing);
+            assertEquals(60_000L, total());
+        } finally {
+            data.setHistoryState(original);
+        }
     }
 
     @Test public void lockedPipDoesNotCountAudioOrBridgeUnlock() {

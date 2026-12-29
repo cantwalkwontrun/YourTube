@@ -114,7 +114,7 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     private boolean mIsChannelSearchBarEnabled;
     private boolean mIsPinnedChannelRowsEnabled;
     private int mCardPreviewType;
-    private final PendingProfileSave mSave = new PendingProfileSave(this::persistStateInt);
+    private final PendingProfileSave mSave;
 
     @Override public void beforeProfileChange() {
         mSave.flush();
@@ -125,6 +125,7 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     private MainUIData(Context context) {
         mContext = context;
         mPrefs = AppPrefs.instance(context);
+        mSave = new PendingProfileSave(mPrefs, MAIN_UI_DATA, this::snapshot);
         mPrefs.addListener(this);
         initColorSchemes();
         restoreState();
@@ -430,7 +431,7 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     }
 
     private void restoreState() {
-        String data = mPrefs.getProfileData(MAIN_UI_DATA);
+        String data = mSave.read();
 
         String[] split = Helpers.splitData(data);
 
@@ -498,14 +499,14 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
         mSave.schedule(10_000);
     }
 
-    private void persistStateInt() {
-        mPrefs.setProfileData(MAIN_UI_DATA, Helpers.mergeData(null,
+    private String snapshot() {
+        return Helpers.mergeData(null,
                 mVideoGridScale, mUIScale, mColorSchemeIndex, mIsCardMultilineTitleEnabled,
                 mChannelCategorySorting, mPlaylistsStyle, mCardTitleLinesNum, mIsCardTextAutoScrollEnabled,
                 mIsUploadsOldLookEnabled, mIsUploadsAutoLoadEnabled, mCardTextScrollSpeed, mMenuItems, mTopButtons,
                 null, mThumbQuality, mIsCardMultilineSubtitleEnabled, Helpers.mergeList(mMenuItemsOrdered),
                 mIsChannelsFilterEnabled, mIsChannelSearchBarEnabled, mIsPinnedChannelRowsEnabled, mCardPreviewType,
-                mIsUnlocalizedTitlesEnabled, mUiTweaks));
+                mIsUnlocalizedTitlesEnabled, mUiTweaks);
     }
 
     public static class ColorScheme {

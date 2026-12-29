@@ -481,9 +481,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             });
         } else {
             VideoMenuPresenter.instance(getContext()).showMenu(item, (videoItem, action) -> {
-                if (action == VideoMenuCallback.ACTION_REMOVE ||
-                    action == VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST ||
-                    (action == VideoMenuCallback.ACTION_REMOVE_FROM_QUEUE && isPlaybackQueueSection())) {
+                if (action == VideoMenuCallback.ACTION_REMOVE_FROM_QUEUE && isPlaybackQueueSection()) {
+                    // Rebind the remaining occurrences. Removing by video ID can hide a duplicate.
+                    refresh(false);
+                } else if (action == VideoMenuCallback.ACTION_REMOVE ||
+                    action == VideoMenuCallback.ACTION_REMOVE_FROM_PLAYLIST) {
                     removeItem(videoItem);
                 } else if (action == VideoMenuCallback.ACTION_UNSUBSCRIBE && isMultiGridChannelUploadsSection()) {
                     removeItem(mCurrentVideo);
@@ -494,7 +496,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 } else if (action == VideoMenuCallback.ACTION_REMOVE_AUTHOR) {
                     removeItemAuthor(videoItem);
                 }
-            });
+            }, isPlaybackQueueSection());
         }
     }
 

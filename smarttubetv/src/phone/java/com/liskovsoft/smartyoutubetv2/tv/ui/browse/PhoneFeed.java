@@ -14,19 +14,50 @@ import java.util.*;
 final class PhoneFeed {
     static final int SIZE=40;
 
-    /** One response can contain several shelves with the same IDs. Only build
-     * an index when the first eligible duplicate actually needs comparison. */
+    /** Keep the lazy duplicate index across continuation batches. Structural edits
+     * outside append (including iterator removals after feedback) invalidate it. */
+    static class Rows extends ArrayList<Video> {
+        private Map<String,Integer> positions;
+        private int indexedVersion;
+
+        Integer position(String id){
+            if(positions==null || indexedVersion!=modCount){
+                positions=new HashMap<>();
+                for(int i=0;i<size();i++)positions.put(get(i).videoId,i);
+                indexedVersion=modCount;
+            }
+            return positions.get(id);
+        }
+        void append(Video video){
+            boolean indexed=positions!=null && indexedVersion==modCount;
+            add(video);
+            if(indexed){
+                positions.put(video.videoId,size()-1);
+                indexedVersion=modCount;
+            }
+        }
+        @Override public Video set(int index,Video video){
+            Video old=super.set(index,video);
+            // Same-ID replacements keep their position. A reorder via set does not.
+            if(positions!=null && !Objects.equals(old.videoId,video.videoId))positions=null;
+            return old;
+        }
+        @Override public void clear(){
+            positions=null;
+            super.clear();
+        }
+    }
+
     static final class Merge {
-        private final List<Video> rows;
+        private final Rows rows;
         private final Set<String> ids;
         private final FeedOptions options;
         private final int before;
         private final long now=System.currentTimeMillis();
-        private Map<String,Integer> positions;
         private Map<String,VideoStateService.State> history;
         final SortedMap<Integer,Video> replaced=new TreeMap<>();
 
-        Merge(List<Video> rows,Set<String> ids,FeedOptions options){
+        Merge(Rows rows,Set<String> ids,FeedOptions options){
             this.rows=rows;
             this.ids=ids;
             this.options=options;
@@ -48,16 +79,11 @@ final class PhoneFeed {
         }
         void add(Video video){
             if(ids.add(video.videoId)){
-                if(positions!=null)positions.put(video.videoId,rows.size());
-                rows.add(video);
+                rows.append(video);
                 return;
             }
             if(options==null || video.isUnplayable || !options.accept(video,now,history()))return;
-            if(positions==null){
-                positions=new HashMap<>();
-                for(int i=0;i<rows.size();i++)positions.put(rows.get(i).videoId,i);
-            }
-            Integer index=positions.get(video.videoId);
+            Integer index=rows.position(video.videoId);
             if(index==null)return;
             // A hidden shelf can precede the same ID in ordinary recommendations.
             Video old=rows.get(index);

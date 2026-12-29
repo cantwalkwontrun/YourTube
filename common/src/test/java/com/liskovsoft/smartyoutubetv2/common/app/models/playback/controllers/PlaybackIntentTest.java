@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import android.content.Context;
+import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrBackoffError;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
@@ -424,6 +425,68 @@ public class PlaybackIntentTest {
             queue.clear();
             prefs.setSkipShortsEnabled(original);
         }
+    }
+
+    private VideoLoaderController backoffLoader() {
+        return new FixtureLoader() {
+            @Override public Video getVideo() { return activeVideo; }
+            @Override protected PlayerEventListener getMainController() {
+                return new VideoStateController() {
+                    @Override public void onNewVideo(Video item) { opened = item; advances++; }
+                };
+            }
+        };
+    }
+
+    @Test public void serverBackoffWaitsFullIntervalAndStopsOnRepeatedFailure() throws Exception {
+        ErrorFixerController errors = new ErrorFixerController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return activeVideo; }
+        };
+        VideoLoaderController loader = backoffLoader();
+        field(ErrorFixerController.class, "mVideoLoaderController").set(errors, loader);
+        org.robolectric.shadows.ShadowLooper main =
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+        Throwable failure = new java.io.IOException(new SabrBackoffError(30_000));
+        errors.onEngineError(PlayerEventListener.ERROR_TYPE_SOURCE, -1, failure);
+        loader.reloadVideo();
+        loader.restartEngine();
+        main.idleFor(29_999, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(0, advances);
+        assertEquals(0, restarts);
+        main.idleFor(1, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertSame(video, opened);
+        assertEquals(1, advances);
+        errors.onNewVideo(opened); // automatic reload, no successful playback yet
+        errors.onEngineError(PlayerEventListener.ERROR_TYPE_SOURCE, -1, failure);
+        assertFalse(ready);
+        main.idleFor(31_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(1, advances);
+
+        activeVideo = Video.from(video.videoId);
+        assertNotSame(video, activeVideo);
+        view.setPlayWhenReady(true);
+        errors.onNewVideo(activeVideo);
+        errors.onEngineError(PlayerEventListener.ERROR_TYPE_SOURCE, -1, failure);
+        assertTrue(ready);
+        main.idleFor(30_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(2, advances);
+        assertSame(activeVideo, opened);
+    }
+
+    @Test public void backoffCannotReloadAnotherOccurrenceOrReleasedPlayer() {
+        VideoLoaderController loader = backoffLoader();
+        org.robolectric.shadows.ShadowLooper main =
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+        loader.reloadAfterBackoff(30_000);
+        activeVideo = Video.from(video.videoId);
+        main.idleFor(30_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(0, advances);
+        loader.reloadAfterBackoff(30_000);
+        loader.onEngineReleased();
+        main.idleFor(30_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(0, advances);
     }
 
     @Test public void exhaustedFormatRetriesClearPlaybackIntent() throws Exception {

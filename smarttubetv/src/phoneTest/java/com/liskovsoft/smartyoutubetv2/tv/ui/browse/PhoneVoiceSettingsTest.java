@@ -3,13 +3,17 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.Activity;
 import android.app.Application;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.speech.RecognizerIntent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import java.lang.reflect.Constructor;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -25,7 +29,7 @@ public class PhoneVoiceSettingsTest {
         RuntimeException refusal;
         int launches, registrations;
 
-        @Override public void startActivityForResult(Intent intent,int code){
+        @Override public void startActivityForResult(Intent intent,int code,android.os.Bundle options){
             assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH,intent.getAction());
             launches++;
             if(refusal!=null)throw refusal;
@@ -33,6 +37,39 @@ public class PhoneVoiceSettingsTest {
 
         @Override public void addOnResult(OnResult callback){
             registrations++;
+        }
+    }
+
+    @Test public void missingRecognizerOpensRemoteKeyboardWithoutRegisteringForResults() throws Exception {
+        VoiceHost host=Robolectric.buildActivity(VoiceHost.class).get();
+        host.getWindow().setContentView(new FrameLayout(host));
+        host.refusal=new ActivityNotFoundException();
+        GlobalPreferences.instance(host);
+        AppPrefs prefs=AppPrefs.instance(host);
+        NearbyLink old=NearbyLink.current();
+        PhoneRemote card=null;
+        try{
+            NearbyLink.wifiPrefs(host).edit().putString("peer","test")
+                    .putString("scope",prefs.activeScope()).putString("viewer",prefs.castScope()).apply();
+            NearbyLink phone=ReflectionHelpers.callConstructor(NearbyLink.class,
+                    ReflectionHelpers.ClassParameter.from(Context.class,host));
+            ReflectionHelpers.setStaticField(NearbyLink.class,"link",phone);
+            for(String flag:new String[]{"online","casting","compatible","phone"})ReflectionHelpers.setField(phone,flag,true);
+            Object session=new Object();
+            ReflectionHelpers.setField(phone,"castSession",session);
+            ReflectionHelpers.setField(phone,"state",new JSONObject().put("tvRemote",true));
+            card=new PhoneRemote(host,session,"Living room");
+            card.show();
+            ReflectionHelpers.callInstanceMethod(card,"search");
+            assertEquals(1,host.launches);
+            assertEquals(0,host.registrations);
+            android.app.Dialog editor=ReflectionHelpers.getField(card,"editor");
+            assertNotNull(editor);
+            assertTrue(editor.isShowing());
+        }finally{
+            if(card!=null)card.dismiss();
+            ReflectionHelpers.setStaticField(NearbyLink.class,"link",old);
+            NearbyLink.wifiPrefs(host).edit().clear().apply();
         }
     }
 

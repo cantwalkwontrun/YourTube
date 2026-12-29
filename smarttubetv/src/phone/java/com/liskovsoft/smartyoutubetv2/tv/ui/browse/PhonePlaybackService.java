@@ -93,6 +93,7 @@ public final class PhonePlaybackService extends Service {
     }
 
     boolean holdsCpu(){return wake!=null && wake.isHeld();}
+    static boolean ownsPlayback(Object session){return owner==session;}
 
     private void release(){
         handler.removeCallbacks(renew);
