@@ -1,7 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
 import android.os.Bundle;
-import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.leanback.app.RowsSupportFragment;
 import androidx.leanback.widget.ArrayObjectAdapter;
@@ -9,10 +8,6 @@ import androidx.leanback.widget.ClassPresenterSelector;
 import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.ListRow;
 import androidx.leanback.widget.ListRowPresenter;
-import androidx.leanback.widget.OnItemViewSelectedListener;
-import androidx.leanback.widget.Presenter;
-import androidx.leanback.widget.Row;
-import androidx.leanback.widget.RowPresenter;
 import androidx.leanback.widget.RowPresenter.ViewHolder;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -28,7 +23,6 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.ChannelHeaderPresenter.Channe
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
-import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
@@ -64,7 +58,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
 
         setupAdapter();
         setupEventListeners();
-        applyPendingUpdates();
+        GridFragmentHelper.applyPendingUpdates(this, mPendingUpdates);
     }
 
     protected void addHeader(ChannelHeaderCallback callback) {
@@ -72,17 +66,6 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     }
 
     protected abstract VideoGroupPresenter getMainPresenter();
-
-    private void applyPendingUpdates() {
-        // prevent modification within update method
-        List<VideoGroup> copyArray = new ArrayList<>(mPendingUpdates);
-
-        mPendingUpdates.clear();
-
-        for (VideoGroup group : copyArray) {
-            update(group);
-        }
-    }
 
     private void setupAdapter() {
         if (mVideoGroupAdapters == null) {
@@ -103,10 +86,19 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     }
 
     private void setupEventListeners() {
-        setOnItemViewClickedListener(new ItemViewClickedListener());
-        setOnItemViewSelectedListener(new ItemViewSelectedListener());
-        mCardPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
-        mShortsPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
+        VideoGridActions actions = new VideoGridActions(mMainPresenter);
+        setOnItemViewClickedListener(actions);
+        setOnItemViewSelectedListener((holder, item, rowHolder, row) -> {
+            if (!(item instanceof Video)) return;
+            Video video = (Video) item;
+            mBackgroundManager.setBackgroundFrom(video);
+            mMainPresenter.onVideoItemSelected(video);
+            for (VideoGroupObjectAdapter adapter : mVideoGroupAdapters.values()) {
+                if (actions.checkScrollEnd(adapter, video, ViewUtil.ROW_SCROLL_CONTINUE_NUM)) break;
+            }
+        });
+        mCardPresenter.setOnItemViewLongPressedListener(actions);
+        mShortsPresenter.setOnItemViewLongPressedListener(actions);
     }
 
     @Override
@@ -126,30 +118,11 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         setPosition(mChannelHeaderCallback != null ? 1 : 0);
     }
 
-    private void removeByIndex(int idx) {
-        if (mRowsAdapter != null && mRowsAdapter.size() > idx) {
-            ListRow row = (ListRow) mRowsAdapter.get(idx);
-            mRowsAdapter.remove(row);
-            VideoGroupObjectAdapter group = (VideoGroupObjectAdapter) row.getAdapter();
-            mVideoGroupAdapters.values().remove(group);
-        }
-    }
-
     private void removeById(int id) {
-        if (mRowsAdapter != null) {
-            VideoGroupObjectAdapter needed = mVideoGroupAdapters.get(id);
-            for (int i = 0; i < mRowsAdapter.size(); i++) {
-                Object row = mRowsAdapter.get(i);
-
-                if (row instanceof ListRow) {
-                    VideoGroupObjectAdapter adapter = (VideoGroupObjectAdapter) ((ListRow) row).getAdapter();
-                    if (adapter == needed) {
-                        mRowsAdapter.remove(row);
-                        mVideoGroupAdapters.remove(id);
-                    }
-                }
-            }
-        }
+        int position = findPositionById(id);
+        if (position < 0) return;
+        mRowsAdapter.removeItems(position, 1);
+        mVideoGroupAdapters.remove(id);
     }
 
     private int findPositionById(int id) {
@@ -247,7 +220,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             return;
         }
 
-        VideoGroupObjectAdapter existingAdapter = GridFragmentHelper.findRelatedAdapter(mVideoGroupAdapters, group, this::freeze);
+        VideoGroupObjectAdapter existingAdapter = GridFragmentHelper.findRelatedAdapter(getContext(), mVideoGroupAdapters, group, this::freeze);
 
         if (existingAdapter == null) {
             HeaderItem rowHeader = new HeaderItem(group.getTitle());
@@ -322,58 +295,5 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
 
     private MainUIData getMainUIData() {
         return MainUIData.instance(getContext());
-    }
-
-    private final class ItemViewLongPressedListener implements OnItemLongPressedListener {
-        @Override
-        public void onItemLongPressed(Presenter.ViewHolder itemViewHolder, Object item) {
-
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemLongClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewClickedListener implements androidx.leanback.widget.OnItemViewClickedListener {
-        @Override
-        public void onItemClicked(Presenter.ViewHolder itemViewHolder, Object item,
-                                  RowPresenter.ViewHolder rowViewHolder, Row row) {
-
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewSelectedListener implements OnItemViewSelectedListener {
-        @Override
-        public void onItemSelected(Presenter.ViewHolder itemViewHolder, Object item,
-                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
-            if (item instanceof Video) {
-                mBackgroundManager.setBackgroundFrom((Video) item);
-
-                mMainPresenter.onVideoItemSelected((Video) item);
-
-                checkScrollEnd((Video)item);
-            }
-        }
-
-        private void checkScrollEnd(Video item) {
-            for (VideoGroupObjectAdapter adapter : mVideoGroupAdapters.values()) {
-                int index = adapter.indexOf(item);
-
-                if (index != -1) {
-                    int size = adapter.size();
-                    if (index > (size - ViewUtil.ROW_SCROLL_CONTINUE_NUM)) {
-                        mMainPresenter.onScrollEnd((Video) adapter.get(size - 1));
-                    }
-                    break;
-                }
-            }
-        }
     }
 }

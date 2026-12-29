@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 import android.content.Context;
 
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.mediaserviceinterfaces.data.ChapterItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
@@ -14,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemMetadata;
 
+import io.reactivex.Observable;
 import io.reactivex.subjects.PublishSubject;
 
 import org.junit.After;
@@ -28,12 +30,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
@@ -187,6 +192,95 @@ public class SuggestionsControllerTest {
     }
 
     @Test
+    public void chaptersAreStableReadOnlySnapshotsForOneOccurrence() {
+        Video active = video("same", null);
+        TestController controller = new TestController(active);
+        ChapterItem start = chapter(0), later = chapter(15_000);
+        try {
+            assertTrue(controller.chaptersFor(active).isEmpty());
+            controller.sponsorChapters(Arrays.asList(later, start));
+            List<ChapterItem> snapshot = controller.chaptersFor(active);
+            assertEquals(Arrays.asList(start, later), snapshot);
+            assertTrue(controller.chaptersFor(null).isEmpty());
+            assertTrue(controller.chaptersFor(video("same", null)).isEmpty());
+            controller.sponsorChapters(Arrays.asList(start, later));
+            assertSame(snapshot, controller.chaptersFor(active));
+            try {
+                snapshot.clear();
+                fail("Callers must not be able to edit playback chapters");
+            } catch (UnsupportedOperationException expected) {
+                // A subsequent refresh must leave snapshots held by open menus intact.
+            }
+            controller.sponsorChapters(Collections.singletonList(later));
+            assertEquals(Collections.singletonList(later), controller.chaptersFor(active));
+            assertEquals(Arrays.asList(start, later), snapshot);
+            controller.sponsorChapters(null);
+            assertTrue(controller.chaptersFor(active).isEmpty());
+        } finally {
+            controller.onFinish();
+        }
+    }
+
+    @Test
+    public void chapterSnapshotsClearOnReplayAndRelease() {
+        Video active = video("same", null);
+        TestController controller = new TestController(active);
+        List<ChapterItem> chapters = Collections.singletonList(chapter(0));
+        controller.sponsorChapters(chapters);
+        assertEquals(chapters, controller.chaptersFor(active));
+        controller.onNewVideo(active);
+        assertTrue(controller.chaptersFor(active).isEmpty());
+        controller.sponsorChapters(chapters);
+        assertEquals(chapters, controller.chaptersFor(active));
+        controller.onEngineReleased();
+        assertTrue(controller.chaptersFor(active).isEmpty());
+    }
+
+    private static ChapterItem chapter(long start) {
+        return new ChapterItem() {
+            @Override public String getTitle() { return "Chapter"; }
+            @Override public long getStartTimeMs() { return start; }
+            @Override public String getCardImageUrl() { return null; }
+        };
+    }
+
+    @Test
+    public void liveRefreshKeepsSectionNextDuringAndAfterDelayedResponse() throws Exception {
+        Video live = video("live", null), next = video("section", null);
+        live.isLive = true;
+        VideoGroup group = VideoGroup.from(Arrays.asList(live, next));
+        TestController controller = new TestController(live);
+        PublishSubject<MediaItemMetadata> responses = PublishSubject.create();
+        Field service = SuggestionsController.class.getDeclaredField("mMediaItemService");
+        service.setAccessible(true);
+        service.set(controller, Proxy.newProxyInstance(MediaItemService.class.getClassLoader(),
+                new Class<?>[]{MediaItemService.class}, (proxy, method, args) -> {
+                    if ("getDislikeDataObserve".equals(method.getName())) return Observable.empty();
+                    assertEquals("getMetadataObserve", method.getName());
+                    assertEquals(live.videoId, args[0]);
+                    return responses;
+                }));
+        Method findNext = SuggestionsController.class.getDeclaredMethod("findNextSectionVideo", Video.class);
+        findNext.setAccessible(true);
+        findNext.invoke(controller, group.get(0));
+        assertSame(next, controller.getNext());
+
+        controller.onTickle();
+        assertTrue(responses.hasObservers());
+        assertSame(next, controller.getNext());
+        YouTubeMediaItemMetadata updated = new YouTubeMediaItemMetadata();
+        updated.setVideoId(live.videoId);
+        updated.setNextVideo(SimpleMediaItem.from(video("recommendation", null)));
+        responses.onNext(updated);
+        assertSame(updated.getNextVideo(), live.nextMediaItem);
+        assertSame(next, controller.getNext());
+
+        controller.onEngineReleased();
+        assertFalse(responses.hasObservers());
+        assertEquals("recommendation", controller.getNext().videoId);
+    }
+
+    @Test
     public void localSectionFocusUsesExactRepeatAndStopsAtLastItem() throws Exception {
         Video first = video("same", null);
         Video last = video("same", null);
@@ -220,6 +314,8 @@ public class SuggestionsControllerTest {
                     PlaybackView.class.getClassLoader(),
                     new Class<?>[]{PlaybackView.class},
                     (proxy, method, args) -> {
+                        if ("isPlaying".equals(method.getName())) return true;
+                        if ("getDurationMs".equals(method.getName())) return 90_000L;
                         if ("focusSuggestedItem".equals(method.getName())) focused = (Video) args[0];
                         return null;
                     });

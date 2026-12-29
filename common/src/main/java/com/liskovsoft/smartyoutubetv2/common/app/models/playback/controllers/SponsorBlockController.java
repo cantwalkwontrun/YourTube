@@ -142,9 +142,20 @@ public class SponsorBlockController extends BasePlayerController {
         if (metadata == null || !current() || profile==null) return;
         if (metadata.getVideoId()!=null && !videoId.equals(metadata.getVideoId())) return;
         if (!TextUtils.isEmpty(metadata.getChannelId()) && !TextUtils.equals(channelId,metadata.getChannelId())) {
+            // A cast can start with just the video ID. Keep the in-flight lookup, scheduled
+            // skip and Undo when the resolved channel uses exactly the same defaults.
+            SponsorProfiles resolved=new SponsorProfiles(getContext(),metadata.getChannelId(),getVideo().getAuthor());
+            boolean reuse=TextUtils.isEmpty(channelId) && request!=null && !lookupFailed &&
+                    !profile.needsChannel() && !rules.needsChannel() && profile.enabled() &&
+                    !resolved.custom() && resolved.enabled() && !getVideo().isLive && !getVideo().isUpcoming;
             channelId=metadata.getChannelId();
-            refresh();
-        } else if (rules.needsTitle() && !TextUtils.equals(sourceTitle,getVideo().getSourceTitle()) ||
+            if (!reuse) {
+                refresh();
+                return;
+            }
+            profile=resolved;
+        }
+        if (rules.needsTitle() && !TextUtils.equals(sourceTitle,getVideo().getSourceTitle()) ||
                 rules.needsAuthor() && !TextUtils.equals(author,getVideo().getAuthor())) {
             sourceTitle=getVideo().getSourceTitle();
             author=getVideo().getAuthor();
@@ -206,7 +217,7 @@ public class SponsorBlockController extends BasePlayerController {
         Set<String> categories=profile.categories();
         extras.clear();extras.addAll(SponsorCatalog.extraCategories(getContext()));
         categories.addAll(extras);
-        if(!options.on("chapter"))categories.remove("chapter");
+        if(!options.on("chapter") && profile.choice("chapter")!=ACTION_DO_NOTHING)categories.remove("chapter");
         // An empty category query requests server defaults instead of no segments.
         if (categories.isEmpty()) return;
         boolean cached=v.playDownload && v.offlineSegments!=null;

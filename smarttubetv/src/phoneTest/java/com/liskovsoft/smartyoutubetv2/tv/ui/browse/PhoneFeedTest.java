@@ -52,8 +52,8 @@ public class PhoneFeedTest {
     @Test public void homePrefetchRequiresMeasuredViewportAndApproachingBottom(){
         assertFalse(PhoneFeed.nearEnd(0,0,600));
         assertFalse(PhoneFeed.nearEnd(600,600,0));
-        assertFalse(PhoneFeed.nearEnd(2000,1099,600));
-        assertTrue(PhoneFeed.nearEnd(2000,1100,600));
+        assertFalse(PhoneFeed.nearEnd(2000,799,600));
+        assertTrue(PhoneFeed.nearEnd(2000,800,600));
         assertTrue(PhoneFeed.nearEnd(430,0,600));
     }
     @Test public void homeAppendsShortPagesAndTrimsOnlyCompleteRows(){
@@ -61,17 +61,28 @@ public class PhoneFeedTest {
             int start=0,end=0;
             for(int count:new int[]{17,40,41,66,80,103,177,329}){
                 while(end<count){
-                    int trim=PhoneFeed.trimHome(end-start,columns);
+                    int trim=PhoneFeed.trimRows(end-start,columns);
                     assertEquals(0,trim%columns);
                     if(trim>0)assertTrue(end-start-trim>=PhoneFeed.SIZE);
                     start+=trim;
-                    int next=PhoneFeed.homeEnd(end,count);
+                    int next=PhoneFeed.pageEnd(end,count);
                     assertTrue(next>end && next<=count && next-end<=PhoneFeed.SIZE);
                     end=next;
                 }
                 assertEquals(count,end);
             }
-            assertEquals(40,PhoneFeed.homeEnd(0,end));
+            assertEquals(40,PhoneFeed.pageEnd(0,end));
+        }
+    }
+    @Test public void longHomeScrollBoundsRetainedRowsEvenWhenPageSizeIsNotDivisible(){
+        for(int columns=1;columns<=6;columns++){
+            int retained=0;
+            for(int page=0;page<500;page++){
+                int trim=PhoneFeed.trimRows(retained,columns);
+                assertEquals(0,trim%columns);
+                retained+=PhoneFeed.SIZE-trim;
+                assertTrue(retained<2*PhoneFeed.SIZE+columns);
+            }
         }
     }
     @Test public void restoredHomeAnchorKeepsItsGridColumn(){
@@ -86,8 +97,8 @@ public class PhoneFeedTest {
     }
     @Test public void previousWindowMeetsThreeColumnTrimWithoutAGap(){
         PhoneFeed feed=new PhoneFeed();
-        feed.start+=PhoneFeed.trimHome(80,3);
-        feed.start+=PhoneFeed.trimHome(120-feed.start,3);
+        feed.start+=PhoneFeed.trimRows(80,3);
+        feed.start+=PhoneFeed.trimRows(120-feed.start,3);
         int trimmedStart=feed.start;
         assertEquals(78,trimmedStart);
 
@@ -95,10 +106,23 @@ public class PhoneFeedTest {
         feed.start-=PhoneFeed.stride(3);
         feed.position(160,-1,3);
         assertEquals(39,feed.start);
-        assertTrue(trimmedStart<=PhoneFeed.homeEnd(feed.start,160));
+        assertTrue(trimmedStart<=PhoneFeed.pageEnd(feed.start,160));
         feed.start-=PhoneFeed.stride(3);
         feed.position(160,-1,3);
         assertEquals(0,feed.start);
+    }
+    @Test public void previousStaysContiguousAfterExtraGridRowIsReclaimed(){
+        PhoneFeed feed=new PhoneFeed();
+        for(int end=80;end<=160;end+=40)feed.start+=PhoneFeed.trimRows(end-feed.start,3);
+        assertEquals(120,feed.start);
+        while(feed.start>0){
+            int current=feed.start;
+            feed.start=Math.max(0,current-PhoneFeed.stride(3));
+            feed.position(200,-1,3);
+            assertEquals(0,feed.start%3);
+            assertTrue(feed.start<current);
+            assertTrue(current<=PhoneFeed.pageEnd(feed.start,200));
+        }
     }
     @Test public void beyondOldLimitsAndBack(){
         PhoneFeed feed=new PhoneFeed();

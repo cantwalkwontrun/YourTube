@@ -31,8 +31,9 @@ private fun WatchNextResult.getWatchNextResults() = contents?.singleColumnWatchN
 private fun WatchNextResult.getPlayerOverlays() = playerOverlays?.playerOverlayRenderer
 internal fun WatchNextResult.getSuggestedSections() =
     getWatchNextResults()?.pivot?.let { it.pivot ?: it.sectionListRenderer }?.contents?.mapNotNull { it?.shelfRenderer }
-internal fun WatchNextResult.getVideoMetadata() = getWatchNextResults()?.results?.results?.contents?.getOrNull(0)
-    ?.itemSectionRenderer?.contents?.map { it?.videoMetadataRenderer ?: it?.musicWatchMetadataRenderer }?.firstOrNull()
+internal fun WatchNextResult.getVideoMetadata() = getWatchNextResults()?.results?.results?.contents?.firstNotNullOfOrNull { section ->
+    section?.itemSectionRenderer?.contents?.firstNotNullOfOrNull { it?.videoMetadataRenderer ?: it?.musicWatchMetadataRenderer }
+}
 
 internal fun WatchNextResult.getNextVideoItem() = getAutoplaySet()?.nextVideoRenderer?.getNextVideoItem()
 internal fun WatchNextResult.getAutoplayVideoItem() = getAutoplaySet()?.autoplayVideoRenderer?.getNextVideoItem()

@@ -18,7 +18,7 @@ final class NestedSettings {
         if (section==drawable.settings_language) return labels(context,"language region country",
                 string.settings_language_country, string.dialog_select_language, string.dialog_select_country,
                 string.default_lang);
-        if (section==drawable.settings_app) return labels(context,"parental control children pin password device proxy history start up boot shutdown sleep timer playlist watch later watched shorts blocked channels",
+        if (section==drawable.settings_app) return labels(context,"parental control children pin password device proxy history start up boot shutdown playlist watch later watched shorts blocked channels",
                 string.settings_general, string.side_panel_sections, string.context_menu, string.context_menu_sorting,
                 string.item_postion, string.boot_to_section, string.app_exit_none,
                 string.app_double_back_exit, string.app_single_back_exit, string.app_exit_shortcut,
@@ -64,7 +64,8 @@ final class NestedSettings {
                 string.fullscreen_mode, string.pinned_channel_rows, string.playlists_rows,
                 string.channels_filter, string.channel_search_bar, string.channels_auto_load,
                 string.settings_ui_scale);
-        if (section==drawable.settings_player) return labels(context,"resolution 4K 2160p HDR codec HDR10 VP9 AV1 audio track delay sync volume buffer autoplay speed skip seek D-pad buttons clock captions picture in picture PiP video format quality playback screensaver",
+        if (section==drawable.settings_player) return labels(context,"resolution 4K 2160p HDR codec HDR10 VP9 AV1 audio track delay sync volume buffer autoplay speed skip seek D-pad buttons clock captions picture in picture PiP video format quality playback screensaver sleep timer",
+                string.player_sleep_timer,
                 string.settings_player, string.player_only_ui, string.player_ui_and_pause,
                 string.player_only_pause, string.player_toggle_speed, string.player_ok_button_behavior,
                 string.option_never, string.ui_hide_timeout_sec, string.player_ui_hide_behavior,

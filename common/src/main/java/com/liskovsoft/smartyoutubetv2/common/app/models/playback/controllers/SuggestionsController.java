@@ -38,6 +38,7 @@ import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class SuggestionsController extends BasePlayerController {
@@ -51,12 +52,15 @@ public class SuggestionsController extends BasePlayerController {
     private long mShuffleRevision;
     private MediaItem mShuffledNext;
     private VideoGroup mQueueRow;
+    private MediaItem mShortNext;
+    private MediaItem mNonShortNext;
     private long mGeneration;
     private Runnable mQueueRetry;
     private long mQueueDeadlineMs;
     private int mFocusCount;
     private int mNextRetryCount;
     private List<ChapterItem> mChapters, sourceChapters, sponsorEntries;
+    private Video mChapterOwner;
     private VideoGroup chapterRow;
     private static final int CHAPTER_ROW_ID = -1937214;
     private final Runnable mChapterHandler = this::startChapterNotificationServiceIfNeededInt;
@@ -190,6 +194,9 @@ public class SuggestionsController extends BasePlayerController {
             return;
         }
 
+        // A description refresh does not rebuild the section, shuffle or chapter rows.
+        // Keep their state available even while the new request is pending.
+        disposeMetadataRequests();
         loadMetadata(video, metadata -> {
             syncCurrentVideo(metadata, video);
             if (video.isRemote) mergePlaybackAndRemoteQueueIfNeeded(video, metadata);
@@ -258,10 +265,9 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         video.sync(mediaItemMetadata);
-        if (video.nextMediaItem == null && (TextUtils.isEmpty(mediaItemMetadata.getVideoId()) ||
-                TextUtils.equals(video.videoId, mediaItemMetadata.getVideoId()))) {
-            video.nextMediaItem = recommendation(video, mediaItemMetadata.getSuggestions());
-        }
+        boolean matches = TextUtils.isEmpty(mediaItemMetadata.getVideoId()) ||
+                TextUtils.equals(video.videoId, mediaItemMetadata.getVideoId());
+        prepareNext(video, matches ? mediaItemMetadata.getSuggestions() : null);
         getPlayer().setVideo(video);
 
         getPlayer().setNextTitle(getNext());
@@ -269,9 +275,39 @@ public class SuggestionsController extends BasePlayerController {
         appendDislikes(video);
     }
 
+    // Keep both choices so changing Skip Shorts during playback takes effect on Next.
+    void prepareNext(Video video, List<MediaGroup> groups) {
+        mShortNext = mNonShortNext = null;
+        if (video.nextMediaItem == null) video.nextMediaItem = recommendation(video, groups, false);
+        if (!video.isRemote && !video.hasNextPlaylist() && video.nextMediaItem != null &&
+                shortSuggestion(video.nextMediaItem, groups)) {
+            mShortNext = video.nextMediaItem;
+            mNonShortNext = recommendation(video, groups, true);
+        }
+    }
+
+    // The compact Next card sometimes omits the Shorts flag present on the same video in a shelf.
+    static boolean shortSuggestion(MediaItem next, List<MediaGroup> groups) {
+        if (next.isShorts()) return true;
+        String id = next.getVideoId();
+        if (TextUtils.isEmpty(id) || groups == null) return false;
+        for (MediaGroup group : groups) {
+            List<MediaItem> items = group == null ? null : group.getMediaItems();
+            if (items == null) continue;
+            for (MediaItem item : items) {
+                if (item != null && id.equals(item.getVideoId()) && item.isShorts()) return true;
+            }
+        }
+        return false;
+    }
+
     // A standalone video can have only one related row. Never use a playlist or
     // the sender's queue as a source of recommendations after its last item.
     MediaItem recommendation(Video current, List<MediaGroup> groups) {
+        return recommendation(current, groups, getPlayerData().isSkipShortsEnabled());
+    }
+
+    private MediaItem recommendation(Video current, List<MediaGroup> groups, boolean skipShorts) {
         if (groups == null || current.playDownload || Playlist.instance().inDownloads() ||
                 getGeneralData().isChildModeEnabled()) return null;
         BlockedChannelData blocked = BlockedChannelData.instance(getContext());
@@ -286,7 +322,7 @@ public class SuggestionsController extends BasePlayerController {
                 if (item == null || TextUtils.isEmpty(item.getVideoId()) || item.isUpcoming() ||
                         !TextUtils.isEmpty(item.getPlaylistId()) || item.getVideoId().equals(current.videoId) ||
                         (item.getType() != MediaItem.TYPE_VIDEO && item.getType() != MediaItem.TYPE_MUSIC) ||
-                        (item.isShorts() && getPlayerData().isSkipShortsEnabled()) ||
+                        (skipShorts && (item.isShorts() || mShortNext != null && item.getVideoId().equals(mShortNext.getVideoId()))) ||
                         blocked.containsChannel(item.getChannelId(), item.getAuthor())) continue;
                 if (!Playlist.instance().contains(Video.from(item.getVideoId()))) return item;
             }
@@ -301,13 +337,12 @@ public class SuggestionsController extends BasePlayerController {
         }
 
         clearSuggestionsIfNeeded(video);
-        if (video.playDownload) {disposeActions();return;}
+        disposeActions();
+        if (video.playDownload) return;
         loadMetadata(video, metadata -> updateSuggestions(metadata, video));
     }
 
     private void loadMetadata(Video video, OnMetadata callback) {
-        disposeActions();
-
         if (video == null) {
             Log.e(TAG, "loadSuggestions: video is null");
             return;
@@ -365,7 +400,7 @@ public class SuggestionsController extends BasePlayerController {
         refreshShuffle();
     }
 
-    void refreshShuffle() {
+    public void refreshShuffle() {
         boolean hadShuffle = mShuffledNext != null;
         clearShuffle();
         Video current = getVideo();
@@ -446,10 +481,15 @@ public class SuggestionsController extends BasePlayerController {
         } else if (Helpers.startsWith(getVideo().getPlaylistId(), "RD") &&
                 getVideo().hasNextPlaylist()) {
             result = Video.from(getVideo().nextMediaItem);
-        } else if (mNextSectionVideo != null) {
+        } else if (mNextSectionVideo != null && !(mNextSectionVideo.isShorts && getPlayerData().isSkipShortsEnabled())) {
             result = mNextSectionVideo;
         } else if (getVideo().nextMediaItem != null) {
-            result = Video.from(getVideo().nextMediaItem);
+            MediaItem candidate = getVideo().nextMediaItem;
+            if (!getVideo().isRemote && !getVideo().hasNextPlaylist() && getPlayerData().isSkipShortsEnabled()) {
+                if (candidate == mShortNext) candidate = mNonShortNext;
+                else if (candidate.isShorts()) return null;
+            }
+            if (candidate != null) result = Video.from(candidate);
         }
 
         return result;
@@ -475,7 +515,7 @@ public class SuggestionsController extends BasePlayerController {
         return result;
     }
 
-    private Video getPreviousFromGroup(Video current) {
+    Video getPreviousFromGroup(Video current) {
         Video result = null;
 
         if (current != null) {
@@ -558,7 +598,15 @@ public class SuggestionsController extends BasePlayerController {
         int suggestRows = -1;
 
         if (GeneralData.instance(getContext()).isChildModeEnabled() || getPlayerTweaksData().isSuggestionsDisabled()) {
-            suggestRows = video.hasPlaylist() ? 1 : 0;
+            // A missing playlist shelf can leave an unrelated recommendation in position zero.
+            MediaGroup first = suggestions.isEmpty() ? null : suggestions.get(0);
+            List<MediaItem> entries = first != null ? first.getMediaItems() : null;
+            String listId = video.getPlaylistId();
+            if (queueRow || entries == null || entries.isEmpty() || TextUtils.isEmpty(listId)) return;
+            for (MediaItem item : entries) {
+                if (item == null || !listId.equals(item.getPlaylistId())) return;
+            }
+            suggestRows = 1;
         }
 
         for (MediaGroup group : suggestions) {
@@ -888,6 +936,12 @@ public class SuggestionsController extends BasePlayerController {
         rebuildChapters(false);
     }
 
+    /** Filtered chapters for this exact playback occurrence, in timeline order. */
+    public List<ChapterItem> chaptersFor(Video item) {
+        return item != null && item == getVideo() && item == mChapterOwner && mChapters != null
+                ? mChapters : Collections.emptyList();
+    }
+
     static List<ChapterItem> mergeChapters(List<ChapterItem> youtube, List<ChapterItem> community) {
         java.util.TreeMap<Long, ChapterItem> ordered = new java.util.TreeMap<>();
         if (community != null) for (ChapterItem item : community)
@@ -908,8 +962,13 @@ public class SuggestionsController extends BasePlayerController {
                 if (chapter != null && options.on(chapter.isAutomatic() ? "auto" : "creator")) visible.add(chapter);
         }
         List<ChapterItem> merged = mergeChapters(visible, sponsorEntries);
-        if (!metadataLoaded && merged.equals(mChapters)) return;
-        mChapters = merged;
+        Video owner = getVideo();
+        if (owner == mChapterOwner && merged.equals(mChapters)) {
+            if (!metadataLoaded) return;
+        } else {
+            mChapterOwner = owner;
+            mChapters = merged.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(merged);
+        }
         Utils.removeCallbacks(mChapterHandler);
         addChapterMarkersIfNeeded();
         appendChapterSuggestionsIfNeeded();
@@ -1065,7 +1124,7 @@ public class SuggestionsController extends BasePlayerController {
         int position = groupPosition(videos, video);
         for (int i = position + 1; position >= 0 && i < videos.size(); i++) {
             Video current = videos.get(i);
-            if (current.hasVideo() && !current.isUpcoming) {
+            if (current.hasVideo() && !current.isUpcoming && !(current.isShorts && getPlayerData().isSkipShortsEnabled())) {
                 mNextRetryCount = 0;
                 mNextSectionVideo = current;
                 getPlayer().setNextTitle(getNext());
@@ -1168,15 +1227,22 @@ public class SuggestionsController extends BasePlayerController {
         }
     }
 
-    private void disposeActions() {
+    private void disposeMetadataRequests() {
         mGeneration++;
-        clearShuffle();
         mQueueDeadlineMs = 0;
-        Utils.removeCallbacks(mChapterHandler, mQueueRetry);
+        Utils.removeCallbacks(mQueueRetry);
         mQueueRetry = null;
-        mQueueRow = null;
         RxHelper.disposeActions(mActions);
+    }
+
+    private void disposeActions() {
+        disposeMetadataRequests();
+        clearShuffle();
+        Utils.removeCallbacks(mChapterHandler);
+        mQueueRow = null;
+        mShortNext = mNonShortNext = null;
         mChapters = null;
+        mChapterOwner = null;
         mNextSectionVideo = null;
         mFocusCount = 0;
         mNextRetryCount = 0;

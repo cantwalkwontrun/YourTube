@@ -1,8 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.KeyEvent;
+
+import androidx.leanback.widget.SearchBar;
 
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
@@ -26,6 +29,9 @@ public abstract class LeanbackActivity extends MotherActivity {
     private DoubleBackManager2 mDoubleBackManager;
     private GlobalKeyTranslator mGlobalKeyTranslator;
     private final Runnable sOnFinish = () -> Utils.forceFinishTheApp(this);
+    private static int sVoiceSequence;
+    private int mVoiceRequest;
+    private OnResult mVoiceResult;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -145,8 +151,33 @@ public abstract class LeanbackActivity extends MotherActivity {
         Utils.properlyFinishTheApp(this);
     }
 
-    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+    public interface VoiceResult {
+        void onTranscript(Intent data);
+    }
+
+    public void startVoiceSearch(Intent intent, SearchBar bar, VoiceResult callback) {
+        Object session = bar.getRecognitionSession();
+        if (session == null) return;
+        // FragmentActivity reserves the upper 16 bits. A cancelled launch can still return
+        // while a newer request is listening, so give each launch its own code.
+        int request = 0x6000 | (sVoiceSequence++ & 0x1fff);
+        // The two-argument overload in our FragmentActivity swallows ActivityNotFoundException.
+        startActivityForResult(intent, request, null);
+        mVoiceRequest = request;
+        mVoiceResult = (code, result, data) -> {
+            if (session != bar.getRecognitionSession()) return;
+            bar.stopRecognition();
+            if (result == RESULT_OK && data != null) callback.onTranscript(data);
+        };
+    }
+
+    @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if (request == mVoiceRequest && mVoiceResult != null) {
+            OnResult callback = mVoiceResult;
+            mVoiceResult = null;
+            callback.onResult(request, result, data);
+        }
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.RemoteSetup.scanResult(this,request,result,data);
     }
 }

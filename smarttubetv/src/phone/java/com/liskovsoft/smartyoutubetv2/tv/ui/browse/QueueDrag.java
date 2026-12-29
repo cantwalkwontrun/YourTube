@@ -12,7 +12,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     private final Move move;
     private final int slop,edge,fixedRows;
     private final int[] location=new int[2];
-    private float down,y;
+    private float downX,down,y;
     private int start,from,to;
     private boolean dragging, cancelled;
     private android.graphics.drawable.Drawable original;
@@ -32,19 +32,26 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
     }
 
     @Override public boolean onTouch(View handle,MotionEvent event){
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)cancelled=false;
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN)cancelled=false;
         if(cancelled)return true;
-        if(event.getPointerCount()>1){
+        // A sideways swipe can return to the grip or cross slop only on release.
+        // Once a vertical drag starts, let the finger drift to either side.
+        float dx=Math.abs(event.getRawX()-downX);
+        boolean sideways=!dragging && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP)
+                && dx>slop && dx>=Math.abs(event.getRawY()-down);
+        if(event.getPointerCount()>1 || sideways){
             cancelled=true;
             reset();
             return true;
         }
-        switch(event.getActionMasked()){
+        switch(action){
             case MotionEvent.ACTION_DOWN:
                 from=to=feed.indexOfChild(row);
                 if(from<fixedRows)return false;
                 handle.getParent().requestDisallowInterceptTouchEvent(true);
                 start=scroll.getScrollY();
+                downX=event.getRawX();
                 down=y=event.getRawY();
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -60,7 +67,7 @@ final class QueueDrag implements View.OnTouchListener, Runnable {
                 return true;
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP:
-                boolean drop=event.getActionMasked()==MotionEvent.ACTION_UP && row.getParent()==feed;
+                boolean drop=action==MotionEvent.ACTION_UP && row.getParent()==feed;
                 if(drop && (dragging || Math.abs(event.getRawY()-down)>slop)){
                     y=event.getRawY();
                     if(!dragging){

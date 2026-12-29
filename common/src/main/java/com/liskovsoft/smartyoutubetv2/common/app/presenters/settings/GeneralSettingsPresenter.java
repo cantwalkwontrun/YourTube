@@ -3,12 +3,11 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.settings;
 import android.annotation.SuppressLint;
 import android.content.Context;
 
-import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
 import com.liskovsoft.smartyoutubetv2.common.R;
-import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
@@ -34,7 +33,6 @@ import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,25 +134,6 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.context_menu), options);
     }
 
-    private void appendContextMenuSortingCategory(AppDialogPresenter settingsPresenter) {
-        List<OptionItem> options = new ArrayList<>();
-
-        Map<Long, Integer> menuNames = getMenuNames();
-
-        for (Long menuItem : mMainUIData.getMenuItemsOrdered()) {
-            Integer nameResId = menuNames.get(menuItem);
-
-            if (nameResId == null || !mMainUIData.isMenuItemEnabled(menuItem)) {
-                continue;
-            }
-
-            options.add(UiOptionItem.from(getContext().getString(nameResId), optionItem ->
-                    showMenuItemOrderDialog(menuItem), false));
-        }
-
-        settingsPresenter.appendRadioCategory(getContext().getString(R.string.context_menu_sorting), options);
-    }
-
     private void showMenuItemOrderDialog(Long menuItem) {
         AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
 
@@ -200,30 +179,15 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     private void appendBootToSection(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
-        Map<Integer, Integer> sections = mSidebarService.getDefaultSections();
-
-        for (Entry<Integer, Integer> section : sections.entrySet()) {
-            options.add(
-                    UiOptionItem.from(
-                            getContext().getString(section.getKey()),
-                            optionItem -> mSidebarService.setBootSectionId(section.getValue()),
-                            section.getValue().equals(mSidebarService.getBootSectionId())
-                    )
-            );
+        List<BrowseSection> sections = BrowsePresenter.instance(getContext()).getBootSections();
+        if (sections.isEmpty()) return;
+        int selected = sections.get(0).getId();
+        for (BrowseSection section : sections) {
+            if (section.getId() == mSidebarService.getBootSectionId()) selected = section.getId();
         }
-
-        Collection<Video> pinnedItems = mSidebarService.getPinnedItems();
-
-        for (Video item : pinnedItems) {
-            if (item != null && item.getTitle() != null) {
-                options.add(
-                        UiOptionItem.from(
-                                item.getTitle(),
-                                optionItem -> mSidebarService.setBootSectionId(item.getId()),
-                                item.hashCode() == mSidebarService.getBootSectionId()
-                        )
-                );
-            }
+        for (BrowseSection section : sections) {
+            options.add(UiOptionItem.from(section.getTitle(),
+                    option -> mSidebarService.setBootSectionId(section.getId()), section.getId() == selected));
         }
 
         settingsPresenter.appendRadioCategory(getContext().getString(R.string.boot_to_section), options);
@@ -252,137 +216,137 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
     private void appendKeyRemappingCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.player_quick_skip_chapters),
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.player_quick_skip_chapters), null,
                 option -> {
                     mPlayerTweaksData.setQuickSkipChaptersEnabled(option.isSelected());
                     mGeneralData.setDpadUpDownAction(GeneralData.ACTION_UNDEFINED);
                 },
-                mPlayerTweaksData.isQuickSkipChaptersEnabled()));
+                mPlayerTweaksData::isQuickSkipChaptersEnabled));
 
         options.add(UiOptionItem.from("OK -> " + getContext().getString(R.string.player_toggle_speed),
                 option -> mPlayerData.setOKButtonBehavior(option.isSelected() ? PlayerData.OK_TOGGLE_SPEED : PlayerData.OK_ONLY_UI),
                 mPlayerData.getOKButtonBehavior() == PlayerData.OK_TOGGLE_SPEED));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.player_quick_shorts_skip_alt),
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.player_quick_shorts_skip_alt), null,
                 option -> {
                     mPlayerTweaksData.setQuickSkipShortsAltEnabled(option.isSelected());
                     mGeneralData.setDpadUpDownAction(GeneralData.ACTION_UNDEFINED);
                 },
-                mPlayerTweaksData.isQuickSkipShortsAltEnabled()));
+                mPlayerTweaksData::isQuickSkipShortsAltEnabled));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.player_quick_shorts_skip),
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.player_quick_shorts_skip), null,
                 option -> {
                     mPlayerTweaksData.setQuickSkipShortsEnabled(option.isSelected());
                     mGeneralData.resetDpadLeftRightSettings();
                 },
-                mPlayerTweaksData.isQuickSkipShortsEnabled()));
+                mPlayerTweaksData::isQuickSkipShortsEnabled));
 
-        options.add(UiOptionItem.from(getContext().getString(R.string.player_quick_skip_videos_alt),
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.player_quick_skip_videos_alt), null,
                 option -> {
                     mPlayerTweaksData.setQuickSkipVideosAltEnabled(option.isSelected());
                     mGeneralData.setDpadUpDownAction(GeneralData.ACTION_UNDEFINED);
                 },
-                mPlayerTweaksData.isQuickSkipVideosAltEnabled()));
-        
-        options.add(UiOptionItem.from(getContext().getString(R.string.player_quick_skip_videos),
+                mPlayerTweaksData::isQuickSkipVideosAltEnabled));
+
+        options.add(UiOptionItem.confirmedSwitch(getContext().getString(R.string.player_quick_skip_videos), null,
                 option -> {
                     mPlayerTweaksData.setQuickSkipVideosEnabled(option.isSelected());
                     mGeneralData.resetDpadLeftRightSettings();
                 },
-                mPlayerTweaksData.isQuickSkipVideosEnabled()));
+                mPlayerTweaksData::isQuickSkipVideosEnabled));
 
         options.add(UiOptionItem.from("Play/Pause -> OK",
                 option -> mGeneralData.setRemapPlayToOKEnabled(option.isSelected()),
                 mGeneralData.isRemapPlayToOKEnabled()));
 
-        options.add(UiOptionItem.from("DPAD RIGHT/LEFT -> Volume Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("DPAD RIGHT/LEFT -> Volume Up/Down", null,
                 option -> {
                     mGeneralData.setRemapDpadLeftToVolumeEnabled(option.isSelected());
                     mPlayerTweaksData.resetDpadLeftRightSettings();
                 },
-                mGeneralData.isRemapDpadLeftToVolumeEnabled()));
+                mGeneralData::isRemapDpadLeftToVolumeEnabled));
 
-        options.add(UiOptionItem.from("DPAD UP/DOWN -> Volume Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("DPAD UP/DOWN -> Volume Up/Down", null,
                 option -> {
                     mGeneralData.setDpadUpDownAction(option.isSelected() ? GeneralData.ACTION_VOLUME_UP_DOWN : GeneralData.ACTION_UNDEFINED);
                     mPlayerTweaksData.resetDpadUpDownSettings();
                 },
-                mGeneralData.getDpadUpDownAction() == GeneralData.ACTION_VOLUME_UP_DOWN));
+                () -> mGeneralData.getDpadUpDownAction() == GeneralData.ACTION_VOLUME_UP_DOWN));
 
-        options.add(UiOptionItem.from("DPAD UP/DOWN -> Speed Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("DPAD UP/DOWN -> Speed Up/Down", null,
                 option -> {
                     mGeneralData.setDpadUpDownAction(option.isSelected() ? GeneralData.ACTION_SPEED_UP_DOWN : GeneralData.ACTION_UNDEFINED);
                     mPlayerTweaksData.resetDpadUpDownSettings();
                 },
-                mGeneralData.getDpadUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
+                () -> mGeneralData.getDpadUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
 
         options.add(UiOptionItem.from("Numbers 3/1 -> Speed Up/Down",
                 option -> mGeneralData.setRemapNumbersToSpeedEnabled(option.isSelected()),
                 mGeneralData.isRemapNumbersToSpeedEnabled()));
 
-        options.add(UiOptionItem.from("Next/Previous -> Fast Forward/Rewind",
+        options.add(UiOptionItem.confirmedSwitch("Next/Previous -> Fast Forward/Rewind", null,
                 option -> mGeneralData.setNextPreviousAction(option.isSelected() ? GeneralData.ACTION_FAST_FORWARD_REWIND : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getNextPreviousAction() == GeneralData.ACTION_FAST_FORWARD_REWIND));
+                () -> mGeneralData.getNextPreviousAction() == GeneralData.ACTION_FAST_FORWARD_REWIND));
 
-        options.add(UiOptionItem.from("Next/Previous -> Speed Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("Next/Previous -> Speed Up/Down", null,
                 option -> mGeneralData.setNextPreviousAction(option.isSelected() ? GeneralData.ACTION_SPEED_UP_DOWN : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getNextPreviousAction() == GeneralData.ACTION_SPEED_UP_DOWN));
+                () -> mGeneralData.getNextPreviousAction() == GeneralData.ACTION_SPEED_UP_DOWN));
 
-        options.add(UiOptionItem.from("Fast Forward/Rewind -> Next/Previous",
+        options.add(UiOptionItem.confirmedSwitch("Fast Forward/Rewind -> Next/Previous", null,
                 option -> mGeneralData.setFastForwardRewindAction(option.isSelected() ? GeneralData.ACTION_NEXT_PREVIOUS : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_NEXT_PREVIOUS));
+                () -> mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_NEXT_PREVIOUS));
 
-        options.add(UiOptionItem.from("Fast Forward/Rewind -> Speed Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("Fast Forward/Rewind -> Speed Up/Down", null,
                 option -> mGeneralData.setFastForwardRewindAction(option.isSelected() ? GeneralData.ACTION_SPEED_UP_DOWN : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_SPEED_UP_DOWN));
+                () -> mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_SPEED_UP_DOWN));
 
-        options.add(UiOptionItem.from("Fast Forward/Rewind -> Speed Toggle",
+        options.add(UiOptionItem.confirmedSwitch("Fast Forward/Rewind -> Speed Toggle", null,
                 option -> mGeneralData.setFastForwardRewindAction(option.isSelected() ? GeneralData.ACTION_SPEED_TOGGLE : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_SPEED_TOGGLE));
+                () -> mGeneralData.getFastForwardRewindAction() == GeneralData.ACTION_SPEED_TOGGLE));
 
         options.add(UiOptionItem.from("S -> Speed Toggle",
                 option -> mGeneralData.setRemapSToSpeedToggleEnabled(option.isSelected()),
                 mGeneralData.isRemapSToSpeedToggleEnabled()));
 
-        options.add(UiOptionItem.from("Page Up/Down -> Next/Previous",
+        options.add(UiOptionItem.confirmedSwitch("Page Up/Down -> Next/Previous", null,
                 option -> mGeneralData.setPageUpDownAction(option.isSelected() ? GeneralData.ACTION_NEXT_PREVIOUS : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getPageUpDownAction() == GeneralData.ACTION_NEXT_PREVIOUS));
+                () -> mGeneralData.getPageUpDownAction() == GeneralData.ACTION_NEXT_PREVIOUS));
 
-        options.add(UiOptionItem.from("Page Up/Down -> Like/Dislike",
+        options.add(UiOptionItem.confirmedSwitch("Page Up/Down -> Like/Dislike", null,
                 option -> mGeneralData.setPageUpDownAction(option.isSelected() ? GeneralData.ACTION_LIKE_DISLIKE : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getPageUpDownAction() == GeneralData.ACTION_LIKE_DISLIKE));
+                () -> mGeneralData.getPageUpDownAction() == GeneralData.ACTION_LIKE_DISLIKE));
 
-        options.add(UiOptionItem.from("Page Up/Down -> Speed Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("Page Up/Down -> Speed Up/Down", null,
                 option -> mGeneralData.setPageUpDownAction(option.isSelected() ? GeneralData.ACTION_SPEED_UP_DOWN : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getPageUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
+                () -> mGeneralData.getPageUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
         
-        options.add(UiOptionItem.from("Page Up/Down -> Speed Down/Up",
+        options.add(UiOptionItem.confirmedSwitch("Page Up/Down -> Speed Down/Up", null,
                 option -> mGeneralData.setPageUpDownAction(option.isSelected() ? GeneralData.ACTION_SPEED_DOWN_UP : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getPageUpDownAction() == GeneralData.ACTION_SPEED_DOWN_UP));
+                () -> mGeneralData.getPageUpDownAction() == GeneralData.ACTION_SPEED_DOWN_UP));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Volume Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Volume Up/Down", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_VOLUME_UP_DOWN : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_VOLUME_UP_DOWN));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_VOLUME_UP_DOWN));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Next/Previous",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Next/Previous", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_NEXT_PREVIOUS : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_NEXT_PREVIOUS));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_NEXT_PREVIOUS));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Like/Dislike",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Like/Dislike", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_LIKE_DISLIKE : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_LIKE_DISLIKE));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_LIKE_DISLIKE));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Speed Up/Down",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Speed Up/Down", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_SPEED_UP_DOWN : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SPEED_UP_DOWN));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Speed Toggle",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Speed Toggle", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_SPEED_TOGGLE : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SPEED_TOGGLE));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SPEED_TOGGLE));
 
-        options.add(UiOptionItem.from("Channel Up/Down -> Search",
+        options.add(UiOptionItem.confirmedSwitch("Channel Up/Down -> Search", null,
                 option -> mGeneralData.setChannelUpDownAction(option.isSelected() ? GeneralData.ACTION_SEARCH : GeneralData.ACTION_UNDEFINED),
-                mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SEARCH));
+                () -> mGeneralData.getChannelUpDownAction() == GeneralData.ACTION_SEARCH));
 
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.key_remapping), options);
     }

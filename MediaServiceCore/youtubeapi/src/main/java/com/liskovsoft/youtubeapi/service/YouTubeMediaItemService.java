@@ -27,14 +27,12 @@ import com.liskovsoft.youtubeapi.feedback.FeedbackService;
 import com.liskovsoft.youtubeapi.next.v2.WatchNextService;
 import com.liskovsoft.youtubeapi.next.v2.WatchNextServiceWrapper;
 import com.liskovsoft.youtubeapi.panel.PanelService;
-import com.liskovsoft.youtubeapi.playlist.PlaylistService;
 import com.liskovsoft.youtubeapi.playlist.PlaylistServiceWrapper;
 import com.liskovsoft.youtubeapi.playlistgroups.PlaylistGroupServiceImpl;
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem;
 import com.liskovsoft.youtubeapi.service.data.YouTubeSponsorSegment;
 import com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper;
 import com.liskovsoft.youtubeapi.track.TrackingService;
-import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService;
 
 import io.reactivex.Observable;
 
@@ -325,24 +323,9 @@ public class YouTubeMediaItemService implements MediaItemService {
         return getPlaylistService().getPlaylistsInfo(videoId);
     }
 
-    private void addToPlaylist(String playlistId, String videoId) {
-        checkSigned();
-
-        getPlaylistService().addToPlaylist(playlistId, videoId);
-    }
-
-    private void addToPlaylist(String playlistId, MediaItem item) {
-        checkSigned();
-
-        PlaylistGroupServiceImpl.cachedItem = item;
-        getPlaylistService().addToPlaylist(playlistId, item.getVideoId());
-    }
-
     @Override
     public void removeFromPlaylist(String playlistId, String videoId) {
-        checkSigned();
-
-        getPlaylistService().removeFromPlaylist(playlistId, videoId);
+        PlaylistServiceWrapper.pendingEdit(playlistId, videoId, null, false).run();
     }
 
     @Override
@@ -384,11 +367,9 @@ public class YouTubeMediaItemService implements MediaItemService {
         return getPlaylistService().createPlaylist(playlistName, videoId);
     }
 
-    private void createPlaylist(String playlistName, @Nullable MediaItem item) {
+    public String createPlaylist(String playlistName, @Nullable MediaItem item) {
         checkSigned();
-
-        PlaylistGroupServiceImpl.cachedItem = item;
-        getPlaylistService().createPlaylist(playlistName, item != null ? item.getVideoId() : null);
+        return getPlaylistService().createPlaylist(playlistName, item != null ? item.getVideoId() : null, item);
     }
 
     @Override
@@ -412,17 +393,17 @@ public class YouTubeMediaItemService implements MediaItemService {
 
     @Override
     public Observable<Void> addToPlaylistObserve(String playlistId, String videoId) {
-        return RxHelper.fromRunnable(() -> addToPlaylist(playlistId, videoId));
+        return RxHelper.fromRunnable(PlaylistServiceWrapper.pendingEdit(playlistId, videoId, null, true));
     }
 
     @Override
     public Observable<Void> addToPlaylistObserve(String playlistId, MediaItem item) {
-        return RxHelper.fromRunnable(() -> addToPlaylist(playlistId, item));
+        return RxHelper.fromRunnable(PlaylistServiceWrapper.pendingEdit(playlistId, item.getVideoId(), item, true));
     }
 
     @Override
     public Observable<Void> removeFromPlaylistObserve(String playlistId, String videoId) {
-        return RxHelper.fromRunnable(() -> removeFromPlaylist(playlistId, videoId));
+        return RxHelper.fromRunnable(PlaylistServiceWrapper.pendingEdit(playlistId, videoId, null, false));
     }
 
     @Override
@@ -530,17 +511,12 @@ public class YouTubeMediaItemService implements MediaItemService {
     }
 
     @NonNull
-    private static VideoInfoService getVideoInfoService() {
-        return VideoInfoService.instance();
-    }
-
-    @NonNull
     private static ActionsService getActionsService() {
         return ActionsServiceWrapper.instance();
     }
 
     @NonNull
-    private static PlaylistService getPlaylistService() {
+    private static PlaylistServiceWrapper getPlaylistService() {
         return PlaylistServiceWrapper.instance();
     }
 

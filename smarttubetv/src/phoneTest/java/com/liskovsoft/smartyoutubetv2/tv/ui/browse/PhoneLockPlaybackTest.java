@@ -176,9 +176,63 @@ public class PhoneLockPlaybackTest {
             assertEquals(second,play.getParcelableExtra("token"));
             b.close();
             assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+            PhonePlaybackService late=Robolectric.buildService(PhonePlaybackService.class).create().get();
+            try{
+                late.onStartCommand(new Intent(),0,1);
+                assertFalse(late.holdsCpu());
+                assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+            }finally{late.onDestroy();}
         }finally{
             a.close();b.close();
         }
+    }
+
+    @Test public void pauseKeepsResumeControlsAfterServiceDestruction(){
+        checkPausedControls(false);
+    }
+
+    @Test public void pauseBeforeServiceStartKeepsResumeControls(){
+        checkPausedControls(true);
+    }
+
+    private void checkPausedControls(boolean pauseBeforeStart){
+        Application app=RuntimeEnvironment.getApplication();
+        NotificationManager manager=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);
+        MediaSession.Token token=token();
+        PhoneMedia media=new PhoneMedia(app,null,token);
+        MediaMetadataCompat metadata=new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE,"Playback").build();
+        PlaybackStateCompat playing=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_PLAYING,1000,1f).build();
+        PlaybackStateCompat paused=new PlaybackStateCompat.Builder()
+                .setState(PlaybackStateCompat.STATE_PAUSED,2000,0f).build();
+        try{
+            media.publish(true,metadata,playing);
+            if(pauseBeforeStart)media.publish(true,metadata,paused);
+            PhonePlaybackService service=Robolectric.buildService(PhonePlaybackService.class).create().get();
+            try{
+                service.onStartCommand(new Intent(),0,1);
+                assertEquals(!pauseBeforeStart,service.holdsCpu());
+                if(!pauseBeforeStart)media.publish(true,metadata,paused);
+                assertFalse(service.holdsCpu());
+                assertTrue(shadowOf(service).isStoppedBySelf());
+                assertNotNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+            }finally{service.onDestroy();}
+            Notification card=shadowOf(manager).getNotification(PhoneMedia.ID);
+            assertNotNull("Paused controls disappeared on service destruction",card);
+            assertEquals("Play",card.actions[1].title);
+            assertEquals(token,shadowOf(card.actions[1].actionIntent).getSavedIntent().getParcelableExtra("token"));
+            media.publish(true,metadata,playing);
+            PhonePlaybackService resumed=Robolectric.buildService(PhonePlaybackService.class).create().get();
+            try{
+                resumed.onStartCommand(new Intent(),0,2);
+                assertTrue(resumed.holdsCpu());
+                assertEquals("Pause",shadowOf(manager).getNotification(PhoneMedia.ID).actions[1].title);
+                media.close();
+                assertFalse(resumed.holdsCpu());
+            }finally{resumed.onDestroy();}
+            assertNull(shadowOf(manager).getNotification(PhoneMedia.ID));
+        }finally{media.close();}
     }
 
     @Test public void serviceRetainsCpuUntilCurrentSessionPauses(){

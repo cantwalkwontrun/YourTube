@@ -19,7 +19,6 @@ import com.liskovsoft.youtubeapi.app.ReloadPlaybackGate;
 import com.liskovsoft.youtubeapi.channelgroups.ChannelGroupServiceImpl;
 import com.liskovsoft.googlecommon.common.locale.LocaleManager;
 import com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper;
-import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 
 import io.reactivex.disposables.Disposable;
 
@@ -184,10 +183,5 @@ public class YouTubeServiceManager implements ServiceManager {
     @NonNull
     private static ChannelGroupService getChannelGroupServiceImpl() {
         return ChannelGroupServiceImpl.INSTANCE;
-    }
-
-    @NonNull
-    private static MediaServiceData getMediaServiceData() {
-        return MediaServiceData.instance();
     }
 }

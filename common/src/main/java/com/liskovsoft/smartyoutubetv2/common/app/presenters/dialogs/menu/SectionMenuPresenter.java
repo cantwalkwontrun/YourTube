@@ -35,7 +35,6 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
     private boolean mIsReturnToBackgroundVideoEnabled;
     private boolean mIsMarkAllChannelsWatchedEnabled;
     private boolean mIsRefreshEnabled;
-    private boolean mIsMoveSectionEnabled;
     private boolean mIsRenameSectionEnabled;
     private final Map<Long, MenuAction> mMenuMapping = new HashMap<>();
 
@@ -165,25 +164,19 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendMoveSectionButton() {
-        if (!mIsMoveSectionEnabled) {
-            return;
-        }
-
         if (mSection == null) {
             return;
         }
 
-        mDialogPresenter.appendSingleButton(
-                UiOptionItem.from(getContext().getString(R.string.move_section_up), optionItem -> {
-                    //mDialogPresenter.closeDialog();
-                    BrowsePresenter.instance(getContext()).moveSectionUp(mSection);
-                }));
-
-        mDialogPresenter.appendSingleButton(
-                UiOptionItem.from(getContext().getString(R.string.move_section_down), optionItem -> {
-                    //mDialogPresenter.closeDialog();
-                    BrowsePresenter.instance(getContext()).moveSectionDown(mSection);
-                }));
+        MainUIData data = MainUIData.instance(getContext());
+        if (data.isMenuItemEnabled(MainUIData.MENU_ITEM_MOVE_SECTION_UP)) {
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.move_section_up),
+                    item -> BrowsePresenter.instance(getContext()).moveSectionUp(mSection)));
+        }
+        if (data.isMenuItemEnabled(MainUIData.MENU_ITEM_MOVE_SECTION_DOWN)) {
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.move_section_down),
+                    item -> BrowsePresenter.instance(getContext()).moveSectionDown(mSection)));
+        }
     }
 
     private void appendRenameSectionButton() {
@@ -273,16 +266,12 @@ public class SectionMenuPresenter extends BaseMenuPresenter {
     protected void updateEnabledMenuItems() {
         super.updateEnabledMenuItems();
 
-        mIsReturnToBackgroundVideoEnabled = true;
         mIsRefreshEnabled = true;
         mIsMarkAllChannelsWatchedEnabled = true;
-        mIsMoveSectionEnabled = true;
-        mIsRenameSectionEnabled = true;
 
         MainUIData mainUIData = MainUIData.instance(getContext());
 
-        mIsMoveSectionEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_MOVE_SECTION_UP);
-        mIsMoveSectionEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_MOVE_SECTION_DOWN);
+        mIsReturnToBackgroundVideoEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_EXIT_FROM_PIP);
         mIsRenameSectionEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_RENAME_SECTION);
     }
 

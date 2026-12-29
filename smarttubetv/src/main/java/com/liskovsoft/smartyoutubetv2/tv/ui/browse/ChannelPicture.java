@@ -16,6 +16,7 @@ import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import com.liskovsoft.youtubeapi.next.v2.CardChannels;
 import com.liskovsoft.youtubeapi.service.AvatarCandidates;
 import java.lang.ref.WeakReference;
 import java.util.*;
@@ -33,6 +34,7 @@ public final class ChannelPicture extends FrameLayout {
     private final TextView letter;
     private final Rect visible=new Rect();
     private final Runnable lookup=this::request;
+    private Runnable ownerCheck;
     private String key,videoId,channelId;
     private boolean observing;
     private final ViewTreeObserver.OnPreDrawListener whenVisible=()->{
@@ -99,6 +101,7 @@ public final class ChannelPicture extends FrameLayout {
         letter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,Math.min(w,h)*.46f);
     }
     public void bind(Video video,String author){
+        ownerCheck=null;
         String name=author==null?"":author.trim().replaceFirst("^@","");
         letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
         if(video!=null && videoId!=null && videoId.equals(video.videoId)
@@ -123,11 +126,64 @@ public final class ChannelPicture extends FrameLayout {
         super.onAttachedToWindow();
         awaitVisibility();
     }
+
+    // The avatar request also resolves the uploader. Reuse it when the shelf omitted the ID.
+    boolean awaitOwner(Runnable check) {
+        if (candidate()!=null || loaded) return false;
+        ownerCheck=check;
+        return true;
+    }
+
+    private void checkOwner() {
+        if (ownerCheck!=null && CardChannels.cached(videoId)!=null) {
+            Runnable check=ownerCheck;
+            ownerCheck=null;
+            check.run();
+        }
+    }
+
+    // Compact cards and supplied artwork have no avatar request to listen to.
+    private static final Map<String,List<Runnable>> OWNER_CHECKS=new HashMap<>();
+    static void resolveOwner(String id,Runnable check) {
+        if (!queueOwnerCheck(id,check)) return;
+        WORK.execute(()->{
+            try { YouTubeMediaItemService.resolveCardChannel(id); }
+            catch (RuntimeException unavailable) { /* Keep unverified cards visible offline. */ }
+            MAIN.post(()->finishOwnerCheck(id));
+        });
+    }
+
+    // A replacement Home page can bind the same ID before the first request returns.
+    static boolean queueOwnerCheck(String id,Runnable check) {
+        List<Runnable> pending=OWNER_CHECKS.get(id);
+        if (pending!=null) {
+            pending.add(check);
+            return false;
+        }
+        String key="owner:"+id;
+        Long retry=RETRY.get(key);
+        if (retry!=null && retry>SystemClock.elapsedRealtime()) return false;
+        pending=new ArrayList<>();
+        pending.add(check);
+        OWNER_CHECKS.put(id,pending);
+        return true;
+    }
+
+    static void finishOwnerCheck(String id) {
+        List<Runnable> pending=OWNER_CHECKS.remove(id);
+        if (pending==null) return;
+        if (CardChannels.cached(id)==null) {
+            RETRY.put("owner:"+id,SystemClock.elapsedRealtime()+30000);
+            return;
+        }
+        for (Runnable check:pending) check.run();
+    }
+
     private void request(){
         if(loaded)return;
         if(!isShown() || !getGlobalVisibleRect(visible)){awaitVisibility();return;}
         String known=candidate();
-        if(known!=null){load(known);return;}
+        if(known!=null){checkOwner();load(known);return;}
         Long retry=RETRY.get(key);
         if(retry!=null && retry>SystemClock.elapsedRealtime()){
             retry(retry-SystemClock.elapsedRealtime()+50);
@@ -158,6 +214,7 @@ public final class ChannelPicture extends FrameLayout {
                 for(WeakReference<ChannelPicture> ref:views){
                     ChannelPicture tile=ref.get();
                     if(tile!=null && !tile.loaded && tile.isAttachedToWindow() && key.equals(tile.key)){
+                        tile.checkOwner();
                         String current=tile.candidate();
                         if(current!=null)tile.retry(0);
                         else {

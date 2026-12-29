@@ -16,7 +16,7 @@ public class HomePullTest {
     private ScrollView scroll;
     private HomePull pull;
     private boolean home=true,loading,offline;
-    private int requests,tab,offlineNotices;
+    private int requests,tab,offlineNotices,tabCount=4,selections;
 
     @Before public void setup(){
         Activity a=Robolectric.buildActivity(Activity.class).setup().get();
@@ -41,7 +41,8 @@ public class HomePullTest {
             }
             public void reload(){requests++;}
             public int tab(){return tab;}
-            public void selectTab(int target){tab=target;}
+            public int tabCount(){return tabCount;}
+            public void selectTab(int target){tab=target;selections++;}
         },new HomePull.Cooldown());
         a.setContentView(pull);
         pull.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
@@ -161,16 +162,46 @@ public class HomePullTest {
         assertEquals(View.GONE,arrow.getVisibility());
         assertEquals(0,requests);
     }
-    @Test public void swipeChangesOneTabAtATime(){
-        for(int i=1;i<=3;i++){swipe(260,60,MotionEvent.ACTION_UP);assertEquals(i,tab);}
-        swipe(260,60,MotionEvent.ACTION_UP);assertEquals(3,tab);
-        swipe(60,260,MotionEvent.ACTION_UP);assertEquals(2,tab);
+    @Test public void swipesLoopInBothDirectionsThroughVisibleTabs(){
+        for(int count:new int[]{2,4,5,8}){
+            tabCount=count;
+            for(int i=1;i<=count*2;i++){
+                swipe(260,60,MotionEvent.ACTION_UP);
+                assertEquals(i%count,tab);
+            }
+            for(int i=count-1;i>=0;i--){
+                swipe(60,260,MotionEvent.ACTION_UP);
+                assertEquals(i,tab);
+            }
+        }
         assertEquals(0,requests);
+    }
+    @Test public void singleTabAndNonTabPagesDoNotLoop(){
+        tabCount=1;
+        swipe(260,60,MotionEvent.ACTION_UP);
+        swipe(60,260,MotionEvent.ACTION_UP);
+        assertEquals(0,selections);
+        tabCount=5;
+        tab=-1;
+        swipe(60,260,MotionEvent.ACTION_UP);
+        assertEquals(0,selections);
+    }
+    @Test public void lastTabScrollsProfileRailBeforeWrapping(){
+        HorizontalScrollView rail=profile(7,7)[0];
+        tab=tabCount-1;
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertTrue(rail.getScrollX()>0);
+        assertEquals(tabCount-1,tab);
+        rail.scrollTo(rail.getChildAt(0).getWidth(),0);
+        swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(0,tab);
     }
     @Test public void rtlSwipesFollowMirroredTabsAndKeepPullToRefresh(){
         pull.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         assertEquals(View.LAYOUT_DIRECTION_RTL,pull.getLayoutDirection());
         swipe(260,60,MotionEvent.ACTION_UP);
+        assertEquals(tabCount-1,tab);
+        swipe(60,260,MotionEvent.ACTION_UP);
         assertEquals(0,tab);
         swipe(60,260,MotionEvent.ACTION_UP);
         assertEquals(1,tab);

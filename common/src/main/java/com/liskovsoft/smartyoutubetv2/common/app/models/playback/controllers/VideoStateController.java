@@ -12,6 +12,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerContr
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
@@ -26,7 +27,6 @@ public class VideoStateController extends BasePlayerController {
     private static final String TAG = VideoStateController.class.getSimpleName();
     private static final long MUSIC_VIDEO_MAX_DURATION_MS = 6 * 60 * 1000;
     private static final long NEAR_LIVE_EDGE_MS = 60_000;
-    private static final long DEFAULT_LIVE_BUFFER_MS = 60_000; // Minimum issues
     private static final long OFFICIAL_LIVE_BUFFER_MS = 15_000; // Official app buffer
     private static final long LIVE_BUFFER_MS = OFFICIAL_LIVE_BUFFER_MS;
     private static final long SHORT_LIVE_BUFFER_MS = 0; // Note, on buffer lower than the 60sec you'll notice segment skip
@@ -61,6 +61,17 @@ public class VideoStateController extends BasePlayerController {
     // Player state changes alone cannot distinguish a command from initial buffering.
     private Video attaching;
     private Boolean pendingPlay;
+    private boolean pendingRestart;
+
+    public static void openFromStart(PlaybackPresenter presenter, Video item) {
+        item.playFromStart = true;
+        try {
+            presenter.openVideo(item);
+        } finally {
+            // A rejected open must not change how the next click on this card behaves.
+            item.playFromStart = false;
+        }
+    }
 
     private boolean deferPlayIfAttaching(boolean play) {
         if (!isAttaching()) return false;
@@ -82,9 +93,15 @@ public class VideoStateController extends BasePlayerController {
         deferPlayIfAttaching(false);
     }
 
-    /** Report the last accepted transport action while the current video is loading. */
-    public boolean requestedPlayback(boolean playing) {
-        return isAttaching() && pendingPlay != null ? pendingPlay : playing;
+    /** The engine can still report the previous item or its initial stopped state. */
+    public boolean requestedPlayback(boolean enginePlayWhenReady) {
+        return isAttaching() ? playAfterLoad(attaching) : enginePlayWhenReady;
+    }
+
+    private boolean playAfterLoad(Video item) {
+        RemoteController remote = getController(RemoteController.class);
+        if (remote != null && remote.pausePending(item)) return false;
+        return attaching == item && pendingPlay != null ? pendingPlay : isPlayEnabled();
     }
 
     public boolean isAttaching() {
@@ -94,7 +111,10 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onNewVideo(Video item) {
         // The loader can retry the same occurrence before its first tracks attach.
-        if (attaching != item) pendingPlay = null;
+        if (attaching != item) {
+            pendingPlay = null;
+            pendingRestart = false;
+        }
         attaching = item;
         if (item == null) {
             return;
@@ -119,6 +139,16 @@ public class VideoStateController extends BasePlayerController {
             mNewVideoTimeMs = System.currentTimeMillis();
         }
 
+        // An explicit restart can reuse the active object, even when paused.
+        // Keep the seek across loader retries but let later transport commands win.
+        if (item.playFromStart) {
+            item.playFromStart = false;
+            item.pendingPosMs = 0;
+            pendingRestart = true;
+            pendingPlay = true;
+            mRestoreLiveEdge = false;
+        }
+
         boolean retry = item == getVideo();
         // The player still exposes the previous video during dispatch. Save it
         // under its original owner before binding a different occurrence.
@@ -137,7 +167,7 @@ public class VideoStateController extends BasePlayerController {
 
         // Don't do reset on videoLoaded state because this will influences minimized music videos.
         if (!retry && !mIncognito) {
-            resetPositionIfNeeded(item);
+            if (!pendingRestart) resetPositionIfNeeded(item);
             resetGlobalSpeedIfNeeded();
         }
     }
@@ -287,6 +317,7 @@ public class VideoStateController extends BasePlayerController {
         if (attaching == item) {
             attaching = null;
             pendingPlay = null;
+            pendingRestart = false;
         }
     }
 
@@ -442,6 +473,7 @@ public class VideoStateController extends BasePlayerController {
         Playlist.instance().finishDeletedDownload();
         attaching = null;
         pendingPlay = null;
+        pendingRestart = false;
         Utils.removeCallbacks(mUpdateHistory);
         mIncognito = false;
         CastJournal.privatePlayback(false);
@@ -656,7 +688,16 @@ public class VideoStateController extends BasePlayerController {
 
         State state = mIncognito ? null : getStateService().getByVideoId(item.videoId);
 
-        boolean stateIsOutdated = !mIncognito && isStateOutdated(state, item);
+        boolean restart = attaching == item && pendingRestart;
+        if (restart && !mIncognito && (mHistoryScope == null ||
+                mHistoryScope.equals(AppPrefs.instance(getContext()).historyScope()))) {
+            // The old player can save this same ID until tracks attach. Reset only now.
+            item.markNotViewed();
+            getStateService().save(new State(item, 0, state != null ? state.durationMs : getPlayer().getDurationMs(),
+                    state != null ? state.speed : getPlayer().getSpeed()));
+        }
+
+        boolean stateIsOutdated = !restart && !mIncognito && isStateOutdated(state, item);
         if (stateIsOutdated) { // check that the user logged in
             // Web state is buggy on short videos (e.g. video clips)
             boolean isLongVideo = getPlayer().getDurationMs() > MUSIC_VIDEO_MAX_DURATION_MS;
@@ -666,20 +707,19 @@ public class VideoStateController extends BasePlayerController {
         }
 
         // Set actual position for live videos with uncommon length
-        if (item.isLive && (state == null || state.durationMs - state.positionMs < Math.max(NEAR_LIVE_EDGE_MS, getLiveThresholdMs()))) {
+        if (!restart && item.isLive && (state == null || state.durationMs - state.positionMs < Math.max(NEAR_LIVE_EDGE_MS, getLiveThresholdMs()))) {
             // Add buffer. Should I take into account segment offset???
             state = new State(item, getPlayer().getDurationMs() - getLiveBufferMs());
         }
 
-        // Do I need to check that item isn't live? (state != null && !item.isLive)
-        if (state != null) {
+        if (restart) {
+            getPlayer().setPositionMs(0);
+        } else if (state != null) {
             getPlayer().setPositionMs(state.positionMs);
         }
 
         if (!mIsPlayBlocked) {
-            RemoteController remote = getController(RemoteController.class);
-            boolean playEnabled = attaching == item && pendingPlay != null ? pendingPlay : isPlayEnabled();
-            if (remote != null && remote.pausePending(item)) playEnabled = false;
+            boolean playEnabled = playAfterLoad(item);
             if (attaching == item && pendingPlay != null) setPlayEnabled(playEnabled);
             getPlayer().setPlayWhenReady(playEnabled);
             if (!getPlayer().isOverlayShown()) {
@@ -766,7 +806,7 @@ public class VideoStateController extends BasePlayerController {
         mIsPlayEnabled = isPlayEnabled;
     }
 
-    private void restoreVolume() {
+    void restoreVolume() {
         if (getVideo() == null || getPlayer() == null) {
             return;
         }

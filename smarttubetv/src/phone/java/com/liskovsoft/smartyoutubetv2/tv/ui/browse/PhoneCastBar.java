@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -20,6 +21,7 @@ final class PhoneCastBar extends LinearLayout {
     private final LinearLayout info;
     private final TextView title, count;
     private final ImageView next;
+    private final ImageView thumbnail;
     private boolean queueAvailable, forward, captured;
 
     PhoneCastBar(Context context, PhoneScreen.QueueDock dock, ImageView thumb, TextView title,
@@ -28,6 +30,7 @@ final class PhoneCastBar extends LinearLayout {
         this.dock=dock;
         this.title=title;
         this.next=next;
+        thumbnail=thumb;
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(dp(54));
         setPaddingRelative(dp(10),0,dp(4),0);
@@ -56,6 +59,7 @@ final class PhoneCastBar extends LinearLayout {
         count.setSingleLine();
         count.setMinWidth(dp(48));
         count.setMinHeight(dp(24));
+        count.setPaddingRelative(dp(4),0,dp(4),0);
         count.setGravity(Gravity.CENTER_VERTICAL);
         count.setCompoundDrawablesRelative(glyph(R.drawable.yt_action_next),null,glyph(R.drawable.yt_queue_expand),null);
         count.setCompoundDrawablePadding(dp(3));
@@ -70,10 +74,10 @@ final class PhoneCastBar extends LinearLayout {
                     time.measure(free,free);
                     count.measure(free,free);
                     int clock=time.getMeasuredWidth()-time.getPaddingEnd();
-                    wrap=clock+dp(8)+count.getMeasuredWidth()>available;
+                    wrap=clock+dp(4)+count.getMeasuredWidth()>available;
                 }
                 setOrientation(wrap?VERTICAL:HORIZONTAL);
-                int gap=visible && !wrap?dp(8):0;
+                int gap=visible && !wrap?dp(4):0;
                 if(time.getPaddingEnd()!=gap)time.setPaddingRelative(0,0,gap,0);
                 super.onMeasure(w,h);
             }
@@ -117,6 +121,19 @@ final class PhoneCastBar extends LinearLayout {
         count.setText(position);
         count.setContentDescription(position==null?null:"Expand TV queue, "+position.replace("/", " of "));
         info.setContentDescription("Now playing, "+title.getText());
+    }
+
+    Rect thumbnailIn(View container){
+        if(!thumbnail.isShown() || thumbnail.getWidth()==0 || thumbnail.getHeight()==0)return null;
+        // Now playing is a separate dialog window. Compare both origins in screen coordinates.
+        int[] xy=new int[2];
+        thumbnail.getLocationOnScreen(xy);
+        int x=xy[0],y=xy[1];
+        container.getLocationOnScreen(xy);
+        x-=xy[0];
+        y-=xy[1];
+        return new Rect(x,y+thumbnail.getPaddingTop(),x+thumbnail.getWidth(),
+                y+thumbnail.getHeight()-thumbnail.getPaddingBottom());
     }
 
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}

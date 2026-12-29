@@ -52,25 +52,52 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         receiver.onStart();
     }
     private int dp(int n){return Math.round(n*context.getResources().getDisplayMetrics().density);}
+    private int textSize(int size){
+        return size+("1".equals(AppPrefs.instance(context).getProfileData("mobile.v1.large"))?2:0);
+    }
     private TextView text(CharSequence value,int size,int color){
         TextView view=new TextView(context);
-        view.setText(value);view.setTextColor(color);view.setTextSize(size+("1".equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(context).getProfileData("mobile.v1.large"))?2:0));
+        view.setText(value);view.setTextColor(color);view.setTextSize(textSize(size));
         view.setIncludeFontPadding(false);
         return view;
     }
     private TextView action(String label){
         TextView t=text(label,13,0xffeeeeee);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(0,0,dp(10),0);
+        t.setPaddingRelative(0,0,dp(10),0);
         t.setMinHeight(dp(48));
         PhoneMotion.responsive(t);
         return t;
     }
-    private void more(LinearLayout parent,String title,Runnable click){
-        TextView button=action(title);
-        button.setGravity(Gravity.CENTER);
-        button.setOnClickListener(v->{parent.removeView(v);click.run();});
-        parent.addView(button,-1,-2);
+    private void pageButton(LinearLayout parent,String title,int icon,Runnable click){
+        boolean root=parent==list;
+        Button button=new Button(context,null,0);
+        button.setText(title);
+        button.setTextColor(0xfff1f1f1);
+        button.setTextSize(textSize(root?15:14));
+        button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        button.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        button.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        button.setMinHeight(dp(48));
+        android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable();
+        fill.setColor(0xff272727);
+        fill.setCornerRadius(dp(12));
+        button.setBackground(fill);
+        button.setClipToOutline(true);
+        int inset=dp(root?14:10);
+        button.setPaddingRelative(inset,dp(8),inset,dp(8));
+        SettingsIcons.attachResource(button,icon,dp(20),dp(10));
+        PhoneMotion.responsive(button);
+        button.setOnClickListener(v->{
+            if(requests.isDisposed() || v.getParent()!=parent)return;
+            v.setOnClickListener(null);
+            parent.removeView(v);
+            click.run();
+        });
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
+        int margin=dp(root?12:4);
+        row.setMargins(margin,dp(6),margin,dp(6));
+        parent.addView(button,row);
     }
     @Override public void onBackup(CommentsReceiver.Backup backup){}
     @Override public void onSync(CommentItem item){
@@ -85,7 +112,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             if(requests.isDisposed())return;
             list.removeView(loading);
             if(group==null || group.getComments()==null){
-                more(list,"Retry comments",()->{
+                pageButton(list,"Retry comments",R.drawable.yt_action_refresh,()->{
                     list.addView(loading,-1,dp(64));
                     if(previous==null)receiver.onStart();else receiver.onLoadMore(previous);
                 });
@@ -102,7 +129,10 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             // Stop repeated continuations, including cycles. A failed page can still retry.
             String next=group.getNextCommentsKey();
             if(!TextUtils.isEmpty(next) && commentPages.add(next))
-                more(list,"More comments",()->{list.addView(loading,-1,dp(52));receiver.onLoadMore(group);});
+                pageButton(list,"More comments",R.drawable.yt_pref_chat,()->{
+                    list.addView(loading,-1,dp(52));
+                    receiver.onLoadMore(group);
+                });
             if(list.getChildCount()==0)list.addView(text(receiver.getErrorMessage(),14,0xffbbbbc5));
         });
     }
@@ -185,14 +215,15 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         }
         @Override protected void dispatchDraw(Canvas canvas){
             if(toggle!=null){
-                int x=getPaddingLeft()+dp(avatar)/2;
+                View portrait=getChildAt(0);
+                int x=(portrait.getLeft()+portrait.getRight())/2;
                 int y=toggle.getTop()+toggle.getHeight()/2+getPaddingTop();
                 int r=dp(16);
                 Path line=curve;
                 line.rewind();
                 line.moveTo(x,getPaddingTop()+dp(avatar+4));
                 line.lineTo(x,y-r);
-                line.quadTo(x,y,x+r,y);
+                line.quadTo(x,y,x+(getLayoutDirection()==LAYOUT_DIRECTION_RTL?-r:r),y);
                 Paint paint=connector;
                 paint.setColor(0xff454545);
                 paint.setStrokeWidth(dp(1));
@@ -278,7 +309,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         int avatar=depth==0?24:20;
         ThreadRow row=new ThreadRow(avatar);
         int inset=depth==0?12:4;
-        row.setPadding(dp(inset),dp(depth==0 && !compact?4:2),dp(depth==0?4:0),0);
+        row.setPaddingRelative(dp(inset),dp(depth==0 && !compact?4:2),dp(depth==0?4:0),0);
         FrameLayout portrait=new FrameLayout(context);
         android.graphics.drawable.GradientDrawable circle=new android.graphics.drawable.GradientDrawable();
         circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -290,12 +321,18 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         portrait.addView(initial,-1,-1);
         if(!TextUtils.isEmpty(item.getAuthorPhoto())){
             ImageView photo=new ImageView(context);portrait.addView(photo,-1,-1);
-            Glide.with(photo).load(item.getAuthorPhoto()).circleCrop().into(photo);
+            String url=item.getAuthorPhoto();
+            Glide.with(photo).load(url.startsWith("//")?"https:"+url:url).circleCrop().into(photo);
         }
         row.addView(portrait,dp(avatar),dp(avatar));
+        PhoneScreen.commentAuthor(portrait,item);
+        portrait.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int extra=dp((44-avatar)/2);
+            row.setTouchDelegate(new TouchDelegate(new Rect(l-extra,t-extra,r+extra,b+extra),portrait));
+        });
         LinearLayout body=new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(depth==0?8:5),0,0,0);
+        body.setPaddingRelative(dp(depth==0?8:5),0,0,0);
 
         String date=item.getPublishedDate();
         // Overlay the menu across the text and controls so its touch target doesn't pad short comments.
@@ -304,7 +341,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         block.addView(body,-1,-2);
         LinearLayout words=new LinearLayout(context);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(0,0,dp(48),0);
+        words.setPaddingRelative(0,0,dp(48),0);
         TextView byline=text(author+(TextUtils.isEmpty(date)?"":" \u00b7 "+date),11,
             item.isChannelOwner()?0xff8ac7ff:0xffaaaaaa);
         byline.setMaxLines(2);byline.setEllipsize(TextUtils.TruncateAt.END);words.addView(byline);
@@ -314,11 +351,11 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         body.addView(words,-1,-2);
         ImageView menu=new ImageView(context);
         menu.setImageResource(R.drawable.phone_comment_more);
-        menu.setPadding(dp(20),dp(3),dp(10),dp(27));
+        menu.setPaddingRelative(dp(20),dp(3),dp(10),dp(27));
         menu.setContentDescription("Comment options for "+author);
         menu.setOnClickListener(v->options(item,row));
         PhoneMotion.responsive(menu);
-        block.addView(menu,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END));
+        block.addView(menu,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.TOP));
 
         if(item.canVote() || !TextUtils.isEmpty(item.getNestedCommentsKey()) || !TextUtils.isEmpty(item.getLikeCount())){
             CommentVote vote=new CommentVote(item);
@@ -334,33 +371,34 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                     super.onMeasure(width,height);
                 }
             };
-            tools.setPadding(0,0,dp(48),0);
+            tools.setPaddingRelative(0,0,dp(48),0);
             tools.addView(vote,-2,-2);
             body.addView(tools,-1,-2);
             if(!item.isEmpty() && !TextUtils.isEmpty(item.getNestedCommentsKey()) && depth<2){
                 ReplyList replies=new ReplyList(item.getNestedCommentsKey(),item.getId(),depth+1);
                 replies.setOrientation(LinearLayout.VERTICAL);
                 replies.setVisibility(View.GONE);
-                replies.setPadding(dp(10),0,0,0);
+                replies.setPaddingRelative(dp(10),0,0,0);
                 String title=replyLabel(item.getReplyCount());
                 TextView expand=action(title);
-                android.graphics.drawable.Drawable arrow=androidx.core.content.ContextCompat.getDrawable(context,R.drawable.phone_comment_arrow);
+                android.graphics.drawable.Drawable arrow=androidx.core.content.ContextCompat.getDrawable(context,R.drawable.phone_comment_arrow).mutate();
+                arrow.setAutoMirrored(true);
                 arrow.setBounds(0,0,dp(14),dp(14));
-                expand.setCompoundDrawables(null,null,arrow,null);
+                expand.setCompoundDrawablesRelative(null,null,arrow,null);
                 expand.setCompoundDrawablePadding(dp(4));
                 row.toggle=tools;
                 expand.setOnClickListener(v->{
                     boolean opening=replies.getVisibility()!=View.VISIBLE;
                     replies.setVisibility(opening?View.VISIBLE:View.GONE);
                     expand.setText(opening?"Hide replies":title);
-                    expand.setCompoundDrawables(null,null,opening?null:arrow,null);
+                    expand.setCompoundDrawablesRelative(null,null,opening?null:arrow,null);
                     if(opening){
                         if(replies.getChildCount()==0)replies.restart();
                         YourTubeMotion.enter(replies,dp(5));
                     }
                 });
                 expand.setMinWidth(dp(48));
-                expand.setPadding(dp(6),0,dp(4),0);
+                expand.setPaddingRelative(dp(6),0,dp(4),0);
                 tools.addView(expand,-2,-2);
                 body.addView(replies,-1,-2);
             }
@@ -381,7 +419,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             .firstOrError().subscribe(group->{
                 replies.removeView(wait);
                 if(group.getComments()==null){
-                    more(replies,"Retry replies",()->load(replies,cursor,parent,depth));
+                    pageButton(replies,"Retry replies",R.drawable.yt_action_refresh,()->load(replies,cursor,parent,depth));
                     return;
                 }
                 replies.pages.add(cursor);
@@ -393,11 +431,11 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 }
                 String next=group.getNextCommentsKey();
                 if(!TextUtils.isEmpty(next) && !replies.pages.contains(next))
-                    more(replies,"More replies",()->load(replies,next,parent,depth));
+                    pageButton(replies,"More replies",R.drawable.yt_action_down,()->load(replies,next,parent,depth));
                 replies.showEmptyIfNeeded();
             },e->{
                 replies.removeView(wait);
-                more(replies,"Retry replies",()->load(replies,cursor,parent,depth));
+                pageButton(replies,"Retry replies",R.drawable.yt_action_refresh,()->load(replies,cursor,parent,depth));
             });
         requests.add(request);
     }
@@ -422,7 +460,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             TextView unavailable=text("No replies available",13,0xffb4b6c0);
             unavailable.setGravity(Gravity.CENTER);
             addView(unavailable,-1,-2);
-            more(this,"Try again",()->{
+            pageButton(this,"Try again",R.drawable.yt_action_refresh,()->{
                 removeView(unavailable);
                 restart();
             });
@@ -433,7 +471,8 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             connector.setStyle(Paint.Style.STROKE);
             connector.setStrokeCap(Paint.Cap.ROUND);
             curve.rewind();
-            float x=dp(1),r=dp(9),previous=x;
+            boolean rtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
+            float x=rtl?getWidth()-dp(1):dp(1),r=dp(9),previous=x;
             for(int i=0;i<getChildCount();i++){
                 View child=getChildAt(i);
                 if(!(child instanceof ThreadRow) || child.getVisibility()!=VISIBLE)continue;
@@ -441,7 +480,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 float y=reply.getTop()+reply.getPaddingTop()+dp(reply.avatar)/2f;
                 curve.moveTo(x,previous);
                 curve.lineTo(x,y-r);
-                curve.quadTo(x,y,x+r,y);
+                curve.quadTo(x,y,x+(rtl?-r:r),y);
                 previous=y-r;
             }
             canvas.drawPath(curve,connector);

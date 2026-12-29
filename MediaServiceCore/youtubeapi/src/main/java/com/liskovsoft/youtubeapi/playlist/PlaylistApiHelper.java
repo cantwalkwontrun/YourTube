@@ -9,8 +9,6 @@ public class PlaylistApiHelper {
     }
 
     private static final String PLAYLISTS_INFO_QUERY = "\"videoIds\":[\"%s\"]";
-    private static final String ADD_TO_PLAYLISTS_QUERY = "\"playlistId\":\"%s\"," +
-            "\"actions\":[{\"addedVideoId\":\"%s\",\"action\":\"ACTION_ADD_VIDEO\"}]";
     private static final String PLAYLIST_ORDER_QUERY = "\"playlistId\":\"%s\"," +
             "\"actions\":[{\"playlistVideoOrder\":\"%s\",\"action\":\"ACTION_SET_PLAYLIST_VIDEO_ORDER\"}]";
     private static final String REMOVE_FROM_PLAYLISTS_QUERY = "\"playlistId\":\"%s\"," +
@@ -27,8 +25,27 @@ public class PlaylistApiHelper {
     }
 
     public static String getAddToPlaylistQuery(String playlistId, String videoId) {
-        String queryTemplate = String.format(ADD_TO_PLAYLISTS_QUERY, playlistId, videoId);
-        return PostDataHelper.createQueryTV(queryTemplate);
+        return PostDataHelper.createQueryTV(appendAction(playlistId, videoId, null));
+    }
+
+    // No successor means the end. Keep the original entry and avoid a delete/add gap.
+    static String appendAction(String playlistId, String videoId, String setVideoId) {
+        com.google.gson.JsonObject action = new com.google.gson.JsonObject();
+        if (setVideoId == null) {
+            action.addProperty("action", "ACTION_ADD_VIDEO");
+            action.addProperty("addedVideoId", videoId);
+            action.addProperty("dedupeOption", "DEDUPE_OPTION_SKIP");
+        } else {
+            action.addProperty("action", "ACTION_MOVE_VIDEO_BEFORE");
+            action.addProperty("setVideoId", setVideoId);
+        }
+        return "\"playlistId\":" + new com.google.gson.JsonPrimitive(playlistId) + ",\"actions\":[" + action + "]";
+    }
+
+    static String playlistPage(String playlistId, String continuation) {
+        return PostDataHelper.createQueryWeb(continuation == null
+                ? "\"browseId\":" + new com.google.gson.JsonPrimitive("VL" + playlistId)
+                : "\"continuation\":" + new com.google.gson.JsonPrimitive(continuation));
     }
 
     public static String getRemoveFromPlaylistsQuery(String playlistId, String videoId) {

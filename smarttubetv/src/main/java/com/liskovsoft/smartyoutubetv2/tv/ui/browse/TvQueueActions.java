@@ -104,13 +104,14 @@ public final class TvQueueActions {
             .subscribe(result->{
                 if(!"confirm".equals(result)){message(result);return;}
                 if(!active() || !guard.valid())return;
-                new YourTubeDialog.Builder(host).setTitle(like?"Remove like?":"Remove dislike?")
+                new YourTubeDialog.Builder(host).setTitle(like?"Remove from Liked videos?":"Remove dislike?")
                     .setMessage(video.getTitle()).setNegativeButton("Cancel",null)
                     .setPositiveButton("Remove",(dialog,index)->{
                         if(!active() || !guard.valid())return;
                         TvVideoActions.track(host,(like?api.removeLikeObserve(item):api.removeDislikeObserve(item))
                                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
-                                .ignoreElements().subscribe(()->message("Rating removed"),error->message("Could not update rating.")));
+                                .ignoreElements().subscribe(()->message(like?"Removed from Liked videos":"Rating removed"),
+                                        error->message("Could not update rating.")));
                     }).show();
             },error->message("Could not update rating. Check your sign-in.")));
     }

@@ -31,24 +31,29 @@ public class FeedbackService {
     public void markAsNotInterested(String feedbackToken) {
         Call<FeedbackResponse> wrapper = mFeedbackApi.setNotInterested(
                 FeedbackApiHelper.getNotInterestedQuery(feedbackToken));
+        requireProcessed(wrapper);
+
+        TrackingService.instance().clearCache(); // fix when a user removed video from history and then play it immediately
+    }
+
+    private static FeedbackResponse requireProcessed(Call<FeedbackResponse> wrapper) {
         FeedbackResponse response = RetrofitHelper.requireMutation(wrapper);
         if (response == null || !response.isProcessed()) {
             throw new IllegalStateException("YouTube did not confirm the feedback");
         }
-
-        TrackingService.instance().clearCache(); // fix when a user removed video from history and then play it immediately
+        return response;
     }
 
     public FeedbackReasons getReasons(String feedbackToken) {
         Call<FeedbackResponse> wrapper = mFeedbackApi.setNotInterested(
                 FeedbackApiHelper.getNotInterestedQuery(feedbackToken));
-        FeedbackResponse feedbackResponse = RetrofitHelper.get(wrapper);
-
-        return getFeedbackReasons(feedbackResponse);
+        return getFeedbackReasons(wrapper);
     }
 
-    private static FeedbackReasons getFeedbackReasons(FeedbackResponse feedbackResponse) {
-        if (feedbackResponse == null || feedbackResponse.getReasons() == null || feedbackResponse.getReasons().isEmpty()) {
+    static FeedbackReasons getFeedbackReasons(Call<FeedbackResponse> wrapper) {
+        // This request submits the dismissal. Only the follow-up question is optional.
+        FeedbackResponse feedbackResponse = requireProcessed(wrapper);
+        if (feedbackResponse.getReasons() == null || feedbackResponse.getReasons().isEmpty()) {
             return emptyReasons();
         }
 

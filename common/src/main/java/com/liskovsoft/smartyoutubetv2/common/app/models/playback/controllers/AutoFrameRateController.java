@@ -161,12 +161,6 @@ public class AutoFrameRateController extends BasePlayerController implements Aut
         mAutoFrameRateHelper.setSkip24RateEnabled(getPlayerData().isSkip24RateEnabled());
     }
 
-    private void applyAfrWrapper() {
-        if (getPlayerData().isAfrEnabled()) {
-            AppDialogPresenter.instance(getContext()).showDialogMessage("Applying AFR...", this::applyAfr, 1_000);
-        }
-    }
-
     /**
      * Sometimes AFR is not working on activity startup. Trying to fix with delay.
      */
@@ -327,8 +321,8 @@ public class AutoFrameRateController extends BasePlayerController implements Aut
             onSkip24RateCallback.run();
         }, playerData.isSkip24RateEnabled());
         OptionItem skipShortsOption = UiOptionItem.from(skipShorts, optionItem -> {
-            playerData.setSkipShortsEnabled(optionItem.isSelected());
-        }, playerData.isSkipShortsEnabled());
+            playerData.setSkipShortsForAfr(optionItem.isSelected());
+        }, playerData.skipShortsForAfr());
 
         afrResSwitchOption.setRequired(afrEnableOption);
         afrFpsCorrectionOption.setRequired(afrEnableOption);
@@ -392,6 +386,6 @@ public class AutoFrameRateController extends BasePlayerController implements Aut
     }
 
     private boolean isSkipShortsPrefs() {
-        return getPlayerData().isSkipShortsEnabled() && (getPlayer().getVideo().isShorts || getPlayer().getDurationMs() <= SHORTS_DURATION_MAX_MS);
+        return getPlayerData().skipShortsForAfr() && (getPlayer().getVideo().isShorts || getPlayer().getDurationMs() <= SHORTS_DURATION_MAX_MS);
     }
 }

@@ -15,7 +15,6 @@ public class RemoteControlData extends DataChangeBase {
     private final Context mContext;
     private final AppPrefs mAppPrefs;
     private boolean mIsDeviceLinkEnabled;
-    private boolean mIsRunInBackgroundEnabled;
     private boolean mIsFinishOnDisconnectEnabled;
     private boolean mIsConnectMessagesEnabled;
     private boolean mIsRemoteHistoryDisabled;
@@ -112,6 +111,15 @@ public class RemoteControlData extends DataChangeBase {
             persistState();
         }
         return mDialUdn;
+    }
+
+    // Removing linked devices can finish after the active viewer has changed.
+    public void clearSession(String viewer) {
+        String key = "cast_session_" + viewer;
+        mAppPrefs.writeAppData(key, Helpers.mergeData(null, false));
+        mContext.getSharedPreferences("cast_resume_" + viewer, Context.MODE_PRIVATE).edit().clear().apply();
+        if (key.equals(mSessionKey)) mSessionKey = null;
+        if (viewer.equals(mAppPrefs.castScope())) onDataChange();
     }
 
     public void setConnectedBefore(boolean connected) {

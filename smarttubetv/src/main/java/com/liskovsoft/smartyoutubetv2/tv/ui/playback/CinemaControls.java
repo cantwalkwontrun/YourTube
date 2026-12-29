@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.common.utils.PlaybackTime;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.TvVideoActions;
@@ -24,6 +25,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.CastIcon;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.FeedOptions;
 import java.util.*;
 import static android.view.KeyEvent.*;
@@ -33,7 +35,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 // Created only in code with required runtime dependencies. No XML inflation.
 @android.annotation.SuppressLint("ViewConstructor")
 final class CinemaControls extends FrameLayout {
-    private enum Mode { MAIN, SPEED, SEEK, QUEUE, CAST }
+    private enum Mode { MAIN, SPEED, TIMELINE, SEEK, QUEUE, CAST }
     private Mode mode=Mode.MAIN;
     private final PlaybackActivity host;
     private final PlaybackFragment player;
@@ -70,6 +72,7 @@ final class CinemaControls extends FrameLayout {
     private Video moving, selected;
     private static final int WHITE=Color.WHITE, RED=0xffff0033;
     private boolean showingQueue() {return mode==Mode.QUEUE;}
+    private boolean timelineFocused() {return mode==Mode.TIMELINE || mode==Mode.SEEK;}
     private int px(int n) {return Math.round(unit*n);}
 
     CinemaControls(PlaybackActivity host, PlaybackFragment player) {
@@ -216,10 +219,6 @@ final class CinemaControls extends FrameLayout {
                 Toast.makeText(host,ok?"Queue updated":"Already playing",Toast.LENGTH_SHORT).show();
             }).show();
     }
-    private String time(long ms) {
-        long s=Math.max(0,ms)/1000;
-        return (s>=3600?s/3600+":":"")+String.format(Locale.UK,"%02d:%02d",s/60%60,s%60);
-    }
     // ExoPlayer can defer acknowledgement until audio starts again.
     private String speedVideo;
     private float requestedSpeed;
@@ -237,6 +236,10 @@ final class CinemaControls extends FrameLayout {
         else if (label.endsWith("0")) label=label.substring(0,label.length()-1);
         return label+"×";
     }
+    private boolean captionHoldEnabled() {
+        return tweaks.isButtonLongClickEnabled() && !GeneralData.instance(host).isOkButtonLongPressDisabled();
+    }
+
     private void chip(LinearLayout parent,String label,boolean focus,int width,int drawable,int index,String description) {
         List<View> views=parent==buttons?actionViews:rateViews;
         int slot=parent==buttons?index:index-1;
@@ -254,14 +257,15 @@ final class CinemaControls extends FrameLayout {
                 @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(view,info);
                     info.setClassName(Button.class.getName());
-                    if (view.isLongClickable()) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                            AccessibilityNodeInfo.ACTION_LONG_CLICK,"Subtitle options"));
+                    if (parent==buttons && index==4) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                            view.isLongClickable()?AccessibilityNodeInfo.ACTION_LONG_CLICK:AccessibilityNodeInfo.ACTION_CLICK,
+                            "Subtitle options"));
                 }
             });
             v.setOnClickListener(view->{
                 if (view.isShown()) activate(parent,index,false);
             });
-            if (parent==buttons && index==4 && tweaks.isButtonLongClickEnabled())
+            if (parent==buttons && index==4 && captionHoldEnabled())
                 v.setOnLongClickListener(view->{
                     if (!view.isShown()) return false;
                     activate(parent,index,true);
@@ -336,10 +340,9 @@ final class CinemaControls extends FrameLayout {
         }
         return snapshot;
     }
-    private void controls(int count) {
+    private void controls(int count, boolean pause, boolean cast) {
         boolean create=actionViews.isEmpty();
         boolean main=mode==Mode.MAIN;
-        boolean pause=player.getPlayWhenReady();
         boolean cc=player.getButtonState(R.id.lb_control_closed_captioning)==1;
         float shownSpeed=displaySpeed();
         String speed=speed(shownSpeed);
@@ -352,7 +355,7 @@ final class CinemaControls extends FrameLayout {
         chip(buttons,"",main && action==6,56,R.drawable.yt_settings,6,"Advanced controls");
         chip(buttons,"",main && action==7,56,R.drawable.yt_pref_info,7,"Video details and transcript");
         if (create) buttons.addView(new Space(host),weight());
-        chip(buttons,(connected(host)?"Phone queue  ":"Queue  ")+count,main && action==8,227,R.drawable.yt_queue,8,(connected(host)?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));
+        chip(buttons,(cast?"Phone queue  ":"Queue  ")+count,main && action==8,227,R.drawable.yt_queue,8,(cast?"Read only phone queue, ":"Queue, ")+count+(count==1?" video":" videos"));
         if (mode==Mode.SPEED) {
             int start=CinemaPolicy.speedStart(rate);
             for (int i=1;i<=12;i++) {
@@ -368,7 +371,7 @@ final class CinemaControls extends FrameLayout {
         } else if (main) {
             View v=actionViews.get(action);
             if (v!=null) v.requestFocus();
-        } else if (mode==Mode.SEEK) timeline.requestFocus();
+        } else if (timelineFocused()) timeline.requestFocus();
         else if (mode==Mode.CAST) icon.requestFocus();
     }
 
@@ -447,7 +450,7 @@ final class CinemaControls extends FrameLayout {
             card.setFocusable(true);
             YourTubeMotion.responsive(card,true);
             card.setContentDescription((i==list.currentPosition()-1?"Current video, ":"")+(i+1)+" of "+items.size()+", "+videoTitle(v,i)+
-                    (v.getDurationMs()>0?", "+time(v.getDurationMs()):"")+(cast?", edit on phone":""));
+                    (v.getDurationMs()>0?", "+PlaybackTime.padded(v.getDurationMs()):"")+(cast?", edit on phone":""));
             if (editable) {
                 card.setOnClickListener(view->selectCard(index,v,false));
                 card.setOnLongClickListener(view->{selectCard(index,v,true);return true;});
@@ -469,13 +472,13 @@ final class CinemaControls extends FrameLayout {
             image.setClipToOutline(true);
             frame.addView(image,MATCH_PARENT,MATCH_PARENT);
             String url=v.getCardImageUrl();
-            com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(image,v.videoId);
+            com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(image,v.videoId,v.channelId);
             Glide.with(host).load(TextUtils.isEmpty(url)?"https://i.ytimg.com/vi/"+v.videoId+"/hqdefault.jpg":url).centerCrop().into(image);
             if (i==list.currentPosition()-1) {
                 currentBars=new com.liskovsoft.smartyoutubetv2.tv.ui.browse.PlayingBars(host);
                 frame.addView(currentBars,new LayoutParams(px(30),px(26),Gravity.BOTTOM|Gravity.END));
             } else if (v.getDurationMs()>0) {
-                TextView badge=text(time(v.getDurationMs()),15);
+                TextView badge=text(PlaybackTime.padded(v.getDurationMs()),15);
                 badge.setBackground(box(0xe6000000,0,5));
                 badge.setPadding(px(6),0,px(6),0);
                 frame.addView(badge,new LayoutParams(WRAP_CONTENT,px(26),Gravity.BOTTOM|Gravity.END));
@@ -523,7 +526,7 @@ final class CinemaControls extends FrameLayout {
         if (!TextUtils.equals(current.videoId,playingId)) {
             activeKey=-1;
             playingId=current.videoId;
-            if (mode==Mode.SEEK || mode==Mode.SPEED) mode=Mode.MAIN;
+            if (timelineFocused() || mode==Mode.SPEED) mode=Mode.MAIN;
             requestedSpeed=0;
             resumeAfterSeek=directSeek=false;
             previewToken++;
@@ -537,24 +540,29 @@ final class CinemaControls extends FrameLayout {
         icon.setBackground(mode==Mode.CAST?box(0xff383b44,WHITE,12):null);
         if (cast || GeneralData.instance(host).isChildModeEnabled()) moving=null;
         long total=player.getDurationMs(), pos=mode==Mode.SEEK?seekTo:player.getPositionMs();
-        label(duration,total>0?time(total):current.isLive?"Live":"–:––");
+        label(duration,total>0?PlaybackTime.padded(total):current.isLive?"Live":"–:––");
         if (mode==Mode.SEEK && total>0) {
             seekTo=pos=CinemaPolicy.seek(seekTo,0,total);
         } else if (mode==Mode.SEEK) {
             finishSeek(false);
             pos=player.getPositionMs();
+        } else if (mode==Mode.TIMELINE && total<=0) {
+            activeKey=-1;
+            mode=Mode.MAIN;
         }
         timeline.setEnabled(total>0);
         timeline.setFocusable(total>0);
         timeline.setClickable(total>0);
-        timeline.setContentDescription(total>0?"Seek, "+time(pos)+" of "+time(total):
-                (current.isLive?"Live, ":"")+time(pos)+", seeking unavailable");
+        timeline.setContentDescription(total>0?"Seek, "+PlaybackTime.padded(pos)+" of "+PlaybackTime.padded(total):
+                (current.isLive?"Live, ":"")+PlaybackTime.padded(pos)+", seeking unavailable");
         com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController sb=
                 PlaybackPresenter.instance(host).getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.class);
         elapsed.setMaxWidth(Math.max(px(96),getWidth()/3));
-        label(elapsed,time(pos)+(sb==null?"":sb.currentLabel(pos)));
+        label(elapsed,PlaybackTime.padded(pos)+(sb==null?"":sb.currentLabel(pos)));
         String name=current.getTitleFull();
-        label(title,cast && !player.getPlayWhenReady() && mode!=Mode.SEEK
+        // A YourTube link shares the pause indicator but still allows local queue editing.
+        boolean playRequested = player.playRequested();
+        label(title,(cast || NearbyLink.casting()) && !playRequested && mode!=Mode.SEEK
                 ? "Paused  ·  "+(name==null?"":name) : name);
         title.setVisibility(showingQueue()?GONE:VISIBLE);
         if (mode==Mode.SPEED && picker.getVisibility()!=VISIBLE) YourTubeMotion.enter(picker,px(9));
@@ -606,15 +614,15 @@ final class CinemaControls extends FrameLayout {
             long remaining=CinemaPolicy.remainingMillis(total,pos,queueDuration,displaySpeed());
             boolean estimate=partialDuration || total<=0;
             label(heading,(cast?"Phone queue":"Queue")+"  ·  "+(list.currentPosition()>0?list.currentPosition()+"/":"")+items.size()+
-                (remaining>0?"  ·  "+time(remaining)+(estimate?"+":"")+" left":""));
+                (remaining>0?"  ·  "+PlaybackTime.padded(remaining)+(estimate?"+":"")+" left":""));
             heading.setContentDescription((cast?"Phone queue":"Queue")+", "+items.size()+
-                    (items.size()==1?" video":" videos")+(remaining>0?", "+(estimate?"at least ":"")+time(remaining)+" left":""));
+                    (items.size()==1?" video":" videos")+(remaining>0?", "+(estimate?"at least ":"")+PlaybackTime.padded(remaining)+" left":""));
         }
         String state=mode+":"+cast+":"+action+":"+rate+":"+items.size()+":"+
-            player.getPlayWhenReady()+":"+displaySpeed()+":"+player.getButtonState(R.id.lb_control_closed_captioning);
+            playRequested+":"+displaySpeed()+":"+player.getButtonState(R.id.lb_control_closed_captioning);
         if (!state.equals(signature)) {
             signature=state;
-            controls(items.size());
+            controls(items.size(),playRequested,cast);
         }
         if (showingQueue()) cards(items,cast);
         postDelayed(tick,500);
@@ -701,8 +709,9 @@ final class CinemaControls extends FrameLayout {
             mode=Mode.MAIN;
             return;
         }
-        if (mode==Mode.SEEK) {
-            finishSeek(true);
+        if (timelineFocused()) {
+            if (mode==Mode.SEEK) finishSeek(true);
+            else seek(0);
             return;
         }
         switch(action) {
@@ -710,7 +719,7 @@ final class CinemaControls extends FrameLayout {
             case 1: player.togglePlaybackFromUser();break;
             case 2: close();player.skipToNext();break;
             case 3: mode=Mode.SPEED;rate=Math.max(1,Math.min(12,Math.round(displaySpeed()*4)));break;
-            case 4: close();player.captions(held && tweaks.isButtonLongClickEnabled());break;
+            case 4: close();player.captions(held || !captionHoldEnabled());break;
             case 5:
                 close();
                 if (!GeneralData.instance(host).isChildModeEnabled()) SponsorPanel.open(host,player);
@@ -721,9 +730,32 @@ final class CinemaControls extends FrameLayout {
         }
     }
 
+    // Keep keyboard focus and the cursor used by Enter together. Merely tabbing
+    // onto the timeline must not pause playback or start a seek preview.
+    private void moveTab(int step) {
+        if (mode==Mode.SPEED || mode==Mode.QUEUE) {
+            moving=null;
+            int next=(mode==Mode.SPEED?rate-1:cursor)+step;
+            if (next>=0 && next<(mode==Mode.SPEED?12:queueItems().size())) horizontal(step,0);
+            else mode=Mode.MAIN;
+        } else if (mode==Mode.MAIN) {
+            int next=CinemaPolicy.move(action,step,allowed);
+            if (next!=action) action=next;
+            else mode=step<0 && player.getDurationMs()>0?Mode.TIMELINE:Mode.CAST;
+        } else if (mode==Mode.CAST && step>0 && player.getDurationMs()>0) {
+            mode=Mode.TIMELINE;
+        } else {
+            boolean toCast=timelineFocused() && step<0;
+            finishSeek(false);
+            mode=toCast?Mode.CAST:Mode.MAIN;
+            if (!toCast) action=CinemaPolicy.move(step>0?-1:allowed.length,step,allowed);
+        }
+    }
+
     private void horizontal(int step,int repeats) {
         switch(mode) {
             case SPEED: rate=Math.max(1,Math.min(12,rate+step));break;
+            case TIMELINE:
             case SEEK: seek(CinemaPolicy.step(playerData.getSeekIncrementMs(),repeats,step));break;
             case CAST: if(step<0)mode=Mode.MAIN;break;
             case MAIN:
@@ -859,7 +891,8 @@ final class CinemaControls extends FrameLayout {
             }
             return true;
         }
-        if (e.getAction()!=ACTION_DOWN || (!ok && !side && !vertical && key!=KEYCODE_BACK && key!=KEYCODE_MENU)) return false;
+        boolean tab=key==KEYCODE_TAB && (e.hasNoModifiers() || e.hasModifiers(META_SHIFT_ON));
+        if (e.getAction()!=ACTION_DOWN || (!ok && !side && !vertical && !tab && key!=KEYCODE_BACK && key!=KEYCODE_MENU)) return false;
         if (e.getRepeatCount()>0) {
             if (activeKey!=key || !side) return consumed.indexOfKey(key)>=0 || getVisibility()==VISIBLE;
         } else {
@@ -867,7 +900,7 @@ final class CinemaControls extends FrameLayout {
             activeKey=-1;
         }
         if (getVisibility()!=VISIBLE) {
-            if (key==KEYCODE_BACK || player.isOverlayShown() || !player.isEngineInitialized() ||
+            if (tab || key==KEYCODE_BACK || player.isOverlayShown() || !player.isEngineInitialized() ||
                     player.getVideo()==null || player.isInPIPMode()) return false;
             if (ok && (playerData.getOKButtonBehavior()==PlayerData.OK_ONLY_PAUSE ||
                        playerData.getOKButtonBehavior()==PlayerData.OK_TOGGLE_SPEED) ||
@@ -906,9 +939,10 @@ final class CinemaControls extends FrameLayout {
         consumed.put(key,toggle);
         last=SystemClock.uptimeMillis();
         if (toggle) accept(false);
+        if (tab) moveTab(e.isShiftPressed()?-1:1);
         if (side) {
             int step=CinemaPolicy.horizontalStep(key==KEYCODE_DPAD_RIGHT,
-                    getLayoutDirection()==LAYOUT_DIRECTION_RTL,mode==Mode.SEEK);
+                    getLayoutDirection()==LAYOUT_DIRECTION_RTL,timelineFocused());
             horizontal(step,e.getRepeatCount());
         }
         if (key==KEYCODE_BACK) {
@@ -922,9 +956,9 @@ final class CinemaControls extends FrameLayout {
             if (mode==Mode.QUEUE && key==KEYCODE_DPAD_DOWN) {
                 close();
                 if (!tweaks.isSuggestionsDisabled()) player.showSuggestions(true);
-            } else if (mode==Mode.SEEK) {
+            } else if (timelineFocused()) {
                 finishSeek(false);
-                if (key==KEYCODE_DPAD_UP) mode=Mode.CAST;
+                mode=key==KEYCODE_DPAD_UP?Mode.CAST:Mode.MAIN;
             }
             else if (mode!=Mode.MAIN) mode=Mode.MAIN;
             else if (key==KEYCODE_DPAD_DOWN) mode=Mode.QUEUE;
@@ -1038,7 +1072,7 @@ final class CinemaControls extends FrameLayout {
         }
         @Override protected void onDraw(Canvas c) {
             float left=px(18), width=getWidth()-left*2, y=getHeight()/2f;
-            ink.setStrokeWidth(px(mode==Mode.SEEK?9:6));
+            ink.setStrokeWidth(px(timelineFocused()?9:6));
             ink.setColor(prefs.highContrast?Color.WHITE:0x88ffffff);
             c.drawLine(left,y,left+width,y,ink);
             ink.setColor(RED);
@@ -1050,10 +1084,10 @@ final class CinemaControls extends FrameLayout {
             float x=left+progress*width;
             if (prefs.highContrast) {
                 ink.setColor(Color.BLACK);
-                c.drawCircle(x,y,px(mode==Mode.SEEK || prefs.knob==2?16:13),ink);
+                c.drawCircle(x,y,px(timelineFocused() || prefs.knob==2?16:13),ink);
             }
             ink.setColor(WHITE);
-            c.drawCircle(x,y,px(mode==Mode.SEEK || prefs.knob==2?12:9),ink);
+            c.drawCircle(x,y,px(timelineFocused() || prefs.knob==2?12:9),ink);
             if (prefs.knob>0) {
                 ink.setColor(RED);
                 c.drawCircle(x,y,px(prefs.knob==2?8:5),ink);

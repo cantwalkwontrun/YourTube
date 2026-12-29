@@ -8,22 +8,75 @@ import android.widget.LinearLayout;
 final class PhoneFeedLayout extends LinearLayout {
     static final class Card extends LayoutParams {
         Card(){super(MATCH_PARENT,WRAP_CONTENT);}
+        private Runnable load,clear;
+        private boolean loaded;
+        void artwork(Runnable load,Runnable clear){
+            this.load=load;
+            this.clear=clear;
+        }
+        boolean canUpdateArtwork(){return load==null || loaded;}
+        void release(){
+            if(!loaded)return;
+            loaded=false;
+            clear.run();
+        }
+        void update(View row,int y,int height){
+            if(load==null)return;
+            if(row.getHeight()==0 || row.getVisibility()!=VISIBLE){release();return;}
+            // Prefetch one viewport in either direction. The wider release
+            // boundary avoids churn when a finger reverses near a row edge.
+            int top=row.getTop()-y,bottom=row.getBottom()-y;
+            if(loaded){
+                if(bottom<=-2*height || top>=3*height)release();
+            }else if(bottom>-height && top<2*height){
+                loaded=true;
+                load.run();
+            }
+        }
     }
+
+    void updateArtwork(int y,int height){
+        if(height<=0)return;
+        for(int i=0,n=getChildCount();i<n;i++){
+            View row=getChildAt(i);
+            android.view.ViewGroup.LayoutParams params=row.getLayoutParams();
+            if(params instanceof Card)((Card)params).update(row,y,height);
+        }
+    }
+
+    private final boolean browse;
     private int columns=1;
     int columns(){return columns;}
 
-    PhoneFeedLayout(Context context){
+    PhoneFeedLayout(Context context){this(context,false);}
+
+    PhoneFeedLayout(Context context,boolean browse){
         super(context);
+        this.browse=browse;
         setOrientation(VERTICAL);
+        // The public onViewRemoved override is only available from API 23.
+        if(browse)setOnHierarchyChangeListener(new OnHierarchyChangeListener(){
+            @Override public void onChildViewAdded(View parent,View child){}
+            @Override public void onChildViewRemoved(View parent,View child){
+                if(child.getLayoutParams() instanceof Card)((Card)child.getLayoutParams()).release();
+            }
+        });
+    }
+
+    int columnsForWidth(int width){
+        // An unfolded window can fit two 300 dp cards. Keep the usual 360 dp
+        // target for additional columns and for feeds embedded in the player.
+        float density=getResources().getDisplayMetrics().density;
+        int minimum=browse && width>=Math.round(600*density)?2:1;
+        return Math.max(minimum,width/Math.max(1,Math.round(360*density)));
     }
 
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int width=MeasureSpec.getSize(widthSpec);
         columns=1;
         if(MeasureSpec.getMode(widthSpec)==MeasureSpec.EXACTLY){
-            // Compact feeds have no Card children. Avoid scanning the entire list
-            // on every append when the screen cannot fit a grid anyway.
-            int capacity=width/Math.max(1,Math.round(360*getResources().getDisplayMetrics().density));
+            // Avoid scanning the entire list on narrow windows.
+            int capacity=columnsForWidth(width);
             for(int i=0,n=getChildCount();capacity>1 && i<n;i++){
                 View child=getChildAt(i);
                 if(child.getVisibility()!=GONE && child.getLayoutParams() instanceof Card){

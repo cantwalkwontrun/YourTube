@@ -12,6 +12,8 @@ public interface CommentItem {
     @Nullable
     String getAuthorPhoto();
     @Nullable
+    default String getAuthorChannelId() { return null; }
+    @Nullable
     String getPublishedDate();
     @Nullable
     String getNestedCommentsKey();

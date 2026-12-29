@@ -36,7 +36,6 @@ public final class Video {
     public static final String TERTIARY_TEXT_DELIM = "•";
     public static final long MAX_LIVE_DURATION_MS = 24 * 60 * 60 * 1_000;
     public static final float MIN_WATCHED_PERCENT = 10; // min value for immediately closed videos
-    private static final int MAX_AUTHOR_LENGTH_CHARS = 20;
     private static final String BLACK_PLACEHOLDER_URL = "https://via.placeholder.com/1280x720/000000/000000";
     public int id;
     public String title;
@@ -91,6 +90,7 @@ public final class Video {
     public String channelGroupId;
     public long startTimeMs;
     public long pendingPosMs;
+    public boolean playFromStart;
     public boolean fromQueue;
     public boolean fromCrashRestorer;
     public boolean isPending;
@@ -849,6 +849,12 @@ public final class Video {
         }
 
         metadataTitle = formatInfo.getPlayabilityReason(); // null if has media formats
+
+        // Cast requests may carry only a video ID. Apply channel rules before Watch Next arrives.
+        if (TextUtils.isEmpty(channelId) && !TextUtils.isEmpty(videoId) && videoId.equals(formatInfo.getVideoId())
+                && !TextUtils.isEmpty(formatInfo.getChannelId())) {
+            channelId = formatInfo.getChannelId();
+        }
 
         isLive = formatInfo.isLive();
         if (isLive) {

@@ -63,7 +63,7 @@ public class AnchorCheckRegressionTest {
             item.setMinimumHeight(270);
             feed.addView(item,new PhoneFeedLayout.Card());
         }
-        set("homeEnd",80);
+        set("renderedEnd",80);
         layoutHome(width);
         assertEquals(columns,((PhoneFeedLayout)feed).columns());
         ScrollView scroll=(ScrollView)field("scroll");
@@ -80,12 +80,12 @@ public class AnchorCheckRegressionTest {
         scroll.scrollTo(0,feed.getHeight()-scroll.getHeight());
         View anchor=feed.getChildAt(78);
         int offset=anchor.getTop()-scroll.getScrollY();
-        call("extendHome");
+        call("extendFeed");
         layoutHome(width);
         assertTrue(home.feed.start>0);
         assertEquals(0,home.feed.start%columns);
         assertEquals(offset,anchor.getTop()-scroll.getScrollY());
-        assertEquals(81,field("homeEnd"));
+        assertEquals(81,field("renderedEnd"));
         assertEquals(1,((Deque<?>)field("pendingCards")).size());
     }
     @Test public void phoneHomeRetapAndAppend()throws Exception{exerciseHome(400,1);}

@@ -129,16 +129,17 @@ final class LivingRoom {
     }
     void later(Video video,boolean add,boolean offerUndo) {
         MediaServiceManager service=MediaServiceManager.instance();
-        Object account=service.getSelectedAccount();
+        MediaServiceManager.Selection account=service.selection();
         service.changeWatchLater(video,add,()->host.runOnUiThread(()->{
             if (host.isFinishing() || host.isDestroyed()) return;
             if (!offerUndo) {toast("Undone");return;}
             new YourTubeDialog.Builder(host).setTitle(add?"Saved to Watch Later":"Removed from Watch Later")
                 .setMessage(title(video)).setPositiveButton("Done",null).setNeutralButton("Undo",(d,i)->{
-                    if (account==service.getSelectedAccount()) later(video,!add,false);
+                    if (account.current()) later(video,!add,false);
                     else toast("Profile changed");
                 }).show();
-        }),()->host.runOnUiThread(()->toast("Could not confirm a change to Watch Later")));
+        }),()->host.runOnUiThread(()->toast("Moved to the end of Watch Later")),
+                ()->host.runOnUiThread(()->toast("Could not confirm a change to Watch Later")));
     }
     void sync() {
         SuggestionsController controller=player.getController(SuggestionsController.class);

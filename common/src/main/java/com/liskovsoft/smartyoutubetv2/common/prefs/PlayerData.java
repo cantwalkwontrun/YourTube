@@ -90,6 +90,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
     private boolean mIsNumberKeySeekEnabled;
     private boolean mIsSkip24RateEnabled;
     private boolean mIsSkipShortsEnabled;
+    private boolean mSkipShortsForAfr;
     private boolean mIsLiveChatEnabled;
     private List<FormatItem> mLastSubtitleFormats;
     private Set<String> mEnabledSubtitlesPerChannel;
@@ -735,6 +736,13 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         persistState();
     }
 
+    public boolean skipShortsForAfr() { return mSkipShortsForAfr; }
+
+    public void setSkipShortsForAfr(boolean enabled) {
+        mSkipShortsForAfr = enabled;
+        persistState();
+    }
+
     public boolean isLiveChatEnabled() {
         return mIsLiveChatEnabled;
     }
@@ -881,6 +889,8 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
         mLastAudioLanguages = Helpers.parseStrList(split, 60);
         mIsVideoFlipEnabled = Helpers.parseBoolean(split, 61, false);
         mIsAudioDelayEnabled = Helpers.parseBoolean(split, 62, false);
+        // Both switches used to share slot 59. Preserve the user's setting when upgrading.
+        mSkipShortsForAfr = Helpers.parseBoolean(split, 63, mIsSkipShortsEnabled);
 
         if (speeds != null) {
             for (String speedSpec : speeds) {
@@ -893,7 +903,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
             mSpeed = 1.0f;
         }
 
-        if (mSubtitleStyleIndex >= mSubtitleStyles.size()) {
+        if (mSubtitleStyleIndex < 0 || mSubtitleStyleIndex >= mSubtitleStyles.size()) {
             mSubtitleStyleIndex = yellowOnSemiBgSubIdx;
         }
     }
@@ -918,7 +928,7 @@ public class PlayerData extends DataChangeBase implements PlayerConstants, Profi
                 mIsNumberKeySeekEnabled, mIsSkip24RateEnabled, mAfrPauseMs, mIsLiveChatEnabled, mLastSubtitleFormats, mLastSpeed, mRotationAngle,
                 mZoomPercents, mPlaybackMode, mAudioLanguage, mSubtitleLanguage, mEnabledSubtitlesPerChannel, mIsSubtitlesPerChannelEnabled,
                 mIsSpeedPerChannelEnabled, Helpers.mergeArray(mSpeeds.values().toArray()), mPitch, mIsSkipShortsEnabled, mLastAudioLanguages,
-                mIsVideoFlipEnabled, mIsAudioDelayEnabled
+                mIsVideoFlipEnabled, mIsAudioDelayEnabled, mSkipShortsForAfr
         ));
     }
 

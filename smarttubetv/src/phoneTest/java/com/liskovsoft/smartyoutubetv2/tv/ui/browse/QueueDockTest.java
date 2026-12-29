@@ -26,7 +26,7 @@ public class QueueDockTest {
         open=true;
         PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(host){
             @Override boolean isOpen(){return open;}
-            @Override boolean canSwipe(float y){return !blocked && !list.canScrollVertically(-1);}
+            @Override boolean canSwipe(float y){return !blocked && (y<25 || !list.canScrollVertically(-1));}
             @Override void showQueue(boolean value){open=value;}
             @Override int collapsedHeight(){return 60;}
             @Override int expandedHeight(){return 300;}
@@ -39,6 +39,13 @@ public class QueueDockTest {
         int size=View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY);
         dock.measure(size,size);
         dock.layout(0,0,300,300);
+        list.scrollTo(0,250);
+        dispatch(dock,MotionEvent.ACTION_DOWN,135);
+        dispatch(dock,MotionEvent.ACTION_MOVE,10);
+        dispatch(dock,MotionEvent.ACTION_MOVE,90);
+        assertTrue(list.getScrollY()>0);
+        assertEquals(300,dock.getLayoutParams().height);
+        dispatch(dock,MotionEvent.ACTION_CANCEL,90);
         list.scrollTo(0,100);
         assertEquals(100,list.getScrollY());
         dispatch(dock,MotionEvent.ACTION_DOWN,30);

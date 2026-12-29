@@ -33,7 +33,6 @@ import com.liskovsoft.youtubeapi.innertube.utils.getVideoPlaybackUstreamerConfig
 import com.liskovsoft.youtubeapi.innertube.utils.getWatchTimeUrl
 import com.liskovsoft.youtubeapi.innertube.utils.isPlayableInEmbed
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemFormatInfo
-import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemStoryboard
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData
 import com.liskovsoft.youtubeapi.videoinfo.models.DashInfo
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfo
@@ -250,20 +249,8 @@ internal data class MediaItemFormatInfoImpl(private val playerResult: PlayerResu
         return YouTubeUrlListBuilder.from(this).buildUriList()
     }
 
-    override fun createStoryboard(): MediaItemStoryboard? {
-        if (_storyboardSpec == null) {
-            return null
-        }
-
-        val storyParser = YouTubeStoryParser.from(_storyboardSpec)
-        storyParser.setSegmentDurationUs(segmentDurationUs)
-
-        // TODO: need to calculate real segment shift for 60 hrs streams (e.g. euronews live)
-        storyParser.setStartSegmentNum(startSegmentNum)
-        val storyboard = storyParser.extractStory()
-
-        return YouTubeMediaItemStoryboard.from(storyboard)
-    }
+    override fun createStoryboard(): MediaItemStoryboard? =
+        YouTubeStoryParser.parse(_storyboardSpec, segmentDurationUs, startSegmentNum)
 
     override fun isUnplayable() = _isUnplayable
 

@@ -1,6 +1,5 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
-import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -26,6 +25,7 @@ import com.liskovsoft.sharedutils.helpers.KeyHelpers;
 import com.liskovsoft.sharedutils.helpers.PermissionHelpers;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.search.VoiceSearch;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
@@ -41,8 +41,6 @@ import java.util.List;
 public class ChannelHeaderPresenter extends RowPresenter {
     private static final String TAG = ChannelHeaderPresenter.class.getSimpleName();
     private static final String EXTRA_LEANBACK_BADGE_PRESENT = "LEANBACK_BADGE_PRESENT";
-    private static final int REQUEST_SPEECH = 0x00000010;
-    private static final int RESULTS_CHANGED = 0x1;
     private static final int QUERY_COMPLETE = 0x2;
     private boolean mIsKeyboardAutoShowEnabled;
     private boolean mIsKeyboardFixEnabled;
@@ -267,11 +265,13 @@ public class ChannelHeaderPresenter extends RowPresenter {
             }
 
             try {
-                if (mContext instanceof MotherActivity) {
-                    ((MotherActivity) mContext).startActivityForResult(getRecognizerIntent(mSearchBar), REQUEST_SPEECH);
-                    Object session = mSearchBar.getRecognitionSession();
-                    ((MotherActivity) mContext).addOnResult((code, result, data) -> {
-                        if (session == mSearchBar.getRecognitionSession()) onActivityResult(code, result, data);
+                if (mContext instanceof LeanbackActivity) {
+                    ((LeanbackActivity) mContext).startVoiceSearch(getRecognizerIntent(mSearchBar), mSearchBar, data -> {
+                        if (!VoiceSearch.enabled(mContext)) return;
+                        String result = getRecognizerResult(data);
+                        if (result != null && !result.trim().isEmpty()) {
+                            applyExternalQuery(mProvider, mSearchBar, result, true);
+                        }
                     });
                     return;
                 }
@@ -281,24 +281,6 @@ public class ChannelHeaderPresenter extends RowPresenter {
                 Log.e(TAG, "Speech recognizer can't obtain applicationInfo", e);
             }
             keyboardFallback(mSearchBar);
-        }
-
-        private void onActivityResult(int requestCode, int resultCode, Intent data) {
-            if (requestCode == REQUEST_SPEECH) {
-                mSearchBar.stopRecognition();
-                switch (resultCode) {
-                    case Activity.RESULT_OK:
-                        if (data == null || !VoiceSearch.enabled(mContext)) return;
-                        String result = getRecognizerResult(data);
-                        if (result != null && !result.trim().isEmpty()) {
-                            applyExternalQuery(mProvider, mSearchBar, result, true);
-                        }
-                        break;
-                    case Activity.RESULT_CANCELED:
-                        Log.i(TAG, "Recognizer canceled");
-                        break;
-                }
-            }
         }
     }
 

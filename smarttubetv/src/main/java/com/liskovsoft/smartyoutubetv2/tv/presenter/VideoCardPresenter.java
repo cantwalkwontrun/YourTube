@@ -6,7 +6,6 @@ import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.CardMetadata;
 import android.text.SpannableString;
 import android.text.style.ForegroundColorSpan;
-import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Build.VERSION;
 import android.util.Pair;
@@ -136,7 +135,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         Video video = (Video) item;
 
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
-        com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),video.videoId);
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),video.videoId,video.channelId);
         Context context = cardView.getContext();
 
         cardView.setTitleText(VerifiedUploader.mark(video.getTitle(), video.getTitle() == null ? 0 : video.getTitle().length(), video.isChannel() && video.isAuthorVerified));
@@ -209,7 +208,6 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.setBadgeImage(null);
         cardView.setMainImage(null);
 
-        // Cleanup Glide resources. https://chatgpt.com/share/682120c5-e428-8010-b848-371b2dec0cd5
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.SponsorBadge.bind(cardView.getMainImageView(),null);
         Glide.with(cardView.getContext().getApplicationContext()).clear(cardView.getMainImageView());
     }
@@ -270,19 +268,6 @@ public class VideoCardPresenter extends LongClickPresenter {
 
         @Override
         public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
-            return false;
-        }
-    };
-
-    private final RequestListener<Bitmap> mErrorListener2 = new RequestListener<Bitmap>() {
-        @Override
-        public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Bitmap> target, boolean isFirstResource) {
-            Log.e(TAG, "Glide load failed: " + e);
-            return false;
-        }
-
-        @Override
-        public boolean onResourceReady(Bitmap resource, Object model, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
             return false;
         }
     };

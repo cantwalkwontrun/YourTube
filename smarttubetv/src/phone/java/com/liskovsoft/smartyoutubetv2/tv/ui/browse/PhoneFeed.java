@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
@@ -12,6 +13,61 @@ import java.util.*;
 /** One window of views per feed, with the remaining remote cursors held by its page. */
 final class PhoneFeed {
     static final int SIZE=40;
+
+    /** One response can contain several shelves with the same IDs. Only build
+     * an index when the first eligible duplicate actually needs comparison. */
+    static final class Merge {
+        private final List<Video> rows;
+        private final Set<String> ids;
+        private final FeedOptions options;
+        private final int before;
+        private final long now=System.currentTimeMillis();
+        private Map<String,Integer> positions;
+        private Map<String,VideoStateService.State> history;
+        final SortedMap<Integer,Video> replaced=new TreeMap<>();
+
+        Merge(List<Video> rows,Set<String> ids,FeedOptions options){
+            this.rows=rows;
+            this.ids=ids;
+            this.options=options;
+            before=rows.size();
+        }
+        Map<String,VideoStateService.State> history(){
+            if(options!=null && history==null)history=options.progressSnapshot();
+            return history;
+        }
+        void collect(MediaGroup group){
+            if(group==null || group.getMediaItems()==null)return;
+            for(MediaItem item:group.getMediaItems()){
+                if(item==null || item.getVideoId()==null || item.getVideoId().isEmpty())continue;
+                Video video=Video.from(item);
+                if(!video.hasVideo())continue;
+                video.homeShelfTitle=group.getTitle();
+                add(video);
+            }
+        }
+        void add(Video video){
+            if(ids.add(video.videoId)){
+                if(positions!=null)positions.put(video.videoId,rows.size());
+                rows.add(video);
+                return;
+            }
+            if(options==null || video.isUnplayable || !options.accept(video,now,history()))return;
+            if(positions==null){
+                positions=new HashMap<>();
+                for(int i=0;i<rows.size();i++)positions.put(rows.get(i).videoId,i);
+            }
+            Integer index=positions.get(video.videoId);
+            if(index==null)return;
+            // A hidden shelf can precede the same ID in ordinary recommendations.
+            Video old=rows.get(index);
+            if(old.isUnplayable || !options.accept(old,now,history())){
+                rows.set(index,video);
+                // New rows already belong to the append range.
+                if(index<before)replaced.put(index,video);
+            }
+        }
+    }
 
     // Keep just the requests intersecting the retained window across Home appends.
     static final class Branding implements Disposable {
@@ -79,13 +135,17 @@ final class PhoneFeed {
     boolean extended;
 
     // Keep one previous screenful of rows (at least a full page) when trimming.
-    static int trimHome(int rendered,int columns){
-        return rendered<2*SIZE?0:stride(columns);
+    static int trimRows(int rendered,int columns){
+        if(rendered<2*SIZE)return 0;
+        // A 40-card page leaves one extra card on a 3-column grid.
+        // Include those remainders as soon as they form a complete row.
+        int width=Math.max(1,columns);
+        return (rendered-SIZE)/width*width;
     }
     static boolean nearEnd(int bottom,int scrollY,int height){
-        return height>0 && bottom>0 && bottom-scrollY<=height+height/2;
+        return height>0 && bottom>0 && bottom-scrollY<=2*height;
     }
-    static int homeEnd(int start,int count){
+    static int pageEnd(int start,int count){
         return Math.min(start+SIZE,count);
     }
     long fetchedAt;
@@ -115,7 +175,7 @@ final class PhoneFeed {
     static int stride(int columns){return columns>1 && columns<=SIZE?SIZE/columns*columns:SIZE;}
     void position(int count,int anchor){position(count,anchor,1);}
     void position(int count,int anchor,int columns){
-        // Start on a complete grid row, matching trimHome on a three-column tablet.
+        // Start on a complete grid row, matching trimRows on a three-column tablet.
         int stride=stride(columns);
         if(anchor>=0)start=anchor/stride*stride;
         start=Math.max(0,Math.min(start,Math.max(0,count-1)/stride*stride));

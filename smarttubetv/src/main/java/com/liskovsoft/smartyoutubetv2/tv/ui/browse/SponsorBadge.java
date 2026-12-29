@@ -35,6 +35,7 @@ public final class SponsorBadge extends Drawable {
     };
     private static long cooldown;
     private final String video;
+    private String channel;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path SHIELD=new Path(), PLAY=new Path();
     static {
@@ -68,11 +69,15 @@ public final class SponsorBadge extends Drawable {
         Result(String label,long ttl){this.label=label;until=SystemClock.elapsedRealtime()+ttl;}
     }
     public static void bind(ImageView image,String id){
+        bind(image,id,null);
+    }
+    public static void bind(ImageView image,String id,String channel){
         SponsorBadge old=views.get(image);
-        if(old!=null && old.video.equals(id)){schedule(0);return;}
+        if(old!=null && old.video.equals(id)){old.channel=channel;schedule(0);return;}
         if(old!=null){image.getOverlay().remove(old);views.remove(image);image.removeOnAttachStateChangeListener(lifecycle);}
         if(id==null || !id.matches("[a-zA-Z0-9_-]{11}"))return;
         SponsorBadge badge=new SponsorBadge(id);
+        badge.channel=channel;
         image.getOverlay().add(badge);
         views.put(image,badge);image.addOnAttachStateChangeListener(lifecycle);
         schedule(100);
@@ -97,11 +102,22 @@ public final class SponsorBadge extends Drawable {
                 base=SponsorServiceOptions.base(view.getContext());exclusive=new SponsorOptions(view.getContext()).on("exclusive");
             }
             SponsorBadge badge=entry.getValue();
+            SponsorProfiles profile=enabled && badge.channel!=null?
+                    new SponsorProfiles(view.getContext(),badge.channel,null):null;
+            if(!enabled || profile!=null && !profile.enabled()){
+                badge.show(view,"");
+                continue;
+            }
             String key=base+":"+badge.video;
             Result cached=cache.get(key);
-            if(enabled && (cached==null || cached.until<now) && pending.size()<2 && now>=cooldown && pending.add(key))
+            if((cached==null || cached.until<now) && pending.size()<2 && now>=cooldown && pending.add(key))
                 fetch(key,badge.video,base);
-            badge.show(view,enabled && cached!=null && (exclusive || !"exclusive_access".equals(cached.label))?cached.label:"");
+            String label=cached!=null?cached.label:"";
+            if("exclusive_access".equals(label)){
+                int choice=profile==null?SponsorProfiles.INHERIT:profile.choice(label);
+                if(choice==SponsorProfiles.IGNORE || choice==SponsorProfiles.INHERIT && !exclusive)label="";
+            }
+            badge.show(view,label);
         }
         if(attached)schedule(800);
     }

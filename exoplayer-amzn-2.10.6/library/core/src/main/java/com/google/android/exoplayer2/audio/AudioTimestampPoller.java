@@ -82,9 +82,13 @@ import java.lang.annotation.RetentionPolicy;
    */
   private static final int INITIALIZING_DURATION_US = 500_000;
 
-  // Recheck a working PCM clock twice a second. Keep slow discovery for unavailable routes.
+  // A speaker can start returning timestamps shortly after the initial 500 ms timeout.
+  // Use the normal PCM cadence briefly before backing off on unsupported routes.
   private static final int PCM_POLL_INTERVAL_US = 500_000;
+  private static final int PCM_DISCOVERY_POLLS = 8;
   private final boolean monitorPcm;
+  private int remainingDiscoveryPolls;
+  private long discoveryDeadlineUs;
   private final @Nullable AudioTimestampV19 audioTimestamp;
 
   private @State int state;
@@ -137,6 +141,11 @@ import java.lang.annotation.RetentionPolicy;
     lastTimestampSampleTimeUs = systemTimeUs;
     long previousFrames = audioTimestamp.getTimestampPositionFrames();
     boolean updatedTimestamp = audioTimestamp.maybeUpdateTimestamp();
+    if (monitorPcm && updatedTimestamp && (state == STATE_INITIALIZING || state == STATE_NO_TIMESTAMP)
+        && audioTimestamp.getTimestampSystemTimeUs() < initializeSystemTimeUs) {
+      // A cached pre-start timestamp is unavailable too. Don't spin at the fast cadence.
+      updatedTimestamp = false;
+    }
     switch (state) {
       case STATE_INITIALIZING:
         if (updatedTimestamp) {
@@ -183,6 +192,14 @@ import java.lang.annotation.RetentionPolicy;
         if (updatedTimestamp) {
           // The audio route may have changed, so reset polling.
           reset();
+        } else if (remainingDiscoveryPolls > 0 && systemTimeUs < discoveryDeadlineUs) {
+          // Extra startup probes must not postpone the normal ten-second check.
+          long remainingUs = discoveryDeadlineUs - systemTimeUs;
+          sampleIntervalUs = --remainingDiscoveryPolls == 0
+              ? remainingUs : Math.min(remainingUs, PCM_POLL_INTERVAL_US);
+        } else {
+          remainingDiscoveryPolls = 0;
+          sampleIntervalUs = SLOW_POLL_INTERVAL_US;
         }
         break;
       case STATE_ERROR:
@@ -272,7 +289,9 @@ import java.lang.annotation.RetentionPolicy;
         sampleIntervalUs = monitorPcm ? PCM_POLL_INTERVAL_US : SLOW_POLL_INTERVAL_US;
         break;
       case STATE_NO_TIMESTAMP:
-        sampleIntervalUs = SLOW_POLL_INTERVAL_US;
+        remainingDiscoveryPolls = monitorPcm && audioTimestamp != null ? PCM_DISCOVERY_POLLS : 0;
+        discoveryDeadlineUs = lastTimestampSampleTimeUs + SLOW_POLL_INTERVAL_US;
+        sampleIntervalUs = remainingDiscoveryPolls > 0 ? PCM_POLL_INTERVAL_US : SLOW_POLL_INTERVAL_US;
         break;
       case STATE_ERROR:
         sampleIntervalUs = ERROR_POLL_INTERVAL_US;

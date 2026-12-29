@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -7,21 +8,36 @@ import android.view.*;
 import android.widget.*;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.google.android.exoplayer2.video.VideoListener;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment;
+import java.util.Collections;
+import java.util.List;
 
 /** Floating output of the existing player. Never create a second decoder or playlist. */
 // Created only in code with required runtime dependencies. No XML inflation.
 @android.annotation.SuppressLint("ViewConstructor")
-final class PhoneMini extends FrameLayout {
+final class PhoneMini extends FrameLayout implements VideoListener {
     private final FrameLayout panel,overlay;
     private boolean revealed,lastPlaying;
     private final TextureView picture;
+    private final Matrix transform=new Matrix();
+    private float videoRatio, fittedRatio;
+    private int fittedWidth,fittedHeight;
     private final LinearLayout controls;
     private final ImageView close,toggle,full;
+    private final TextView rewind,forward;
+    private int seekMs;
     private final View progress;
+    private final PhoneTimeline timeline;
+    private final ValueAnimator advance=new ValueAnimator();
+    private boolean showMarkers;
+    private List<SeekBarSegment> marks=Collections.emptyList();
+    private long markerRevision;
     private final Runnable expand;
     private SimpleExoPlayer engine;
     private PlaybackFragment active;
@@ -29,7 +45,13 @@ final class PhoneMini extends FrameLayout {
     private long lastTap=-1;
     private float tapX,tapY;
     private float downX,downY,originX,originY;
-    private int insetTop,insetBottom;
+    private int insetTop,insetBottom,insetLeft,insetRight;
+    void sideInsets(int start,int end){
+        if(insetLeft==start && insetRight==end)return;
+        insetLeft=start;
+        insetRight=end;
+        requestLayout();
+    }
     private float snapX=Float.NaN,snapY=Float.NaN;
     private final Runnable fade=()->{
         if(active!=null && active.getPlayWhenReady() && !drag && !pip)reveal(false);
@@ -76,13 +98,20 @@ final class PhoneMini extends FrameLayout {
         controls=new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         overlay.addView(controls,new LayoutParams(-1,dp(48),Gravity.BOTTOM));
-        skip(false);
+        rewind=skip(false);
         toggle=button(R.drawable.yt_play,"Play",()->{
             if(active!=null){active.togglePlaybackFromUser();updateControls();reveal(true);}
         });
         controls.addView(toggle,dp(48),dp(46));
-        skip(true);
-        progress=new View(context);progress.setBackgroundColor(PhoneTimeline.RED);progress.setPivotX(0);
+        forward=skip(true);
+        updateSeekLabels();
+        progress=new View(context);
+        timeline=new PhoneTimeline(dp(2),()->marks);
+        progress.setBackground(timeline);
+        // Animate only the played portion. Markers stay anchored to the full track.
+        advance.setDuration(460);
+        advance.setInterpolator(null);
+        advance.addUpdateListener(animation->timeline.setLevel((Integer)animation.getAnimatedValue()));
         LayoutParams bar=new LayoutParams(-1,dp(2),Gravity.BOTTOM);
         panel.addView(progress,bar);
         close=button(R.drawable.phone_mini_close,"Close player",this::stop);
@@ -131,20 +160,32 @@ final class PhoneMini extends FrameLayout {
         b.setOnClickListener(v->click.run());
         return b;
     }
-    private void skip(boolean forward){
+    private void updateSeekLabels(){
+        int ms=PlayerData.instance(getContext()).getSeekIncrementMs();
+        if(seekMs==ms)return;
+        seekMs=ms;
+        String seconds=String.format(java.util.Locale.getDefault(),"%d",ms/1000);
+        rewind.setText(seconds);
+        forward.setText(seconds);
+        String duration=seconds+(ms==1000?" second":" seconds");
+        rewind.setContentDescription("Back "+duration);
+        forward.setContentDescription("Forward "+duration);
+    }
+    private TextView skip(boolean forward){
         TextView b=new TextView(getContext());
-        b.setText(String.format(java.util.Locale.getDefault(),"%d",10));b.setTextSize(11);b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(Color.WHITE);
+        b.setTextSize(11);b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(Color.WHITE);
         b.setGravity(Gravity.CENTER);b.setPadding(0,dp(4),0,0);
         b.setBackgroundResource(forward?R.drawable.phone_mini_forward:R.drawable.phone_mini_rewind);
-        b.setContentDescription(forward?"Forward 10 seconds":"Back 10 seconds");
         PhoneMotion.responsive(b);
         b.setOnClickListener(v->{
             if(active==null || active.getDurationMs()<=0)return;
+            updateSeekLabels();
             active.setPositionMs(Math.max(0,Math.min(active.getDurationMs(),
-                active.getPositionMs()+(forward?10000:-10000))));
+                active.getPositionMs()+(forward?seekMs:-seekMs))));
             updateControls();reveal(true);
         });
         controls.addView(b,dp(46),dp(46));
+        return b;
     }
     private boolean touch(View view,MotionEvent e){
         if(pip)return false;
@@ -155,7 +196,7 @@ final class PhoneMini extends FrameLayout {
             case MotionEvent.ACTION_MOVE:
                 if(!drag && moved(e))claimDrag();
                 if(drag){
-                    view.setX(Math.max(0,Math.min(getWidth()-view.getWidth(),originX+x-downX)));
+                    view.setX(Math.max(insetLeft,Math.min(getWidth()-insetRight-view.getWidth(),originX+x-downX)));
                     view.setY(Math.max(insetTop,Math.min(getHeight()-insetBottom-view.getHeight(),originY+y-downY)));
                 }break;
             case MotionEvent.ACTION_UP:
@@ -168,7 +209,7 @@ final class PhoneMini extends FrameLayout {
                     view.performClick();
                     return true;
                 }
-                left=view.getX()+view.getWidth()/2f<getWidth()/2f;
+                left=view.getX()+view.getWidth()/2f<(insetLeft+getWidth()-insetRight)/2f;
                 top=view.getY()+view.getHeight()/2f<getHeight()/2f;
                 drag=false;snap(true);if(revealed)reveal(true);break;
             case MotionEvent.ACTION_CANCEL:drag=false;snap(true);break;
@@ -176,7 +217,7 @@ final class PhoneMini extends FrameLayout {
         return true;
     }
     private void snap(boolean animate){
-        float x=pip?0:left?dp(8):getWidth()-panel.getWidth()-dp(8);
+        float x=pip?0:cornerX(getWidth(),panel.getWidth());
         float y=pip?0:verticalPosition(getHeight(),panel.getHeight(),insetTop,insetBottom);
         // Layout passes from progress and metadata must not interrupt a corner snap.
         // Cache translations so a relayout in RTL still anchors to the physical corner.
@@ -184,17 +225,23 @@ final class PhoneMini extends FrameLayout {
         if(!animate && tx==snapX && ty==snapY)return;
         snapX=tx;snapY=ty;
         panel.animate().cancel();
-        if(animate && YourTubeMotion.enabled(this))panel.animate().translationX(tx).translationY(ty).setDuration(180).start();
+        if(animate && YourTubeMotion.enabled(this))panel.animate().translationX(tx).translationY(ty)
+                .setDuration(210).setInterpolator(YourTubeMotion.SETTLE).start();
         else {panel.setTranslationX(tx);panel.setTranslationY(ty);}
     }
     private int verticalPosition(int height,int video,int start,int end){
         int preferred=top?start+dp(8):height-end-video-dp(8);
         return Math.max(0,Math.min(preferred,height-video));
     }
+    private int cornerX(int width,int card){
+        int margin=Math.max(0,Math.min(dp(8),(width-insetLeft-insetRight-card)/2));
+        return left?insetLeft+margin:width-insetRight-card-margin;
+    }
     Rect destination(int width,int height,int start,int end){
-        int card=Math.min(dp(270),Math.max(dp(166),Math.round(width*.535f)));
+        int available=Math.max(0,width-insetLeft-insetRight);
+        int card=Math.min(available,Math.min(dp(270),Math.max(dp(166),Math.round(available*.535f))));
         int video=Math.min(height,Math.min(card*9/16,Math.max(dp(82),height-start-end-dp(16))));
-        int x=left?dp(8):width-card-dp(8);
+        int x=cornerX(width,card);
         int y=verticalPosition(height,video,start,end);
         return new Rect(x,y,x+card,y+video);
     }
@@ -218,31 +265,41 @@ final class PhoneMini extends FrameLayout {
         if(!drag)snap(false);
         fit();
     }
-    private void fit(){
-        Format f=engine==null?null:engine.getVideoFormat();
-        int w=picture.getWidth(),h=picture.getHeight();
-        if(f==null || w<=0 || h<=0 || f.width<=0 || f.height<=0)return;
-        float ratio=f.width*(f.pixelWidthHeightRatio>0?f.pixelWidthHeightRatio:1)/f.height;
-        if(f.rotationDegrees==90 || f.rotationDegrees==270)ratio=1/ratio;
-        Matrix matrix=new Matrix();
-        matrix.setScale(Math.min(1,ratio*h/w),Math.min(1,w/(ratio*h)),w/2f,h/2f);
-        picture.setTransform(matrix);
+    // Autoplay can change aspect ratio without changing the engine or the panel bounds.
+    @Override public void onVideoSizeChanged(int width,int height,int rotation,float pixelRatio){
+        if(width<=0 || height<=0)return;
+        float ratio=width*(pixelRatio>0?pixelRatio:1)/height;
+        videoRatio=rotation==90 || rotation==270?1/ratio:ratio;
+        fit();
     }
-    void sync(PlaybackFragment player,Video video,int start,int end){
+    private void fit(){
+        int w=picture.getWidth(),h=picture.getHeight();
+        if(w<=0 || h<=0 || videoRatio<=0)return;
+        if(w==fittedWidth && h==fittedHeight && videoRatio==fittedRatio)return;
+        fittedWidth=w;
+        fittedHeight=h;
+        fittedRatio=videoRatio;
+        transform.setScale(Math.min(1,videoRatio*h/w),Math.min(1,w/(videoRatio*h)),w/2f,h/2f);
+        picture.setTransform(transform);
+    }
+    void sync(PlaybackFragment player,Video video,int start,int end,boolean showMarkers){
         if(player==null || video==null || !player.isEngineBlocked() || !player.isEngineInitialized()){
             hide();return;
         }
         SimpleExoPlayer next=player.phoneEngine();
         if(next==null){hide();return;}
         if(insetTop!=start || insetBottom!=end){insetTop=start;insetBottom=end;requestLayout();}
-        if(engine!=next || picture.getSurfaceTextureListener()==null){
+        this.showMarkers=showMarkers;
+        if(active!=player || engine!=next || picture.getSurfaceTextureListener()==null){
             releaseOutput();
             active=player;engine=next;
             setVisibility(VISIBLE);
+            engine.addVideoListener(this);
+            Format f=engine.getVideoFormat();
+            if(f!=null)onVideoSizeChanged(f.width,f.height,f.rotationDegrees,f.pixelWidthHeightRatio);
             engine.setVideoTextureView(picture);
             reveal(true);
             if(!pip)YourTubeMotion.enter(overlay,0);
-            fit();
         }
         String label="Player controls for "+video.getTitle();
         if(!label.contentEquals(panel.getContentDescription()==null?"":panel.getContentDescription()))panel.setContentDescription(label);
@@ -250,6 +307,7 @@ final class PhoneMini extends FrameLayout {
     }
     private void updateControls(){
         if(active==null)return;
+        updateSeekLabels();
         boolean playing=active.getPlayWhenReady();
         if(lastPlaying!=playing){lastPlaying=playing;reveal(true);}
         String name=playing?"Pause":"Play";
@@ -257,11 +315,27 @@ final class PhoneMini extends FrameLayout {
             toggle.setImageResource(playing?R.drawable.yt_pause:R.drawable.yt_play);
             toggle.setContentDescription(name);
         }
-        long duration=active.getDurationMs();
-        float fraction=duration>0?Math.max(0f,Math.min(1f,(float)active.getPositionMs()/duration)):0;
-        if(playing && fraction>progress.getScaleX() && fraction-progress.getScaleX()<.04f && YourTubeMotion.enabled(this))
-            progress.animate().scaleX(fraction).setDuration(460).start();
-        else {progress.animate().cancel();progress.setScaleX(fraction);}
+        updateProgress(active,playing,showMarkers);
+    }
+    void updateProgress(PlaybackFragment player,boolean playing,boolean showMarkers){
+        long duration=player.getDurationMs();
+        boolean visible=showMarkers && duration>0;
+        List<SeekBarSegment> source=visible?player.timelineMarks():Collections.emptyList();
+        long revision=visible?player.timelineRevision():-1;
+        // Markers can arrive or change while playback is paused at the same level.
+        if(source!=marks || revision!=markerRevision){
+            marks=source;
+            markerRevision=revision;
+            timeline.invalidateSelf();
+        }
+        long position=duration>0?Math.max(0,Math.min(duration,player.getPositionMs())):0;
+        int level=duration>0?(int)(10000d*position/duration):0;
+        advance.cancel();
+        int current=timeline.getLevel();
+        if(playing && !pip && level>current && level-current<400 && YourTubeMotion.enabled(this)){
+            advance.setIntValues(current,level);
+            advance.start();
+        }else timeline.setLevel(level);
     }
     View pictureView(){return picture;}
     void pip(boolean enabled){
@@ -295,7 +369,16 @@ final class PhoneMini extends FrameLayout {
         if(old!=null && old.isEngineInitialized()){old.setPlayWhenReady(false);old.finishReally();}
     }
     private void releaseOutput(){
+        if(engine!=null)engine.removeVideoListener(this);
         if(engine!=null && active!=null && active.phoneEngine()==engine)engine.clearVideoTextureView(picture);
+        if(fittedRatio!=0){
+            transform.reset();
+            picture.setTransform(transform);
+        }
+        videoRatio=fittedRatio=0;
+        advance.cancel();
+        marks=Collections.emptyList();
+        timeline.setLevel(0);
         removeCallbacks(fade);
         engine=null;active=null;
     }
@@ -304,7 +387,6 @@ final class PhoneMini extends FrameLayout {
         lastTap=-1;secondTap=drag=false;
         panel.animate().cancel();
         overlay.animate().cancel();
-        progress.animate().cancel();
         snapX=snapY=Float.NaN;
         releaseOutput();
         setVisibility(GONE);

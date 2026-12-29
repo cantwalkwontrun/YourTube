@@ -20,6 +20,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
 import java.util.Collections;
 import java.lang.reflect.Field;
@@ -147,6 +149,19 @@ public class SettingsSurfaceTest {
         View recycled=grid.getAdapter().getView(0,null,grid);
         android.widget.TextView title=org.robolectric.util.ReflectionHelpers.getField(recycled,"title");
         assertEquals(2,title.getMaxLines());
+        android.widget.LinearLayout details=org.robolectric.util.ReflectionHelpers.getField(recycled,"details");
+        View portrait=details.getChildAt(0), lines=details.getChildAt(1);
+        int width=View.MeasureSpec.makeMeasureSpec(440,View.MeasureSpec.EXACTLY);
+        int height=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+        details.measure(width,height);
+        details.layout(0,0,440,details.getMeasuredHeight());
+        assertTrue(Math.abs(portrait.getTop()+portrait.getBottom()-lines.getTop()-lines.getBottom())<=2);
+        int reserved=details.getHeight();
+        title.setText("Wrapped title\nsecond line");
+        details.measure(width,height);
+        details.layout(0,0,440,details.getMeasuredHeight());
+        assertEquals(lines.getTop(),portrait.getTop());
+        assertEquals(reserved,details.getHeight());
         item.title="Changed";
         grid.getAdapter().getView(0,recycled,grid);
         assertTrue(recycled.getContentDescription().toString().contains("Changed"));
@@ -309,6 +324,33 @@ public class SettingsSurfaceTest {
         assertNotNull(panel.rows.findViewWithTag("Konten und App/Darstellung der Mediathek"));
     }
 
+    @Test @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    public void pauseSettlesBothPanesDuringSidebarReveal() {
+        float scale=android.animation.ValueAnimator.getDurationScale();
+        try {
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(1f);
+            View rail=surface.getChildAt(0),main=surface.getChildAt(1);
+            assertTrue(surface.consume(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_LEFT)));
+            layout(surface);
+            View focused=rail.findFocus();
+            assertNotNull(focused);
+            assertTrue(rail.getTranslationX()!=0f);
+            assertTrue(main.getTranslationX()!=0f);
+            surface.pause();
+            assertEquals(0f,rail.getTranslationX(),0f);
+            assertEquals(0f,main.getTranslationX(),0f);
+            // A live animator would move the panes again on its next frame.
+            org.robolectric.shadows.ShadowLooper.shadowMainLooper().idleFor(64,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(0f,rail.getTranslationX(),0f);
+            assertEquals(0f,main.getTranslationX(),0f);
+            surface.resume();
+            layout(surface);
+            assertSame(focused,surface.findFocus());
+        } finally {
+            org.robolectric.shadows.ShadowValueAnimator.setDurationScale(scale);
+        }
+    }
+
     @Test public void repeatedRailSlidesKeepWidthAndRestoreSelection() {
         View main=surface.getChildAt(1);
         View target=panel.rows.findViewWithTag("Screen and player/Grid size");
@@ -435,6 +477,66 @@ public class SettingsSurfaceTest {
         layout(surface);
         assertTrue(grid.hasFocus());
     }
+    @Test public void sleepTimerSearchRoutesToPlayerAndRestoresTheResult() {
+        panel.query="Sleep timer";
+        panel.refresh();
+        layout(surface);
+        assertNull(panel.rows.findViewWithTag("Accounts and app/General"));
+        View player=panel.rows.findViewWithTag("Viewing/Player settings");
+        assertNotNull(player);
+        assertTrue(player.requestFocus());
+        assertTrue(player.performClick());
+        layout(surface);
+        assertEquals("Player settings/Sleep timer",panel.rows.findFocus().getTag());
+        panel.pages.goBack();
+        assertEquals("Sleep timer",panel.query);
+        assertEquals(player.getTag(),panel.rows.findFocus().getTag());
+    }
+
+    @Test public void removeAllDevicesDefaultsToCancelAndReturnsToItsParent() {
+        assertTrue(panel.rows.findViewWithTag("Queue and casting/YouTube app only").performClick());
+        String parent="YouTube app only/Remove all devices";
+        assertTrue(panel.rows.findViewWithTag(parent).performClick());
+        layout(surface);
+        assertEquals(View.GONE,panel.search.getVisibility());
+        assertEquals("Remove all devices/Cancel",panel.rows.findFocus().getTag());
+        assertTrue(panel.rows.findViewWithTag("Remove all devices/Confirm").requestFocus());
+        returnFromSidebarAfterResume();
+        assertEquals("Remove all devices/Cancel",panel.rows.findFocus().getTag());
+        assertTrue(panel.rows.findFocus().performClick());
+        layout(surface);
+        assertEquals(parent,panel.rows.findFocus().getTag());
+        assertEquals(View.VISIBLE,panel.search.getVisibility());
+    }
+
+    @Test public void remoteControlSwitchReadsTheCurrentLinkStateOnResume() {
+        RemoteControlData remote=RemoteControlData.instance(surface.host);
+        boolean previous=remote.isDeviceLinkEnabled();
+        try {
+            remote.enableDeviceLink(false);
+            assertTrue(panel.rows.findViewWithTag("Queue and casting/YouTube app only").performClick());
+            for (boolean enabled:new boolean[]{false,true}) {
+                // Add device enables linking outside the switch while this page stays open.
+                if (enabled) {
+                    surface.pause();
+                    remote.enableDeviceLink(true);
+                    surface.resume();
+                }
+                layout(surface);
+                View row=panel.rows.findViewWithTag("YouTube app only/Remote control");
+                android.view.accessibility.AccessibilityNodeInfo node=row.createAccessibilityNodeInfo();
+                try {
+                    assertTrue(node.isCheckable());
+                    assertEquals(enabled,node.isChecked());
+                } finally {
+                    node.recycle();
+                }
+            }
+        } finally {
+            remote.enableDeviceLink(previous);
+        }
+    }
+
     @Test public void matchingChildGetsFocusButIsNotActivated() {
         String term="Disable OK button long press";
         panel.query=term;
@@ -701,6 +803,30 @@ public class SettingsSurfaceTest {
             groups++;
         }
         assertEquals(12,groups);
+    }
+
+    @Test public void tvCanUndoShortsSkippingWithoutChangingFrameRateMatching() {
+        PlayerData player=PlayerData.instance(surface.host);
+        boolean playback=player.isSkipShortsEnabled(),afr=player.skipShortsForAfr();
+        try {
+            player.setSkipShortsEnabled(true);
+            player.setSkipShortsForAfr(true);
+            panel.refresh();
+            for(boolean enabled:new boolean[]{true,false}){
+                View row=panel.rows.findViewWithTag("Viewing/Skip Shorts during playback");
+                assertNotNull(row);
+                android.view.accessibility.AccessibilityNodeInfo node=row.createAccessibilityNodeInfo();
+                assertTrue(node.isCheckable());
+                assertEquals(enabled,node.isChecked());
+                node.recycle();
+                assertTrue(row.performClick());
+                assertEquals(!enabled,player.isSkipShortsEnabled());
+                assertTrue(player.skipShortsForAfr());
+            }
+        } finally {
+            player.setSkipShortsEnabled(playback);
+            player.setSkipShortsForAfr(afr);
+        }
     }
 
     @Test public void rememberSpeedReopensWithOnlyTheChosenModeSelected() {

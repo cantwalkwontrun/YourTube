@@ -1,7 +1,10 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.common.utils.PlaybackTime;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.PRESS_FILL;
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUSED_PRESS_FILL;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
 import android.graphics.Color;
@@ -138,8 +141,7 @@ final class YourTubeSurface extends LinearLayout {
         body.animate().cancel();
         if (YourTubeMotion.enabled(body)) {
             body.setAlpha(0f);
-            body.animate().alpha(1f).setDuration(200)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            body.animate().alpha(1f).setDuration(200).setInterpolator(YourTubeMotion.SETTLE).start();
         } else body.setAlpha(1f);
     }
     private ErrorFragmentData homeError;
@@ -341,6 +343,7 @@ final class YourTubeSurface extends LinearLayout {
     }
     void filledFocus(View item, int normal) {
         StateListDrawable fill = new StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_pressed,android.R.attr.state_focused},box(FOCUSED_PRESS_FILL,11,0));
         fill.addState(new int[]{android.R.attr.state_pressed},box(PRESS_FILL,11,0));
         fill.addState(new int[]{android.R.attr.state_focused},box(FOCUS_FILL,11,0));
         fill.addState(new int[]{},box(normal,11,0));
@@ -496,6 +499,7 @@ final class YourTubeSurface extends LinearLayout {
     void pause() {
         cancelReload();
         paused = true;
+        if(rail!=null && main!=null)finishSidebarSlide();
         updateRefreshEdges();
         backDown=false;
         removeCallbacks(redraw);
@@ -504,8 +508,12 @@ final class YourTubeSurface extends LinearLayout {
         if (settings && settingsGroup!=null && !authorisedSettings()) lock();
         removeCallbacks(tick);
     }
+    private boolean showSearchButton() {
+        return !GeneralData.instance(host).isChildModeEnabled() &&
+                MainUIData.instance(host).isTopButtonEnabled(MainUIData.TOP_BUTTON_SEARCH);
+    }
     private boolean showVoiceButton() {
-        return options.voice && !GeneralData.instance(host).isChildModeEnabled() && host.canSpeak();
+        return options.voice && showSearchButton() && host.canSpeak();
     }
     void resume() {
         paused = false;
@@ -521,9 +529,11 @@ final class YourTubeSurface extends LinearLayout {
         int oldGridSize=options.gridSize, oldPanel=options.panel, oldText=options.text, oldMargin=options.margin;
         boolean oldContrast=options.highContrast, oldMotion=options.reduceMotion;
         options.read();
+        updateClockFormat();
         applySidebar();
         if (!settings && (oldGridSize!=options.gridSize || oldPanel!=options.panel || oldText!=options.text || oldMargin!=options.margin ||
-                (voiceButton!=null)!=showVoiceButton() || oldContrast!=options.highContrast || oldMotion!=options.reduceMotion ||
+                (searchTarget!=null)!=showSearchButton() || (voiceButton!=null)!=showVoiceButton() ||
+                oldContrast!=options.highContrast || oldMotion!=options.reduceMotion ||
                 scale!=options.factor(host))) {
             build(false,true);
             makeGrid();
@@ -548,6 +558,12 @@ final class YourTubeSurface extends LinearLayout {
         headerMode.pin(options.pinSidebar);
         if (rail!=null && main!=null) slideSidebar(!options.pinSidebar && !rail.hasFocus());
     }
+    private void finishSidebarSlide() {
+        rail.animate().cancel();
+        main.animate().cancel();
+        rail.setTranslationX(0f);
+        main.setTranslationX(0f);
+    }
     private void slideSidebar(boolean hide) {
         // Offsetting the end margin keeps grid and queue widths fixed throughout a temporary slide.
         LayoutParams contentParams=(LayoutParams)main.getLayoutParams();
@@ -556,7 +572,15 @@ final class YourTubeSurface extends LinearLayout {
             contentParams.setMarginEnd(end);
             main.setLayoutParams(contentParams);
         }
-        if (railHidden==hide) return;
+        if (railHidden==hide) {
+            // A pause or a motion preference change may interrupt a slide without
+            // changing its destination. The layout already has the final margins.
+            if ((rail.getTranslationX()!=0f || main.getTranslationX()!=0f) &&
+                    (paused || !YourTubeMotion.enabled(this))) {
+                finishSidebarSlide();
+            }
+            return;
+        }
         railHidden=hide;
         LayoutParams lp=(LayoutParams)rail.getLayoutParams();
         int old=lp.getMarginStart();
@@ -568,8 +592,8 @@ final class YourTubeSurface extends LinearLayout {
         for (View pane:new View[]{rail,main}) {
             pane.animate().cancel();
             pane.setTranslationX(animate ? pane.getTranslationX()+shift : 0);
-            if (animate) pane.animate().translationX(0).alpha(1).translationY(0)
-                    .setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            if (animate) pane.animate().translationX(0)
+                    .setDuration(210).setInterpolator(YourTubeMotion.SETTLE).start();
         }
     }
     boolean rtl() { return getLayoutDirection()==LAYOUT_DIRECTION_RTL; }
@@ -854,9 +878,11 @@ final class YourTubeSurface extends LinearLayout {
     }
     private void build(boolean prefs) { build(prefs,false); }
     private void build(boolean prefs,boolean keepFeed) {
+        int previous=sectionId;
         leave(keepFeed);
         options.read();
         layoutSurface(prefs);
+        if (previous!=Integer.MIN_VALUE && previous!=sectionId) YourTubeMotion.page(body,0);
     }
     private void layoutSurface(boolean prefs) {
         scale=options.factor(host);
@@ -911,7 +937,7 @@ final class YourTubeSurface extends LinearLayout {
         pos.setMarginStart(glyphInset);
         profileRow.addView(avatar,pos);
         rail.addView(profileRow,MATCH_PARENT,px(80));
-        ScrollView scroll = new ScrollView(host);
+        ScrollView scroll = new MenuScrollView(host);
         LinearLayout menu = line(true);
         scroll.addView(menu);
         rail.addView(scroll, MATCH_PARENT, MATCH_PARENT);
@@ -964,7 +990,7 @@ final class YourTubeSurface extends LinearLayout {
             search.setCompoundDrawablePadding(px(8));
             LayoutParams searchSize = new LayoutParams(WRAP_CONTENT,px(47),.5f);
             searchSize.rightMargin = px(8);
-            boolean searchable=!GeneralData.instance(host).isChildModeEnabled();
+            boolean searchable=showSearchButton();
             if(searchable){top.addView(search,searchSize);searchTarget=search;}
             else searchTarget=null;
             if (searchable && showVoiceButton()) {
@@ -1016,7 +1042,6 @@ final class YourTubeSurface extends LinearLayout {
         main.addView(body,new LayoutParams(MATCH_PARENT,0,1));
         slideSidebar(false);
         currentNav.requestFocus();
-        if (prefs) YourTubeMotion.enter(body,px(5));
     }
     private io.reactivex.disposables.Disposable homeReload;
     private PullIndicator refreshTop;
@@ -1075,7 +1100,7 @@ final class YourTubeSurface extends LinearLayout {
             stopPull();
             if(pending && held>=FeedExposure.HOLD_MS)reloadHome();
             else if(pending && FeedExposure.tap(held)){
-                View target=voiceButton!=null?voiceButton:searchTarget;
+                View target=voiceButton!=null?voiceButton:searchTarget!=null?searchTarget:castLabel;
                 if(target!=null)target.requestFocus();
             }
             return true;
@@ -1232,6 +1257,7 @@ final class YourTubeSurface extends LinearLayout {
             }
         };
         grid.setNumColumns(3);
+        grid.setVerticalScrollBarEnabled(false);
         grid.setPadding(px(9),px(6),px(9),px(6));
         grid.setClipToPadding(false);
         grid.setClipChildren(false);
@@ -1437,6 +1463,7 @@ final class YourTubeSurface extends LinearLayout {
         final ChannelPicture creator = new ChannelPicture(host);
         final TextView badge = label("",15,WHITE,true);
         final TextView title = label("",18,Color.WHITE,true);
+        final CardDetails details = new CardDetails(title);
         final TextView channel = label("",15,options.highContrast ? Color.WHITE : CardMetadata.CHANNEL,false);
         final TextView views = label("",15,options.highContrast?WHITE:CardMetadata.VIEWS,false);
         final CardByline byline=new CardByline(channel,views);
@@ -1465,16 +1492,18 @@ final class YourTubeSurface extends LinearLayout {
             watched.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
             frame.addView(watched,new FrameLayout.LayoutParams(MATCH_PARENT,px(8),Gravity.BOTTOM));
             addView(frame,MATCH_PARENT,px(170));
-            LinearLayout details=new LinearLayout(host);
+            details.setPadding(0,px(6),0,px(2));
             LayoutParams portrait=new LayoutParams(px(36),px(36));
-            portrait.setMargins(px(4),px(8),px(6),0);
+            portrait.setMarginStart(px(4));
+            portrait.setMarginEnd(px(6));
             details.addView(creator,portrait);
             LinearLayout lines=new LinearLayout(host);
             lines.setOrientation(VERTICAL);
-            title.setPadding(px(4),px(6),px(4),0);
-            lines.addView(title,MATCH_PARENT,title.getLineHeight()+px(8));
-            channel.setPadding(px(4),0,0,0);
-            views.setPadding(px(5),0,px(4),0);
+            title.setGravity(Gravity.TOP|Gravity.START);
+            title.setPadding(px(4),0,px(4),0);
+            lines.addView(title,MATCH_PARENT,WRAP_CONTENT);
+            channel.setPaddingRelative(px(4),0,0,0);
+            views.setPaddingRelative(px(5),0,px(4),0);
             lines.addView(byline,MATCH_PARENT,WRAP_CONTENT);
             details.addView(lines,new LayoutParams(0,WRAP_CONTENT,1));
             addView(details,MATCH_PARENT,WRAP_CONTENT);
@@ -1482,12 +1511,12 @@ final class YourTubeSurface extends LinearLayout {
         }
         private void formatLine(TextView line,int count,int pad,boolean scroll){
             TextUtils.TruncateAt mode=scroll && count==1?TextUtils.TruncateAt.MARQUEE:TextUtils.TruncateAt.END;
-            int height=line.getLineHeight()*count+px(pad);
+            int height=line==title?WRAP_CONTENT:line.getLineHeight()*count+px(pad);
             if (line.getMaxLines()==count && line.getEllipsize()==mode && line.getLayoutParams().height==height) return;
             line.setSingleLine(count==1);
             line.setMaxLines(count);
             line.setEllipsize(mode);
-            line.getLayoutParams().height=line.getLineHeight()*count+px(pad);
+            line.getLayoutParams().height=height;
         }
         private int boundRevision = -1;
         private int boundWidth;
@@ -1504,6 +1533,8 @@ final class YourTubeSurface extends LinearLayout {
             formatLine(title,titleLines,8,scroll);
             formatLine(channel,infoLines,3,scroll);
             formatLine(views,1,3,false);
+            // Reserve grid height outside the title so a short title stays beside its byline.
+            details.setMinimumHeight(title.getLineHeight()*titleLines+px(8)+channel.getLayoutParams().height);
             frame.getLayoutParams().height = width*9/16;
             DeArrowData da=DeArrowData.instance(host);
             artwork(photo,v,false);
@@ -1513,6 +1544,10 @@ final class YourTubeSurface extends LinearLayout {
             VerifiedUploader.bind(title,v.isChannel() && v.isAuthorVerified);
             CardMetadata meta = new CardMetadata(v);
             creator.bind(v.hasVideo()?v:null,meta.channel);
+            if (!library && presenter.isHomeSection()) options.verifyHomeCard(v,meta.channel,creator,()->{
+                if (!paused && !settings && grid!=null && presenter.isHomeSection() && source.get(v.videoId)==v)
+                    scheduleHomeRedraw(false);
+            });
             channel.setText(v.hasVideo() ? meta.channel : v.getSecondTitle());
             byline.bind(v.hasVideo()?meta:null);
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
@@ -1665,7 +1700,7 @@ final class YourTubeSurface extends LinearLayout {
         artwork(target,item,false);
     }
     void artwork(ImageView target,Video item,boolean originalOnly) {
-        SponsorBadge.bind(target,item.videoId);
+        SponsorBadge.bind(target,item.videoId,item.channelId);
         String original=item.cardImageUrl;
         if (TextUtils.isEmpty(original) && !TextUtils.isEmpty(item.videoId))
             original="https://i.ytimg.com/vi/"+item.videoId+"/hqdefault.jpg";
@@ -1779,10 +1814,10 @@ final class HomeLayoutPolicy {
     private HomeLayoutPolicy() {}
     private static final java.util.regex.Pattern MINUTES=java.util.regex.Pattern.compile("[0-9]{2,6}:[0-5][0-9]");
     static String runtimeBadge(String badge,long duration) {
-        if (duration>0 && (badge==null || badge.trim().isEmpty())) return time(duration);
+        if (duration>0 && (badge==null || badge.trim().isEmpty())) return PlaybackTime.padded(duration);
         if(badge!=null && MINUTES.matcher(badge).matches()){
             int minutes=Integer.parseInt(badge.substring(0,badge.length()-3));
-            if(minutes>=60)return time(minutes*60000L+Long.parseLong(badge.substring(badge.length()-2))*1000L);
+            if(minutes>=60)return PlaybackTime.padded(minutes*60000L+Long.parseLong(badge.substring(badge.length()-2))*1000L);
         }
         return badge==null ? "" : badge;
     }
@@ -1825,13 +1860,8 @@ final class HomeLayoutPolicy {
         return duration<=0 ? 0 : (int)Math.min(100,100d*Math.max(0L,ms)/duration);
     }
     static String position(long ms,long duration,boolean live) {
-        if (duration<=0) return live ? "Live" : ms<0 ? "—" : time(ms);
-        return time(ms)+" / "+time(duration);
-    }
-    static String time(long ms) {
-        long s = Math.max(0, ms/1000);
-        return s>=3600 ? String.format(Locale.UK,"%d:%02d:%02d",s/3600,s/60%60,s%60)
-                : String.format(Locale.UK,"%02d:%02d",s/60,s%60);
+        if (duration<=0) return live ? "Live" : ms<0 ? "—" : PlaybackTime.padded(ms);
+        return PlaybackTime.padded(ms)+" / "+PlaybackTime.padded(duration);
     }
 }
 

@@ -4,7 +4,6 @@ import androidx.annotation.NonNull;
 
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.youtubeapi.app.AppService;
-import com.liskovsoft.youtubeapi.browse.v1.BrowseService;
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
 import com.liskovsoft.googlecommon.common.locale.LocaleManager;
 import com.liskovsoft.youtubeapi.search.SearchApiHelper;
@@ -106,10 +105,5 @@ public class SearchService {
     @NonNull
     private static AppService getAppService() {
         return AppService.instance();
-    }
-
-    @NonNull
-    private static BrowseService getBrowseService() {
-        return BrowseService.instance();
     }
 }

@@ -12,10 +12,11 @@ import android.widget.LinearLayout;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
 /** Touch controls above the existing decoder surface. All dimensions are local to the video. */
-final class PhonePlayerOverlay extends PhoneVideoFrame {
+class PhonePlayerOverlay extends PhoneVideoFrame {
     private final FrameLayout chrome;
     private final AccessibilityManager accessibility;
     private int centreHeight;
+    private View seekBar;
     private boolean shown, playing, touching;
     private final Runnable hide = () -> {
         if (playing && !touching && (isInTouchMode() || !hasFocus()) && !exploring()) reveal(false);
@@ -36,22 +37,41 @@ final class PhonePlayerOverlay extends PhoneVideoFrame {
 
     void clearControls(){
         chrome.removeAllViews();
+        seekBar=null;
+        centreHeight=0;
         reveal(false);
     }
 
+    FrameLayout castControls(View timeline) {
+        seekBar=timeline;
+        reveal(true);
+        return chrome;
+    }
+
+    View controlsForPull() {
+        chrome.animate().cancel();
+        chrome.setVisibility(shown?VISIBLE:INVISIBLE);
+        chrome.setAlpha(1f);
+        return chrome;
+    }
+
+    static void shadeButton(View button) {
+        GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xcc000000,0x99000000,0});
+        shade.setShape(GradientDrawable.OVAL);
+        shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        shade.setGradientRadius(button.getLayoutParams().width/2f);
+        PhoneMotion.background(button,shade);
+    }
+
     void bind(LinearLayout tools, LinearLayout centre, LinearLayout bottom) {
+        seekBar=bottom.getChildAt(1);
         chrome.removeAllViews();
         centreHeight=0;
         for(int i=0;i<centre.getChildCount();i++){
             View button=centre.getChildAt(i);
             centreHeight=Math.max(centreHeight,button.getLayoutParams().height);
-            if(!button.isClickable()) continue;
-            GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xcc000000,0x99000000,0});
-            shade.setShape(GradientDrawable.OVAL);
-            shade.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-            shade.setGradientRadius(button.getLayoutParams().width/2f);
-            PhoneMotion.background(button,shade);
+            if(button.isClickable())shadeButton(button);
         }
         chrome.addView(tools,new LayoutParams(-1,-2,Gravity.TOP));
         chrome.addView(centre,new LayoutParams(-2,-2,Gravity.CENTER));
@@ -60,13 +80,17 @@ final class PhonePlayerOverlay extends PhoneVideoFrame {
     }
 
     @Override protected void onMeasure(int width,int height){
-        if(chrome.getChildCount()==3 && MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){
+        if(centreHeight>0 && MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){
             // Reserve both 48 dp action rows. Grow the timeline target when space permits.
             float density=getResources().getDisplayMetrics().density;
             int target=Math.round(48*density);
             int available=MeasureSpec.getSize(height)-2*target-centreHeight;
             LinearLayout bottom=(LinearLayout)chrome.getChildAt(2);
             int minTrack=Math.round(22*density);
+            // A short split pane with the queue open can fit one action row and the seek bar.
+            // Restore the shortcuts as soon as there is room for both rows.
+            boolean singleRow=MeasureSpec.getSize(height)<target+centreHeight+minTrack;
+            chrome.getChildAt(0).setVisibility(singleRow?GONE:VISIBLE);
             boolean compact=available<minTrack;
             // In split screen the transport shares a row with the clock and actions.
             LinearLayout transport=(LinearLayout)chrome.getChildAt(1);
@@ -85,13 +109,14 @@ final class PhonePlayerOverlay extends PhoneVideoFrame {
 
     @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
         super.onLayout(changed,left,top,right,bottom);
-        if(chrome.getChildCount()!=3)return;
+        if(centreHeight==0)return;
         // Avoid pushing Next underneath Speed on a short portrait video.
         View centre=chrome.getChildAt(1);
         int ideal=(chrome.getHeight()-centre.getHeight())/2;
         View bottomRow=chrome.getChildAt(2);
         int limit=bottomRow.getTop()-centre.getHeight();
-        int y=Math.max(chrome.getChildAt(0).getBottom(),Math.min(ideal,limit));
+        View tools=chrome.getChildAt(0);
+        int y=Math.max(tools.getVisibility()==GONE?0:tools.getBottom(),Math.min(ideal,limit));
         centre.offsetTopAndBottom(y-centre.getTop());
     }
 
@@ -104,7 +129,7 @@ final class PhonePlayerOverlay extends PhoneVideoFrame {
     void reveal(boolean visible) {
         shown=visible;
         // Fading controls no longer own touches, including the seek bar area.
-        timeline(shown && chrome.getChildCount()==3?((LinearLayout)chrome.getChildAt(2)).getChildAt(1):null);
+        timeline(shown?seekBar:null);
         removeCallbacks(hide);
         setContentDescription(shown?"Hide player controls":"Show player controls");
         chrome.animate().cancel();

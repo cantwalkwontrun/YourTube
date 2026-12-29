@@ -352,7 +352,7 @@ import com.liskovsoft.sharedutils.misc.RoundedBackgroundSpan;
         textTop = parentTop;
       }
     } else {
-      textTop = parentBottom - textHeight - (int) (parentHeight * bottomPaddingFraction);
+      textTop = Math.max(parentTop, parentBottom - textHeight - (int) (parentHeight * bottomPaddingFraction));
     }
 
     // Update the derived drawing variables.

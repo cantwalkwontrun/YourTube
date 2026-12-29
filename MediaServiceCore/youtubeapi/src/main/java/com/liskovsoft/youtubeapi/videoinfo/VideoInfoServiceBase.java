@@ -282,12 +282,6 @@ public abstract class VideoInfoServiceBase {
         return format;
     }
     
-    private AdaptiveVideoFormat getLargestVideo(VideoInfo videoInfo) {
-        AdaptiveVideoFormat format = Helpers.findFirst(videoInfo.getAdaptiveFormats(),
-                item -> MediaFormatUtils.isVideo(item.getMimeType())); // first is largest
-        return format;
-    }
-
     protected static MediaServiceData getData() {
         return MediaServiceData.instance();
     }

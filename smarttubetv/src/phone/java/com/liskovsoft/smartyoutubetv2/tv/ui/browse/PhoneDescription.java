@@ -13,6 +13,7 @@ import android.view.*;
 import android.widget.*;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.TranscriptList;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -30,7 +31,7 @@ final class PhoneDescription {
     private static final int MUTED=0xffaaaaaa, PANEL=0xff272727;
 
     private ScrollView scroll;
-    private PhoneTranscript.Request transcript;
+    private TranscriptList transcript;
     private MediaItemMetadata pending;
     static Dialog show(Activity host,View spacer,Video video,MediaItemMetadata cached,Runnable channel,Runnable subscribe,boolean subscribed){
         if(host.isFinishing() || host.isDestroyed())return null;
@@ -386,7 +387,10 @@ final class PhoneDescription {
             block(button("Show transcript",()->{
                 requests.dispose();
                 pending=null;
-                transcript=PhoneTranscript.show(host,dialog,root,heading,video.videoId,millis->{
+                root.removeView(scroll);
+                transcript=new TranscriptList(host);
+                root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
+                transcript.load(dialog,heading,video.videoId,millis->{
                     if(NearbyLink.casting()){
                         org.json.JSONObject current=NearbyLink.state().optJSONObject("current");
                         if(current!=null && video.videoId.equals(current.optString("id")))NearbyLink.command("seek",null,millis);
@@ -405,13 +409,15 @@ final class PhoneDescription {
             picture.bind(video,video.getAuthor());
             creator.addView(picture,dp(38),dp(38));
             LinearLayout labels=layout(true);
-            labels.setPadding(dp(10),0,dp(6),0);
+            labels.setPaddingRelative(dp(10),0,dp(6),0);
             TextView name=text(video.getAuthor(),14,true);
+            name.setIncludeFontPadding(false);
             VerifiedUploader.bind(name,video.isAuthorVerified || data!=null && data.isAuthorVerified());
             name.setPadding(0,0,0,0);
             labels.addView(name);
             String subscribers=data!=null && !TextUtils.isEmpty(data.getSubscriberCount())?data.getSubscriberCount():video.subscriberCount;
             if(!TextUtils.isEmpty(subscribers)){
+                creator.setGravity(Gravity.TOP);
                 TextView sub=text(subscribers,12,false);
                 sub.setPadding(0,0,0,0);
                 labels.addView(sub);
@@ -424,7 +430,9 @@ final class PhoneDescription {
                 choice.setContentDescription(subscribed?"Subscribed, subscription options":"Subscribe");
                 choice.setBackground(panel(0xff272727,24));
                 choice.setOnClickListener(v->{dialog.dismiss();subscribe.run();});
-                creator.addView(choice,dp(52),dp(48));
+                LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(dp(52),dp(48));
+                action.gravity=Gravity.CENTER_VERTICAL;
+                creator.addView(choice,action);
             }
             block(creator);
             HorizontalScrollView links=new HorizontalScrollView(host);

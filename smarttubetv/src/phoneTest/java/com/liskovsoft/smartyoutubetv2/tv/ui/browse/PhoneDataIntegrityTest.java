@@ -1,7 +1,10 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.mediaserviceinterfaces.data.SponsorSegment;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore;
 import java.io.File;
@@ -116,6 +119,78 @@ public class PhoneDataIntegrityTest {
         assertEquals(1,callbacks[0]);
         assertEquals(0,PhoneDownloads.statusMessage());
         assertEquals(1,meta.length());
+    }
+
+    @Test public void refreshReplacesSkipsForQueuedAndParkedDownloadsOnly() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(app);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(app,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        JSONObject data=new JSONObject().put("scope",owner).put("segments",new JSONArray());
+        Video a=PhoneDownloads.restoreVideo("a1234567890",owner,data);
+        Video b=PhoneDownloads.restoreVideo("b1234567890",owner,data);
+        Video parked=Video.from(b),foreign=Video.from(b),stream=Video.from(b.videoId);
+        foreign.downloadOwner="other";
+        File meta=new File(dir,b.videoId+".json");
+        try(FileWriter out=new FileWriter(meta)){out.write(data.toString());}
+        SponsorSegment skip=PhoneDownloads.readSegment(new JSONObject().put("start",1200).put("end",4800).put("category","sponsor"));
+        MediaItemService api=(MediaItemService)java.lang.reflect.Proxy.newProxyInstance(
+            MediaItemService.class.getClassLoader(),new Class<?>[]{MediaItemService.class},(proxy,method,args)->{
+                if(!method.getName().equals("getSponsorSegments") || !b.videoId.equals(args[0]))throw new IllegalArgumentException();
+                return java.util.Collections.singletonList(skip);
+            });
+        Playlist queue=Playlist.instance();
+        queue.clear();
+        try{
+            queue.replaceUpcoming(stream,java.util.Arrays.asList(parked,foreign));
+            queue.openDownloads(java.util.Arrays.asList(a,b),a);
+            long revision=queue.orderRevision();
+            int[] callbacks={0};
+            PhoneDownloads.refresh(app,Video.from(b),()->callbacks[0]++,()->api);
+            drainDownloads("WORK");
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(1,callbacks[0]);
+            JSONObject committed=PhoneDownloads.readForRecovery(meta);
+            assertNotNull(committed);
+            assertTrue("Refresh did not commit the index",committed.getBoolean("available"));
+            assertEquals(1200,committed.getJSONArray("segments").getJSONObject(0).getLong("start"));
+            assertEquals(revision,queue.orderRevision());
+            assertSame(b,queue.getNext());
+            assertTrue(b.offlineSkipsAvailable);
+            assertEquals(1200,b.offlineSegments.get(0).getStartMs());
+            assertFalse(a.offlineSkipsAvailable);
+            queue.resumeStreamingQueue();
+            assertSame(parked,queue.getNext());
+            assertTrue(parked.offlineSkipsAvailable);
+            assertEquals(4800,parked.offlineSegments.get(0).getEndMs());
+            assertFalse(foreign.offlineSkipsAvailable);
+            assertFalse(stream.offlineSkipsAvailable);
+        }finally{queue.clear();}
+    }
+
+    @Test public void temporaryHttpFailureKeepsTheOriginalRequestUnlessFallbackSucceeds() throws Exception {
+        Application app=RuntimeEnvironment.getApplication();
+        GlobalPreferences.instance(app);
+        String owner=DownloadStore.owner();
+        File dir=DownloadStore.directory(app,owner);
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        Video source=Video.from("r1234567890");
+        PhoneDownloads.persist(dir,source,owner,720,true);
+        File request=new File(dir,source.videoId+".request");
+        byte[] before=java.nio.file.Files.readAllBytes(request.toPath());
+        Video recovered=PhoneDownloads.paused(dir,owner).get(0);
+        PhoneDownloads.Transfer transfer=new PhoneDownloads.Transfer(app,recovered,owner,0);
+        // A permanent failure on another format must not mask a temporary outage.
+        for(int status:new int[]{503,404}){
+            try{transfer.checkResponse(status);fail("Unexpected success");}
+            catch(java.io.IOException expected){}
+        }
+        assertTrue(transfer.pauseOrClearRequest(false,false));
+        assertArrayEquals(before,java.nio.file.Files.readAllBytes(request.toPath()));
+        transfer.checkResponse(200);
+        assertFalse(transfer.pauseOrClearRequest(false,true));
+        assertFalse(request.exists());
     }
 
     @Test public void offlineLaunchPreservesRequestButCleansCompletedPairs() throws Exception {

@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.PRESS_OVERLAY;
+
 import android.app.Activity;
 import android.content.DialogInterface;
 import android.graphics.Color;
@@ -7,12 +9,18 @@ import android.text.TextUtils;
 import android.widget.*;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.misc.WatchLater;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
+import com.liskovsoft.youtubeapi.playlist.PlaylistService;
+import com.liskovsoft.youtubeapi.playlistgroups.PlaylistGroupServiceImpl;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import java.util.*;
@@ -23,6 +31,7 @@ import io.reactivex.schedulers.Schedulers;
 
 /** Saves to the signed-in account independently of the local or cast playback queue. */
 final class PlaylistSave {
+    static final String WATCH_LATER="Save to Watch later";
     private final Activity host;
     // Edits may outlive the sheet. Scope subscriptions to the host view.
     private final io.reactivex.disposables.SerialDisposable edit=new io.reactivex.disposables.SerialDisposable();
@@ -43,6 +52,7 @@ final class PlaylistSave {
         host.getWindow().getDecorView().removeOnAttachStateChangeListener(detach);
     }
     private YourTubeDialog pendingPicker;
+    private final MediaItem firstVideo;
     private final String videoId;
     private final AppPrefs prefs;
     private final MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
@@ -52,6 +62,11 @@ final class PlaylistSave {
 
     // UI requests and their completion handlers run on the main thread.
     private static long nextSave;
+    private static final PlaylistChecks checks=new PlaylistChecks();
+
+    private void confirmed(String id,boolean added,long order){
+        if(active())checks.confirmed(owner,generation,videoId,id,added,order,android.os.SystemClock.elapsedRealtime());
+    }
     private static final Map<String,Long> lastSuccessfulSave=new HashMap<>();
     static boolean rememberSave(String key,long order){
         Long last=lastSuccessfulSave.get(key);
@@ -61,13 +76,23 @@ final class PlaylistSave {
     }
 
     static void open(Activity host,Video video,boolean quick){
-        if(video==null || TextUtils.isEmpty(video.videoId) || GeneralData.instance(host).isChildModeEnabled())return;
-        new PlaylistSave(host,video.videoId).load(quick);
+        open(host,video,quick,null);
     }
 
-    private PlaylistSave(Activity host,String videoId){
+    interface OnEdit { void changed(String playlistId,boolean added); }
+    private OnEdit onEdit;
+
+    static void open(Activity host,Video video,boolean quick,OnEdit onEdit){
+        if(video==null || TextUtils.isEmpty(video.videoId) || GeneralData.instance(host).isChildModeEnabled())return;
+        PlaylistSave save=new PlaylistSave(host,SimpleMediaItem.from(video));
+        save.onEdit=onEdit;
+        save.load(quick);
+    }
+
+    private PlaylistSave(Activity host,MediaItem firstVideo){
         this.host=host;
-        this.videoId=videoId;
+        this.firstVideo=firstVideo;
+        this.videoId=firstVideo.getVideoId();
         prefs=AppPrefs.instance(host);
     }
     private static String account(){
@@ -79,20 +104,76 @@ final class PlaylistSave {
     }
     static void watchLater(Activity host,Video video){
         if(video==null || TextUtils.isEmpty(video.videoId) || GeneralData.instance(host).isChildModeEnabled())return;
-        new PlaylistSave(host,video.videoId).load(true,true);
+        new PlaylistSave(host,SimpleMediaItem.from(video)).load(true,true);
     }
+
+    private static final Set<String> removing=new HashSet<>();
+
+    static boolean ordinaryPlaylist(String id){
+        return id!=null && id.matches("PL[A-Za-z0-9_-]{32}");
+    }
+
+    static boolean localPlaylist(String id){
+        return id!=null && id.length()==12 && PlaylistGroupServiceImpl.findPlaylistGroup(id)!=null;
+    }
+
+    static PlaylistInfo writable(String id,List<PlaylistInfo> remote){
+        if(!ordinaryPlaylist(id) || remote==null)return null;
+        for(PlaylistInfo item:remote){
+            if(item!=null && id.equals(item.getPlaylistId()) && item.isSelected())return item;
+        }
+        return null;
+    }
+
+    static void remove(Activity host,Video video,String id,String title,Scope valid,Runnable removed){
+        PlaylistSave save=new PlaylistSave(host,SimpleMediaItem.from(video));
+        save.scope=()->valid.valid() && AccountsData.instance(host).isPasswordAccepted();
+        if(!save.active())return;
+        String request=save.generation+"/"+save.videoId+"/"+id;
+        if(!removing.add(request))return;
+        long order=++nextSave;
+        save.track(Observable.<Void>defer(()->{
+            if(!save.active())throw new IllegalStateException("Playlist account changed");
+            // A saved public playlist can also appear in the library. Check the actual
+            // server membership before trying to edit it, without consulting the picker cache.
+            if(ordinaryPlaylist(id)){
+                List<PlaylistInfo> remote=new PlaylistService().getPlaylistsInfo(save.videoId);
+                if(remote==null)throw new IllegalStateException("Playlist check unavailable");
+                if(writable(id,remote)==null)throw new IllegalAccessException();
+            }else if(!"WL".equals(id) && !localPlaylist(id))throw new IllegalAccessException();
+            if(!save.active())throw new IllegalStateException("Playlist account changed");
+            return save.removeFrom(id);
+        }).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+                .doFinally(()->{removing.remove(request);save.finished();})
+                .subscribe(ignored->{},error->{
+                    if(save.active())PhoneNotice.show(host,error instanceof IllegalAccessException?
+                            "This playlist can’t be edited here.":"Couldn’t confirm removal from "+title);
+                },()->{
+                    if(!save.active())return;
+                    save.confirmed(id,false,order);
+                    removed.run();
+                    PhoneNotice.show(host,"Removed from "+title);
+                }));
+    }
+
+    private Observable<Void> removeFrom(String id){
+        return "WL".equals(id)?WatchLater.remove(api,videoId,this::active).ignoreElement().toObservable():
+                api.removeFromPlaylistObserve(id,videoId);
+    }
+
     private void load(boolean quick){load(quick,false);}
     private void load(boolean quick,boolean watchLater){
         if(!active())return;
-        YourTubeDialog wait=new YourTubeDialog.Builder(host).setTitle("Save to playlist")
+        YourTubeDialog wait=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("Save to playlist")
             .setView(new LoadingLogo(host)).setNegativeButton("Cancel",null).show();
         Disposable request=api.getPlaylistsInfoObserve(videoId).firstOrError()
             .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
-            .subscribe(items->{
+            .subscribe(remote->{
                 // Dismissal dispatches its listener asynchronously. Ignore a result queued before Cancel.
                 if(!wait.isShowing())return;
                 wait.dismiss();
                 if(!active())return;
+                List<PlaylistInfo> items=checks.forPicker(owner,generation,videoId,remote,android.os.SystemClock.elapsedRealtime());
                 if(quick){
                     PlaylistInfo fallback=null;
                     String last=watchLater?"WL":prefs.getProfileData(key);
@@ -102,9 +183,8 @@ final class PlaylistSave {
                     }
                     if(fallback!=null){
                         String title=fallback.getTitle();
-                        if(fallback.isSelected())saved(title);
-                        else if(watchLater)addWatchLater();
-                        else apply(Collections.singletonList(fallback),title);
+                        if(watchLater)addWatchLater();
+                        else apply(Collections.singletonMap(fallback.getPlaylistId(),true),title);
                         return;
                     }
                 }
@@ -120,28 +200,32 @@ final class PlaylistSave {
 
     private void addWatchLater(){
         if(!active())return;
-        track(Observable.defer(()->active()?api.addToPlaylistObserve("WL",videoId):Observable.<Void>empty()).ignoreElements()
-            .andThen(Observable.defer(()->active()?api.getPlaylistsInfoObserve(videoId):Observable.empty()))
-            .firstOrError().subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
-            .doFinally(this::finished).subscribe(items->{
-                if(!active())return;
-                for(PlaylistInfo item:items){
-                    if("WL".equals(item.getPlaylistId()) && item.isSelected()){saved(item.getTitle());return;}
-                }
-                failed();
-            },error->failed()));
+        long order=++nextSave;
+        track(WatchLater.save(api,videoId,api.addToPlaylistObserve("WL",firstVideo),this::active)
+            .doFinally(this::finished).subscribe(item->{
+                confirmed("WL",true,order);
+                saved(item.getTitle());
+            },error->{
+                if(active())notifyResult("Could not confirm the save. Check Watch later.");
+            }));
     }
     private void choose(List<PlaylistInfo> items){
         LinearLayout rows=new LinearLayout(host);
         rows.setOrientation(LinearLayout.VERTICAL);
-        List<CheckBox> boxes=new ArrayList<>();
+        Map<String,Boolean> changes=new LinkedHashMap<>();
+        boolean mobile="app.yourtube.mobile".equals(host.getPackageName());
+        float unit=host.getResources().getDisplayMetrics().density;
         for(PlaylistInfo item:items){
             CheckBox box=new CheckBox(host);
             box.setText(item.getTitle());
             box.setTextColor(Color.WHITE);
-            float unit=host.getResources().getDisplayMetrics().density;
+            if(mobile){
+                box.setTextSize(16);
+                box.setMaxLines(2);
+                box.setEllipsize(TextUtils.TruncateAt.END);
+            }
             MenuIcons.attach(box,"WL".equals(item.getPlaylistId())?"Watch later":"Open playlist",
-                    Math.round(19*unit),Math.round(10*unit));
+                    Math.round(21*unit),Math.round(14*unit));
             // Keep native CheckBox semantics even on TVs that disable RTL layouts.
             android.graphics.drawable.Drawable icon=box.getCompoundDrawablesRelative()[0];
             box.setButtonDrawable((android.graphics.drawable.Drawable)null);
@@ -149,18 +233,31 @@ final class PlaylistSave {
             int size=Math.round(23*unit);
             check.setBounds(0,0,size,size);
             box.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-            box.setCompoundDrawables(icon,null,check,null);
-            box.setPadding(Math.round(4*unit),0,Math.round(10*unit),0);
+            box.setCompoundDrawablesRelative(icon,null,check,null);
+            box.setCompoundDrawablePadding(Math.round(14*unit));
+            box.setPaddingRelative(Math.round(6*unit),Math.round(6*unit),Math.round(6*unit),Math.round(6*unit));
+            // The trailing drawable can miss state changes before TextView resolves its layout direction.
             box.setChecked(item.isSelected());
-            box.setMinHeight(Math.round(52*host.getResources().getDisplayMetrics().density));
-            box.setOnFocusChangeListener((v,on)->v.setBackgroundColor(on?0xff555555:0));
+            check.setState(box.getDrawableState());
+            box.setOnCheckedChangeListener((button,selected)->{
+                if(check.setState(button.getDrawableState()))button.invalidate();
+                // Checking an existing entry again explicitly re-saves it. Leaving
+                // it checked while editing other lists must preserve its position.
+                if(!selected && !item.isSelected())changes.remove(item.getPlaylistId());
+                else changes.put(item.getPlaylistId(),selected);
+            });
+            box.setMinHeight(Math.round(52*unit));
+            // CompoundButton's default background centres its hotspot when the native indicator is removed.
+            android.graphics.drawable.StateListDrawable feedback=new android.graphics.drawable.StateListDrawable();
+            feedback.addState(new int[]{android.R.attr.state_pressed},new android.graphics.drawable.ColorDrawable(PRESS_OVERLAY));
+            feedback.addState(new int[]{android.R.attr.state_focused},new android.graphics.drawable.ColorDrawable(0xff505050));
+            feedback.addState(new int[0],new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            box.setBackground(feedback);
             rows.addView(box,-1,-2);
-            boxes.add(box);
         }
-        YourTubeDialog picker=new YourTubeDialog.Builder(host).setTitle("Save to playlist").setView(rows)
+        YourTubeDialog picker=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("Save to playlist").setView(rows)
             .setNeutralButton("New playlist",null)
             .setPositiveButton("Done",(d,i)->{
-                List<PlaylistInfo> changes=changes(items,boxes);
                 if(!changes.isEmpty())apply(changes,null);
             }).show();
         // Leave the same rows, focus and scroll position underneath the editor on Cancel or Back.
@@ -168,35 +265,27 @@ final class PlaylistSave {
             if(!active()){picker.dismiss();return;}
             // Keep unsaved edits underneath. Create owns a separate request so that
             // tapping Done in this picker cannot cancel creation, or vice versa.
-            if(changes(items,boxes).isEmpty())create(picker,Collections.emptyList(),null);
+            if(changes.isEmpty())create(picker,Collections.emptyList(),null);
             else{
-                PlaylistSave creation=new PlaylistSave(host,videoId);
+                PlaylistSave creation=new PlaylistSave(host,firstVideo);
                 creation.pendingPicker=picker;
                 creation.create(null,Collections.emptyList(),null);
             }
         });
     }
 
-    private static List<PlaylistInfo> changes(List<PlaylistInfo> items,List<CheckBox> boxes){
-        List<PlaylistInfo> changes=new ArrayList<>();
-        for(int n=0;n<items.size();n++)
-            if(boxes.get(n).isChecked()!=items.get(n).isSelected())changes.add(items.get(n));
-        return changes;
-    }
-
     interface Scope { boolean valid(); }
     private Scope scope=()->true;
 
-    static void createQueue(Activity host,Set<String> unique,Scope valid,Runnable reopenPicker){
-        if(unique.isEmpty() || !valid.valid())return;
-        // Creation seeds the private playlist with the first video. Append only the rest.
-        List<String> remaining=new ArrayList<>(unique);
-        PlaylistSave save=new PlaylistSave(host,remaining.remove(0));
+    static void createQueue(Activity host,Collection<MediaItem> items,Scope valid,Runnable reopenPicker){
+        if(items.isEmpty() || !valid.valid())return;
+        List<MediaItem> queue=new ArrayList<>(items);
+        PlaylistSave save=new PlaylistSave(host,queue.get(0));
         save.scope=valid;
-        save.create(null,remaining,reopenPicker);
+        save.create(null,queue,reopenPicker);
     }
 
-    private void create(YourTubeDialog picker,List<String> remaining,Runnable reopenPicker){
+    private void create(YourTubeDialog picker,List<MediaItem> queue,Runnable reopenPicker){
         if(!active()){
             if(picker!=null)picker.dismiss();
             return;
@@ -205,7 +294,7 @@ final class PlaylistSave {
         name.setHint("Playlist name");
         name.setSingleLine();
         name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(150)});
-        YourTubeDialog editor=new YourTubeDialog.Builder(host).setTitle("New private playlist").setView(name)
+        YourTubeDialog editor=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("New private playlist").setView(name)
             .setNegativeButton("Cancel",null).setPositiveButton("Create",null).show();
         editor.setOnDismissListener(d->{
             if(!active()){
@@ -219,18 +308,20 @@ final class PlaylistSave {
             editor.setOnDismissListener(null);
             editor.dismiss();
             if(picker!=null)picker.dismiss();
-            createPrivate(title,remaining,picker!=null);
+            createPrivate(title,queue,picker!=null);
         });
     }
 
-    private void createPrivate(String title,List<String> remaining,boolean singleVideo){
+    private void createPrivate(String title,List<MediaItem> queue,boolean singleVideo){
         long order=++nextSave;
         track(io.reactivex.Single.fromCallable(()->{
             if(!active())throw new IllegalStateException();
-            String id=com.liskovsoft.youtubeapi.service.YouTubeMediaItemService.instance().createPlaylist(title,videoId);
+            com.liskovsoft.youtubeapi.service.YouTubeMediaItemService service=com.liskovsoft.youtubeapi.service.YouTubeMediaItemService.instance();
+            // The first queue item is already included in the creation request.
+            String id=service.createPlaylist(title,firstVideo);
             if(TextUtils.isEmpty(id))throw new IllegalStateException();
             return id;
-        }).flatMap(id->Observable.fromIterable(remaining)
+        }).flatMap(id->Observable.fromIterable(queue).skip(1)
             .concatMapCompletable(next->{
                 if(!active())return io.reactivex.Completable.error(new IllegalStateException());
                 return api.addToPlaylistObserve(id,next).ignoreElements();
@@ -239,23 +330,31 @@ final class PlaylistSave {
             .subscribe(id->{
                 if(!active())return;
                 if(rememberSave(key,order))prefs.setProfileData(key,id);
+                confirmed(id,true,order);
+                for(MediaItem row:queue)checks.confirmed(owner,generation,row.getVideoId(),id,true,order,android.os.SystemClock.elapsedRealtime());
                 if(singleVideo)saved(title);
                 else notifyResult("Saved to "+title);
             },error->failed()));
     }
 
-    private void apply(List<PlaylistInfo> changes,String quickTitle){
+    private void apply(Map<String,Boolean> changes,String quickTitle){
         if(!active())return;
         long order=++nextSave;
-        track(Observable.fromIterable(changes).concatMap(item->{
+        track(Observable.fromIterable(changes.entrySet()).concatMap(item->{
             if(!active())return Observable.<Void>empty();
-            String id=item.getPlaylistId();
+            String id=item.getKey();
+            boolean add=item.getValue();
             return Observable.defer(()->{
                 if(!active())return Observable.<Void>empty();
-                return item.isSelected()?api.removeFromPlaylistObserve(id,videoId):api.addToPlaylistObserve(id,videoId);
+                if(!add)return removeFrom(id);
+                if("WL".equals(id))return WatchLater.save(api,videoId,api.addToPlaylistObserve(id,firstVideo),this::active)
+                        .ignoreElement().<Void>toObservable();
+                return api.addToPlaylistObserve(id,firstVideo);
             })
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).doOnComplete(()->{
-                    if(active() && !item.isSelected() && rememberSave(key,order))prefs.setProfileData(key,id);
+                    confirmed(id,add,order);
+                    if(active() && onEdit!=null)onEdit.changed(id,add);
+                    if(active() && add && rememberSave(key,order))prefs.setProfileData(key,id);
                 });
         },1).observeOn(AndroidSchedulers.mainThread()).doFinally(this::finished).subscribe(ignored->{},error->failed(),()->{
             if(!active())return;

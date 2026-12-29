@@ -244,7 +244,7 @@ private fun TileItem.getShowMenuCommand() = onLongPressCommand?.showMenuCommand
 internal fun PlaylistItem.getTitle() = title?.getText()
 internal fun PlaylistItem.getPlaylistId() = playlistId
 internal fun PlaylistItem.getThumbnails() = thumbnail ?: thumbnails?.getOrNull(0)
-internal fun PlaylistItem.getBadgeText() = videoCountText?.getText()
+internal fun PlaylistItem.getBadgeText() = videoCountText?.getText()?.takeIf { it.isNotBlank() } ?: videoCountShortText?.getText()
 
 ////////////
 
@@ -362,7 +362,7 @@ internal fun ItemWrapper.getType(): Int {
         return MediaItem.TYPE_PLAYLIST
     if (getRadioItem() != null)
         return MediaItem.TYPE_PLAYLIST
-    if (getVideoItem() != null)
+    if (getVideoItem() != null || getLockupItem()?.contentType == "LOCKUP_CONTENT_TYPE_VIDEO")
         return MediaItem.TYPE_VIDEO
     if (getMusicItem() != null)
         return MediaItem.TYPE_MUSIC

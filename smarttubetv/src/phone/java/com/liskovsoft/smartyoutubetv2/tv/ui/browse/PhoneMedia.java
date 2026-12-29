@@ -74,7 +74,7 @@ final class PhoneMedia extends MediaControllerCompat.Callback {
         if(Build.VERSION.SDK_INT>=26)notifications.createNotificationChannel(
             new NotificationChannel(CHANNEL,"Playback",NotificationManager.IMPORTANCE_LOW));
         open=PendingIntent.getActivity(app,ID,new Intent(app,PlaybackActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),pendingFlags());
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),pendingFlags());
         if(session==null)return;
         session.setSessionActivity(open);
         controls.registerCallback(this);

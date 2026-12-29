@@ -1,4 +1,7 @@
 <resources>
+    <string name="yt_channel_photo">Profilbild von %1$s in voller Größe anzeigen</string>
+    <string name="yt_channel_photo_close">Profilbild schließen</string>
+    <string name="yt_channel_photo_error">Profilbild konnte nicht geladen werden</string>
     <string name="yt_ui_change">"%1$s     Ändern"</string>
     <string name="yt_ui_queue_undo">"%1$s     Rückgängig"</string>
     <string name="yt_ui_category">"↑ ↓  Kategorie      OK  Weiter      Zurück  Editor verlassen"</string>

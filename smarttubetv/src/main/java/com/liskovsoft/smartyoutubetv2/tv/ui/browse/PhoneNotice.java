@@ -85,24 +85,46 @@ public final class PhoneNotice {
         ViewGroup activityRoot=host.findViewById(android.R.id.content);
         if(root!=activityRoot && activityRoot!=null){
             View previous=activityRoot.findViewWithTag("phone.notice");
-            if(previous!=null)activityRoot.removeView(previous);
+            if(previous!=null && (queue || !previous.isClickable()))activityRoot.removeView(previous);
         }
+        // Keep Undo available if a download or playlist request finishes during its timeout.
         View old=root.findViewWithTag("phone.notice");
-        if(old!=null)root.removeView(old);
+        boolean stack=!queue && old!=null && old.isClickable();
+        View secondary=root.findViewWithTag("phone.notice.secondary");
+        if(secondary!=null)root.removeView(secondary);
+        if(!stack && old!=null)root.removeView(old);
         TextView toast=new TextView(host);
-        toast.setTag("phone.notice");toast.setText(text);toast.setTextSize(15);
+        toast.setTag(stack?"phone.notice.secondary":"phone.notice");toast.setText(text);toast.setTextSize(15);
         toast.setGravity(Gravity.CENTER);toast.setMaxWidth(host.getResources().getDisplayMetrics().widthPixels-4*unit);
         toast.setTextColor(style(host,toast,unit));
-        toast.setPadding(unit*2,unit+unit/2,unit*2,unit+unit/2);
-        if(change!=null)toast.setMinHeight(unit*6);
+        // Keep font padding for tall scripts. Two stacked notices share the same short pane.
+        int height=root.getHeight()>0?root.getHeight():host.getResources().getDisplayMetrics().heightPixels;
+        int vertical=height<unit*20?unit:unit+unit/2;
+        toast.setPadding(unit*2,vertical,unit*2,vertical);
+        int line=toast.getLineHeight()+toast.getPaddingTop()+toast.getPaddingBottom();
+        toast.setMinHeight(change!=null?Math.max(line,unit*6):line);
         toast.setElevation(unit/2f);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        // Keep room for text in short split-screen and cast windows.
-        int height=root.getHeight()>0?root.getHeight():host.getResources().getDisplayMetrics().heightPixels;
         lp.bottomMargin=Math.min(unit*(queue?20:13),height/3);
+        if(change!=null)toast.setText(host.getString(queue?R.string.yt_ui_queue_undo:R.string.yt_ui_change,text));
+        if(stack){
+            FrameLayout.LayoutParams action=(FrameLayout.LayoutParams)old.getLayoutParams();
+            int available=Math.max(0,height-root.getPaddingTop()-root.getPaddingBottom());
+            int width=View.MeasureSpec.makeMeasureSpec(Math.max(0,root.getWidth()-root.getPaddingLeft()-root.getPaddingRight()),View.MeasureSpec.AT_MOST);
+            int natural=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+            old.measure(width,natural);
+            toast.measure(width,natural);
+            int offset=old.getMeasuredHeight()+unit;
+            if(action.bottomMargin+offset+toast.getMeasuredHeight()+unit>available){
+                // Split the short pane between its edges so margins don't constrain either label.
+                action.bottomMargin=0;
+                old.setLayoutParams(action);
+                lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+                lp.bottomMargin=0;
+            }else lp.bottomMargin=action.bottomMargin+offset;
+        }
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(change!=null){
-            toast.setText(host.getString(queue?R.string.yt_ui_queue_undo:R.string.yt_ui_change,text));
             toast.setOnClickListener(v->{
                 if(v.getParent()!=root)return;
                 root.removeView(toast);

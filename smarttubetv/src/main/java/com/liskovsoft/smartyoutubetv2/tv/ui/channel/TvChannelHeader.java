@@ -15,7 +15,9 @@ import com.liskovsoft.googleapi.service.YouTubeDataService;
 import com.liskovsoft.googleapi.youtubedata3.impl.ItemMetadata;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.ChannelInfo;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.ChannelPhoto;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.VerifiedUploader;
 
 import io.reactivex.android.schedulers.AndroidSchedulers;
@@ -41,6 +43,7 @@ public final class TvChannelHeader extends LinearLayout {
         page.addView(header, -1, -2);
         host.getLayoutInflater().inflate(layout, page, true);
         host.setContentView(page);
+        YourTubeMotion.page(page,header.dp(22));
         return header;
     }
 
@@ -51,7 +54,14 @@ public final class TvChannelHeader extends LinearLayout {
         setBackgroundColor(0xff0b0c10);
         setPadding(dp(40), dp(12), dp(40), dp(8));
         picture = new ImageView(host);
-        picture.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        picture.setOnFocusChangeListener((v,focused) -> {
+            if (!focused) { v.setBackground(null); return; }
+            android.graphics.drawable.GradientDrawable ring=new android.graphics.drawable.GradientDrawable();
+            ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            ring.setStroke(dp(2),Color.WHITE);
+            v.setBackground(ring);
+        });
+        picture.setPadding(dp(3),dp(3),dp(3),dp(3));
         LayoutParams avatar = new LayoutParams(dp(54), dp(54));
         avatar.setMarginEnd(dp(16));
         addView(picture, avatar);
@@ -59,6 +69,7 @@ public final class TvChannelHeader extends LinearLayout {
         lines.setOrientation(VERTICAL);
         addView(lines, new LayoutParams(0, -2, 1));
         name = line(lines, 21, Color.WHITE);
+        name.setIncludeFontPadding(false);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         stats = line(lines, 14, 0xffd5d5d5);
         description = line(lines, 13, 0xffb5b5b5);
@@ -133,14 +144,14 @@ public final class TvChannelHeader extends LinearLayout {
         String summary = profile == null ? null : profile.getDescription();
         description.setText(summary == null ? null : summary.trim().replaceAll("\\s+", " "));
         description.setVisibility(description.length() == 0 ? GONE : VISIBLE);
+        setGravity(stats.getVisibility() == VISIBLE || description.getVisibility() == VISIBLE
+                ? Gravity.TOP : Gravity.CENTER_VERTICAL);
         String art = profile == null ? null : profile.getBannerUrl();
         Glide.with(getContext()).clear(banner);
         banner.setVisibility(TextUtils.isEmpty(art) ? GONE : VISIBLE);
         if (!TextUtils.isEmpty(art)) Glide.with(getContext()).load(art).centerCrop().into(banner);
-        Glide.with(getContext()).clear(picture);
-        picture.setImageDrawable(null);
         picture.setVisibility(TextUtils.isEmpty(image) ? GONE : VISIBLE);
-        if (!TextUtils.isEmpty(image)) Glide.with(getContext()).load(image).circleCrop().into(picture);
+        ChannelPhoto.bind(picture,image,title);
     }
 
     @Override protected void onDetachedFromWindow() {

@@ -109,7 +109,7 @@ public final class MenuIcons {
             case "add/remove from playlist":return R.drawable.yt_action_append;
             case "select downloads":return R.drawable.yt_action_check;
             case "refresh offline sponsorblock segments":return R.drawable.yt_sponsor;
-            case "save to watch later":case "watch later":case "add to watch later":return R.drawable.yt_action_later;
+            case "save to watch later":case "watch later":return R.drawable.yt_action_later;
             case "filter by upload age":case "filter channel uploads":case "channel rule":return R.drawable.yt_pref_filter;
             case "go to channel":case "open channel":case "open channel uploads":return R.drawable.yt_pref_channels;
             case "sponsorblock for this channel":case "sponsorblock channel profile":
@@ -139,7 +139,7 @@ public final class MenuIcons {
             case "report":return R.drawable.yt_action_report;
             case "new playlist":case "create":return R.drawable.yt_action_add;
             case "new private playlist":return R.drawable.yt_pref_lock;
-            case "save to playlist":case "save video":case "save":return R.drawable.yt_action_save;
+            case "save as playlist":case "save to playlist":case "save video":case "save":return R.drawable.yt_action_save;
             case "cancel":case "close":return R.drawable.yt_action_close;
             case "confirm":case "apply":case "enable rule":case "done":case "ok":return R.drawable.yt_action_check;
             case "no upload limit":return R.drawable.yt_pref_calendar;

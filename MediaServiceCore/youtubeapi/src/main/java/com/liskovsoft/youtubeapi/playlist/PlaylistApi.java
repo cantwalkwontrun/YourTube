@@ -18,8 +18,20 @@ public interface PlaylistApi {
     Call<PlaylistsResult> getPlaylistsInfo(@Body String playlistsInfoQuery);
 
     @Headers("Content-Type: application/json")
+    @POST("https://www.youtube.com/youtubei/v1/playlist/get_add_to_playlist")
+    Call<PlaylistsResult> playlistsForAccount(@retrofit2.http.HeaderMap java.util.Map<String, String> headers, @Body String query);
+
+    @Headers("Content-Type: application/json")
+    @POST("https://www.youtube.com/youtubei/v1/browse")
+    Call<okhttp3.ResponseBody> playlistPage(@retrofit2.http.HeaderMap java.util.Map<String, String> headers, @Body String query);
+
+    @Headers("Content-Type: application/json")
     @POST("https://www.youtube.com/youtubei/v1/browse/edit_playlist")
     Call<ActionResult> editPlaylist(@Body String editPlaylistQuery);
+
+    @Headers("Content-Type: application/json")
+    @POST("https://www.youtube.com/youtubei/v1/browse/edit_playlist")
+    Call<ActionResult> editForAccount(@retrofit2.http.HeaderMap java.util.Map<String, String> headers, @Body String query);
 
     /**
      * Works with foreign playlists

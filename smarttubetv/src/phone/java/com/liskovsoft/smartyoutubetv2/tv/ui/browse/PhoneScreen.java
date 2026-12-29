@@ -1,4 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
+import com.liskovsoft.smartyoutubetv2.common.utils.PlaybackTime;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.app.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
@@ -17,12 +19,15 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.SponsorAccount;
 import android.graphics.*;
 import android.view.*;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
+import com.liskovsoft.mediaserviceinterfaces.data.ChapterItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import android.widget.*;
 import android.text.TextUtils;
 import android.os.*;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -32,6 +37,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.*;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
 import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
@@ -70,18 +76,17 @@ public final class PhoneScreen extends LinearLayout {
     private final PhoneOffline connection;
     private boolean waitingForNetwork;
     private long checkConnectionAt;
-    private final LinearLayout feed, nav, transport;
-    private final HorizontalScrollView navStrip;
+    private final PhoneFeedLayout feed;
+    private final LinearLayout nav, transport;
+    private final HorizontalScrollView navStrip, headerStrip;
     private final QueueDock dock;
     private final LinearLayout queueRows;
     private final ScrollView queueScroll;
     private boolean expanded;
     private boolean holdingQueueRow, queueUpdatePending;
-    private String queueKey="";
-    private long renderedQueueRevision;
-    private boolean renderedRemote;
-    private String queueReceiver;
-    private int pendingQueueOffset=-1;
+    private final PhonePlaybackState controlsState = new PhonePlaybackState();
+    private PhonePlaybackState.Queue renderedQueue;
+    private int pendingQueueOffset=-1,pendingRowHeight;
     private Video queueCurrent;
     private PhoneCastBar castBar;
     private String castCount;
@@ -111,8 +116,13 @@ public final class PhoneScreen extends LinearLayout {
     private PhonePages.Position restore,resizeAnchor;
     private int resizeScroll;
     private String owner;
+    private WatchTime watchTime;
+    private Dialog watchDialog;
+    private PlaybackView reminderPlayer;
+    private Video reminderVideo;
+    private long reminderRevision;
     private int page=-1;
-    private String query="", signature="", filters="";
+    private String query="", filters="";
     private boolean first;
     private View videoSurface;
     private PhonePlayerOverlay spacer;
@@ -126,10 +136,13 @@ public final class PhoneScreen extends LinearLayout {
     private int previousOrientation, previousUi;
     private final Rect insets=new Rect();
     private TextView title, time;
+    private TextView speedButton;
+    private PhoneAutoplay autoplayButton;
+    private boolean syncingAutoplay;
+    private float displayedSpeed;
     private ImageView pause;
-    private SeekBar seek;
-    private Object markerSource;
-    private long markerRevision=Long.MIN_VALUE;
+    private TimelineSeek seek;
+    private ImageView localChapters;
     private long elapsedSecond=-1,durationSecond=-1;
     private String elapsedLabel;
 
@@ -168,6 +181,8 @@ public final class PhoneScreen extends LinearLayout {
                 options.player.effectiveShortcut(GeneralData.instance(host))!=GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK;
     }
     public static boolean leave(Activity host){
+        // Changing focus to the other pane is not a request to collapse this one.
+        if(Build.VERSION.SDK_INT>=24 && host.isInMultiWindowMode() && !host.isInPictureInPictureMode())return false;
         PhoneScreen screen=find(host);
         if(screen!=null && screen.retainingPlayer())return false;
         if(screen!=null && locked(host)){
@@ -260,7 +275,10 @@ public final class PhoneScreen extends LinearLayout {
             PlaybackView player=screen.presenter.getPlayer();
             if(player==null || !player.isEngineInitialized() || !player.isEngineBlocked())return;
             if(screen.homeMode(PlayerData.BACKGROUND_MODE_SOUND))audioOnly(player,true);
-            else player.setPlayWhenReady(false);
+            else {
+                if(player.getVideo()!=null && player.getVideo()==screen.presenter.getVideo())screen.presenter.onPauseClicked();
+                player.setPlayWhenReady(false);
+            }
         }
     }
     private void browse(int target){
@@ -308,7 +326,7 @@ public final class PhoneScreen extends LinearLayout {
             if(screen.page==screen.navigation.page(0) && screen.query.isEmpty())return false;
         }
         screen.rememberPage();
-        screen.display(screen.pages.back(screen.navigation.page(0)));
+        screen.backToPage(screen.navigation.page(0));
         return true;
     }
     private int dp(int n) {return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -316,6 +334,7 @@ public final class PhoneScreen extends LinearLayout {
         private final int slop,threshold;
         private float startX,startY;
         private boolean tracking,wasOpen,claimed,waitingForTop;
+        private float downY;
         private int low,high,current,originHeight;
         private boolean snapTarget;
         private LayoutParams natural;
@@ -363,6 +382,7 @@ public final class PhoneScreen extends LinearLayout {
             snapTarget=open;
             snap=android.animation.ValueAnimator.ofInt(current,open?high:low);
             snap.setDuration(180);
+            snap.setInterpolator(YourTubeMotion.SETTLE);
             snap.addUpdateListener(a->resize((int)a.getAnimatedValue()));
             snap.addListener(new android.animation.AnimatorListenerAdapter(){
                 @Override public void onAnimationEnd(android.animation.Animator animation){finish(open);}
@@ -391,7 +411,8 @@ public final class PhoneScreen extends LinearLayout {
                 claimed=false;
                 wasOpen=isOpen();
                 super.dispatchTouchEvent(event);
-                tracking=canSwipe(event.getY());
+                downY=event.getY();
+                tracking=canSwipe(downY);
                 waitingForTop=wasOpen && !tracking;
                 return true;
             }
@@ -434,7 +455,7 @@ public final class PhoneScreen extends LinearLayout {
             super.dispatchTouchEvent(event);
             // The list consumes the drag up to its first row. Only travel after that
             // point counts towards collapse. A reorder handle keeps its own gesture.
-            if(waitingForTop && action==MotionEvent.ACTION_MOVE && canSwipe(event.getY())){
+            if(waitingForTop && action==MotionEvent.ACTION_MOVE && canSwipe(downY)){
                 waitingForTop=false;
                 tracking=true;
                 startX=event.getRawX();
@@ -479,14 +500,27 @@ public final class PhoneScreen extends LinearLayout {
             return in;
         });
         header=row();
-        LinearLayout top=standardHeader=row();
+        // Keep every action reachable on a narrow cover screen, including the
+        // optional update and profile buttons. On wider screens the logo flexes.
+        LinearLayout top=standardHeader=new LinearLayout(host){
+            @Override protected void onMeasure(int width,int height){
+                if(MeasureSpec.getMode(width)==MeasureSpec.UNSPECIFIED){
+                    int visible=0;
+                    for(int i=0;i<getChildCount();i++)if(getChildAt(i).getVisibility()!=GONE)visible++;
+                    width=MeasureSpec.makeMeasureSpec(visible*dp(48)+dp(44),MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(width,height);
+            }
+        };
+        top.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(a);logo.setImageResource(R.mipmap.yourtube_wordmark);
         logo.setScaleType(ImageView.ScaleType.FIT_START);logo.setPadding(dp(14),dp(10),0,dp(10));
         logo.setContentDescription("YourTube Home");
         // Enter can return keyboard focus to the first button. Keep the wordmark transparent.
         if(Build.VERSION.SDK_INT>=26)logo.setDefaultFocusHighlightEnabled(false);
         logo.setOnFocusChangeListener((v,focused)->{
-            if(YourTubeMotion.enabled(v))v.animate().scaleX(focused?1.045f:1f).scaleY(focused?1.045f:1f).setDuration(120).start();
+            if(YourTubeMotion.enabled(v))v.animate().scaleX(focused?1.035f:1f).scaleY(focused?1.035f:1f)
+                    .setDuration(150).setInterpolator(YourTubeMotion.SETTLE).start();
             else {v.animate().cancel();v.setScaleX(1f);v.setScaleY(1f);}
         });
         PhoneMotion.responsive(logo);logo.setOnClickListener(v->browse(0));
@@ -508,7 +542,11 @@ public final class PhoneScreen extends LinearLayout {
             top.addView(profileShortcut,dp(48),dp(48));
         }
         action(top,R.drawable.yt_settings,"Settings",this::settings);
-        header.addView(top,-1,-1);
+        headerStrip=new HorizontalScrollView(host);
+        headerStrip.setFillViewport(true);
+        headerStrip.setHorizontalScrollBarEnabled(false);
+        headerStrip.addView(top,-2,-1);
+        header.addView(headerStrip,-1,-1);
         addView(header,-1,dp(52));
         LinearLayout content=this;
         if(playback!=null) {
@@ -529,22 +567,39 @@ public final class PhoneScreen extends LinearLayout {
         channelPanel.setVisibility(GONE);
         content.addView(channelPanel,-1,-2);
         scroll=new ScrollView(a){
+            // A wider window can fit more cards than have been inflated. Retry
+            // after the next batch unless the user has scrolled in the meantime.
+            private PhonePages.Position waiting;
+            private int clampedY;
             @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+                if(waiting!=null && waiting==restore && getScrollY()!=clampedY)restore=null;
+                waiting=null;
+                // A height change or new batch can unclamp a previously constrained anchor.
+                if(restore==null && resizeAnchor!=null && resizeScroll==getScrollY() && !first)
+                    restore=resizeAnchor;
                 super.onLayout(changed,l,t,r,b);
                 if(restore!=null && !first){
                     int y=restore.resolve(feed)+(restore.id==null?0:feed.getTop());
                     boolean resizing=restore==resizeAnchor;
-                    restore=null;
                     scrollTo(0,y);
                     if(resizing)resizeScroll=getScrollY();
+                    if(y>getScrollY() && !pendingCards.isEmpty()){
+                        clampedY=getScrollY();
+                        waiting=restore;
+                        prepareMoreCards();
+                    }else restore=null;
                 }
+                scheduleArtwork();
+                prepareEarlierRows();
             }
             @Override protected void onScrollChanged(int x,int y,int oldX,int oldY){
                 super.onScrollChanged(x,y,oldX,oldY);
+                scheduleArtwork();
                 if(y>oldY)prepareMoreCards();
+                else if(y<oldY)prepareEarlierRows();
             }
         };scroll.setBackgroundColor(BG);
-        feed=new PhoneFeedLayout(host);feed.setBackgroundColor(BG);feed.setGravity(Gravity.TOP);
+        feed=new PhoneFeedLayout(host,playback==null);feed.setBackgroundColor(BG);feed.setGravity(Gravity.TOP);
         scroll.setFillViewport(true);
         if(playback==null)scroll.addView(feed,-1,-2);
         else {
@@ -569,12 +624,12 @@ public final class PhoneScreen extends LinearLayout {
                 if(loading!=null)loading.dispose();
                 // Pull at the top supersedes a previous footer retry.
                 if(footer!=null){feed.removeView(footer);footer=null;}
-                retryHomeEnd=false;
+                retryFeedEnd=false;
                 connectionProblem(true);
                 return true;
             }
             public void reload(){refreshHome();}
-            public int tab(){return query.isEmpty()?navigation.index(page):-1;}
+            public int tab(){return !selectingDownloads && query.isEmpty()?navigation.index(page):-1;}
             public int tabCount(){return navigation.size();}
             public void selectTab(int target){show(navigation.page(target),"");}
         }):null;
@@ -600,22 +655,21 @@ public final class PhoneScreen extends LinearLayout {
         dock.setOrientation(VERTICAL);dock.setGravity(Gravity.TOP);
         dock.setVisibility(GONE);
         queueRows=row();queueRows.setOrientation(VERTICAL);
-        queueScroll=new ScrollView(host){
+        queueScroll=new MenuScrollView(host){
             @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
                 // Preserve the visible row, including its fractional offset, as thumbnails resize.
                 View firstRow=queueRows.getChildAt(0);
-                int before=firstRow==null?0:firstRow.getHeight();
-                int offset=getScrollY();
+                boolean refreshed=pendingQueueOffset>=0;
+                int before=refreshed?pendingRowHeight:firstRow==null?0:firstRow.getHeight();
+                int offset=refreshed?pendingQueueOffset:getScrollY();
                 super.onLayout(changed,left,top,right,bottom);
-                if(pendingQueueOffset>=0){
-                    scrollTo(0,pendingQueueOffset);
+                int after=firstRow==null?0:firstRow.getHeight();
+                if(before>0 && after>0 && before!=after)offset=Math.round(offset*(float)after/before);
+                if(refreshed || before!=after)scrollTo(0,offset);
+                if(refreshed){
                     pendingQueueOffset=-1;
                     post(PhoneScreen.this::visibleDetails);
-                    return;
                 }
-                if(firstRow==null)return;
-                int after=firstRow.getHeight();
-                if(before>0 && after>0 && before!=after)scrollTo(0,Math.round(offset*(float)after/before));
             }
             @Override protected void onScrollChanged(int x,int y,int oldX,int oldY){
                 super.onScrollChanged(x,y,oldX,oldY);
@@ -705,26 +759,26 @@ public final class PhoneScreen extends LinearLayout {
     // is too late: the spacer can otherwise keep the previous picture-in-picture height.
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int width=Math.max(0,MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight());
-        if(channelHeader!=null && width>0)channelHeader.fit(width,
-                MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom());
-        if(expanded && width>0 && (measuredQueueWidth!=width || measuredQueueHeight!=queueHeight())){
-            // Resizing a tablet or folding a phone can keep the same queue views alive.
-            measuredQueueWidth=width;
-            int thumbnailWidth=queueThumbWidth(), rowHeight=measuredQueueHeight=queueHeight();
-            for(int i=0;i<queueRows.getChildCount();i++){
-                ViewGroup row=(ViewGroup)queueRows.getChildAt(i);
-                row.getLayoutParams().height=rowHeight;
-                row.getChildAt(1).getLayoutParams().width=thumbnailWidth;
-                row.getChildAt(1).getLayoutParams().height=thumbnailWidth*9/16;
-                row.getChildAt(1).forceLayout();
-                row.forceLayout();
-            }
-            queueRows.forceLayout();
-            queueScroll.forceLayout();
-            dock.forceLayout();
+        int usable=MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom();
+        if(playback!=null){
+            // Below 300 dp the queue, video controls and a tappable row need
+            // the toolbar's space. Restore it on resize or queue dismissal.
+            boolean tight=usable<dp(300) && dock.getVisibility()==VISIBLE && dock.getChildCount()>0;
+            header.setVisibility(!fullScreen && !inPip && (remotePlayer || channelHeader!=null && !tight)?VISIBLE:GONE);
+            transport.setVisibility(channelHeader!=null && !remotePlayer?GONE:VISIBLE);
         }
+        if(channelHeader!=null && width>0){
+            // Keep uploads reachable alongside the player, keyboard or miniplayer.
+            int reserve=playback!=null?dp(176):dp(80);
+            if(getResources().getConfiguration().fontScale>1.3f)reserve+=dp(100);
+            if(searchPanel.getVisibility()==VISIBLE)reserve+=dp(112);
+            channelHeader.fit(width,Math.max(1,usable-reserve));
+        }
+        if(!queueOnCastPage())sizeQueue(width);
+        // A fold can change the column count repeatedly before the window settles.
+        // Retain the original card, even when it moves into the second column.
         if(width>0 && feed.getWidth()>0 && width!=feed.getWidth() && restore==null && !first &&
-                playback==null && page==0 && query.isEmpty() && (scroll.getScrollY()>0 || resizeAnchor!=null)){
+                playback==null && !chatOpen && (scroll.getScrollY()>0 || resizeAnchor!=null)){
             if(resizeAnchor==null || resizeScroll!=scroll.getScrollY())resizeAnchor=capturePosition();
             restore=resizeAnchor;
         }
@@ -733,6 +787,7 @@ public final class PhoneScreen extends LinearLayout {
             int childWidth=MeasureSpec.makeMeasureSpec(Math.max(0,width),MeasureSpec.EXACTLY);
             int top=header.getVisibility()==VISIBLE?dp(52):0;
             int used=top+dp(NAV_HEIGHT_DP);
+            channelPanel.getLayoutParams().height=LayoutParams.WRAP_CONTENT;
             for(int i=0;i<2;i++){
                 View panel=i==0?searchPanel:channelPanel;
                 if(panel.getVisibility()==GONE)continue;
@@ -745,9 +800,29 @@ public final class PhoneScreen extends LinearLayout {
                     typing && room<dp(160)?0:Math.min(height,Math.max(room,Math.min(dp(176),height-used-dp(72))));
             // Two action rows, the centre transport and timeline need 174 dp.
             // On the watch page there is no bottom navigation to reserve.
-            if(!typing && !expanded && !fullScreen && !remotePlayer && nav.getVisibility()==GONE)
-                videoHeight=Math.max(videoHeight,Math.min(dp(176),Math.max(0,height-top-dp(48))));
-            if(expanded && !fullScreen && queueScroll.getParent()==dock && queueScroll.getLayoutParams().height==0){
+            if(channelHeader==null && !typing && !expanded && !fullScreen && !remotePlayer && nav.getVisibility()==GONE){
+                int free=height-top-dp(48);
+                if(!inPip && dock.getVisibility()==VISIBLE && dock.getChildCount()>0){
+                    dock.measure(childWidth,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                    free-=dock.getMeasuredHeight();
+                }
+                videoHeight=Math.min(Math.max(dp(176),videoHeight),Math.max(0,free));
+            }
+            if(channelHeader!=null && !fullScreen && !remotePlayer && !inPip && !typing && !expanded){
+                // The local player has no navigation bar. Give its controls two
+                // rows plus the seek target, leaving room for a collapsed queue.
+                int free=height-used+dp(NAV_HEIGHT_DP);
+                if(dock.getVisibility()==VISIBLE && dock.getChildCount()>0){
+                    dock.measure(childWidth,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                    free-=dock.getMeasuredHeight();
+                }
+                if(free<dp(174)){
+                    free+=channelPanel.getMeasuredHeight();
+                    channelPanel.getLayoutParams().height=0;
+                }
+                videoHeight=Math.min(Math.max(dp(126),videoHeight),Math.max(0,free-dp(48)));
+            }
+            if(expanded && !fullScreen && !queueOnCastPage() && queueScroll.getParent()==dock && queueScroll.getLayoutParams().height==0){
                 int chrome=dock.getPaddingTop()+dock.getPaddingBottom();
                 for(int i=0;i<dock.getChildCount();i++){
                     View child=dock.getChildAt(i);
@@ -757,24 +832,36 @@ public final class PhoneScreen extends LinearLayout {
                     chrome+=(lp.height>=0?lp.height:child.getMeasuredHeight())+lp.topMargin+lp.bottomMargin;
                 }
                 int fixed=used-(nav.getVisibility()==GONE?dp(NAV_HEIGHT_DP):0);
+                if(channelHeader!=null && height-fixed-chrome<dp(174)){
+                    fixed-=channelPanel.getMeasuredHeight();
+                    channelPanel.getLayoutParams().height=0;
+                }
                 int available=Math.max(0,height-fixed-chrome);
-                // In a short split screen allow a partial queue row below the controls.
-                int reserved=Math.min(dp(176),Math.max(0,available-dp(48)));
-                videoHeight=Math.max(reserved,Math.min(videoHeight,available-queueHeight()));
+                // Keep a whole queue row when the two control rows fit. In shorter
+                // panes leave a tappable row and at least one transport row plus seek.
+                int row=Math.max(dp(48),Math.min(queueHeight(),available-dp(126)));
+                // Below this height the expanded queue takes over the pane until collapsed.
+                int roomForPlayer=available<dp(78)+dp(48)?0:available-row;
+                videoHeight=Math.min(roomForPlayer,Math.max(dp(176),videoHeight));
             }
             spacer.getLayoutParams().height=Math.max(0,videoHeight);
             int inset=inPip || fullScreen?0:top+getPaddingTop();
             int size=inPip || fullScreen?LayoutParams.MATCH_PARENT:Math.max(0,videoHeight);
             FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)videoSurface.getLayoutParams();
-            if(params.height!=size || params.topMargin!=inset){
+            int left=inPip || fullScreen?0:getPaddingLeft();
+            int right=inPip || fullScreen?0:getPaddingRight();
+            if(params.height!=size || params.topMargin!=inset || params.leftMargin!=left || params.rightMargin!=right){
                 params.height=size;
                 params.topMargin=inset;
+                params.leftMargin=left;
+                params.rightMargin=right;
                 videoSurface.setLayoutParams(params);
             }
         }
         // The sheet shares height with the header, search, channel bar and transport.
         boolean hideBrowseHeader=false;
         if(playback==null){
+            transport.getLayoutParams().height=LayoutParams.WRAP_CONTENT;
             channelPanel.getLayoutParams().height=LayoutParams.WRAP_CONTENT;
             searchPanel.getLayoutParams().height=LayoutParams.WRAP_CONTENT;
         }
@@ -807,6 +894,12 @@ public final class PhoneScreen extends LinearLayout {
                     remaining+=navStrip.getLayoutParams().height;
                     hideNav=true;
                 }
+                // On a very shallow split screen a second transport can crowd out every row.
+                // The queue close button restores the transport without interrupting playback.
+                if(remaining<dp(48) && transport.getVisibility()==VISIBLE){
+                    remaining+=transport.getMeasuredHeight();
+                    transport.getLayoutParams().height=0;
+                }
                 int bar=header.getLayoutParams().height;
                 hideBrowseHeader=remaining-bar<dp(48);
                 if(!hideBrowseHeader)remaining-=bar;
@@ -814,13 +907,20 @@ public final class PhoneScreen extends LinearLayout {
             int preview=Math.min(dp(36),Math.max(0,remaining-queueHeight()));
             int available=Math.min(MeasureSpec.getSize(heightSpec)/2,Math.max(0,remaining-preview));
             queueScroll.getLayoutParams().height=Math.max(1,Math.min(available,queueHeight()*queueRows.getChildCount()));
-            queueScroll.setVisibility(available<dp(48)?GONE:VISIBLE);
+            queueScroll.setVisibility(available>0?VISIBLE:GONE);
         }
         if(playback==null){
             header.setVisibility(hideBrowseHeader?GONE:VISIBLE);
             showNav(!hideNav);
         }
         super.onMeasure(widthSpec,heightSpec);
+        // On a shallow split screen a wrapped cast bar can use the last
+        // available row. About remains available through the channel menu.
+        if(channelHeader!=null && !expanded && !fullScreen && !inPip && scroll.getMeasuredHeight()<dp(48)
+                && channelPanel.getMeasuredHeight()>0 && (playback==null || remotePlayer || searchPanel.getVisibility()==VISIBLE)){
+            channelPanel.getLayoutParams().height=0;
+            super.onMeasure(widthSpec,heightSpec);
+        }
     }
     static int videoHeight(int width,int height,int bars){
         return Math.max(0,Math.min(width*9/16,Math.max(0,height-bars)));
@@ -833,6 +933,7 @@ public final class PhoneScreen extends LinearLayout {
     private static final String[] TAB_NAMES={"Home","Subscriptions","Playlist","History","","","","Downloads","","","","Shorts","Profile","Trending"};
     private static final int[] TAB_ICONS={R.drawable.phone_tab_home,R.drawable.phone_tab_subs,R.drawable.phone_tab_queue,
             R.drawable.phone_tab_history,0,0,0,R.drawable.phone_tab_downloads,0,0,0,R.drawable.phone_shorts,R.drawable.phone_profile,R.drawable.phone_trending};
+    private int highlightedTab=-1;
     private void tabs() {
         if(profileShortcut!=null){
             boolean show=navigation.index(PhoneTabs.PROFILE)<0 && page!=PhoneTabs.PROFILE;
@@ -843,6 +944,8 @@ public final class PhoneScreen extends LinearLayout {
             }
         }
         nav.removeAllViews();
+        int previous=highlightedTab;
+        highlightedTab=-1;
         int[] filled={R.drawable.phone_tab_home_active,R.drawable.phone_tab_subs_active,R.drawable.phone_tab_queue_active,
             R.drawable.phone_tab_history_active,0,0,0,R.drawable.phone_tab_downloads_active,0,0,0,R.drawable.phone_shorts,R.drawable.phone_profile,R.drawable.phone_trending};
         for(int j=0;j<navigation.size();j++) {
@@ -860,7 +963,10 @@ public final class PhoneScreen extends LinearLayout {
                 icon.setBackground(pill(0xff34353a,16));
                 icon.setPadding(dp(8),dp(4),dp(8),dp(4));
             }
-            if(selected)YourTubeMotion.select(icon);
+            if(selected){
+                highlightedTab=i;
+                if(previous!=-1 && previous!=i)YourTubeMotion.select(icon);
+            }
             else icon.setAlpha(.85f);
             item.addView(icon,dp(highlight?40:24),dp(highlight?32:24));
             item.setContentDescription(TAB_NAMES[i]);
@@ -899,6 +1005,8 @@ public final class PhoneScreen extends LinearLayout {
             return true;
         }
         PhoneDownloads.revokeStaleNotices();
+        closeWatchTime();
+        if(commenter!=null)commenter.dismiss();
         if(lockPanel!=null)return true;
         if(remoteCard!=null)remoteCard.dismiss();
         if(castPage!=null)castPage.dismiss();
@@ -933,6 +1041,8 @@ public final class PhoneScreen extends LinearLayout {
     private boolean ownerChanged(){
         String active=sessionOwner();
         if(Objects.equals(owner,active))return false;
+        closeWatchTime();
+        if(commenter!=null)commenter.dismiss();
         NearbyLink.stop();
         clearPreview();
         if(settingsPages!=null)settingsPages.dismiss();
@@ -948,7 +1058,7 @@ public final class PhoneScreen extends LinearLayout {
             previous.finishReally();
         }
         Playlist.instance().clear();
-        signature="";
+        controlsState.invalidate();
         owner=active;
         if(profileShortcut!=null){Glide.with(host.getApplicationContext()).clear(profileShortcut);profileBound=false;}
         navigation=new PhoneTabs(read("tabs",""));
@@ -983,7 +1093,16 @@ public final class PhoneScreen extends LinearLayout {
     private void display(PhonePages.Page destination){display(destination,false);}
     private void display(PhonePages.Page destination,boolean retry){display(destination,retry,retry);}
     private void display(PhonePages.Page destination,boolean retry,boolean reloadHistory){
+        display(destination,retry,reloadHistory,false);
+    }
+    private void backToPage(int fallback){
+        display(pages.back(fallback),false,false,true);
+    }
+    private void display(PhonePages.Page destination,boolean retry,boolean reloadHistory,boolean returning){
         if(checkLock())return;
+        boolean changed=page!=-1 && (page!=destination.number || !TextUtils.equals(query,destination.query));
+        boolean topLevel=destination.tab() && navigation.index(destination.number)>=0 && !pages.hasParent();
+        resizeAnchor=null;
         if(expanded)expandQueue(false);
         int target=destination.number;
         if(target==1)destination.refreshSubscriptions(subscriptionRevision());
@@ -999,14 +1118,16 @@ public final class PhoneScreen extends LinearLayout {
         transfers.clear();
         selectedDownloads.clear();
         selectingDownloads=false;
-        downloadCast=null;
+        toolbarCast=null;
         // Reconnecting must not destroy text being edited above the same feed.
         if(!retry || (searchInput!=null && channelStrip!=null && searchInput.getTag()==channelStrip))closeSearch(false);
         if(chatOpen)closeChat(false);
         chatOpen=false;page=target;query=q;tabs();options.read();readCardOptions();filters=options.loadedFilters();
-        downloadsToolbar();
-        boolean guestHistory=historyPage() && !YouTubeServiceManager.instance().getSignInService().isSigned();
-        if(searchInput==null && searchPage() && !guestHistory)openSearch();
+        if(destination.channel!=null)channelToolbar(destination);
+        else downloadsToolbar();
+        boolean searchable=searchPage();
+        boolean guestHistory=historyPage() && !searchable;
+        if(searchInput==null && searchable)openSearch();
         hideChannels();
         if(page==1)showChannels(destination);
         if(destination.channel!=null){
@@ -1018,10 +1139,18 @@ public final class PhoneScreen extends LinearLayout {
             channelSubscription(destination);
         }
         if(page==6)playlistNavigation(destination.playlist);
+        if(changed && !retry){
+            int distance=returning?-dp(28):topLevel?0:dp(32);
+            // HomePull's child handles the finger drag. Keep the player and navigation stationary.
+            YourTubeMotion.page(pull==null?scroll:pull,distance);
+            if(channelPanel.getVisibility()==VISIBLE)YourTubeMotion.page(channelPanel,distance);
+        }
         if(loading!=null) loading.dispose();
         branding.dispose();
         resetCards();
-        feed.removeAllViews();scroll.scrollTo(0,0);videos.clear();ids.clear();first=true;
+        scroll.scrollTo(0,0);
+        scroll.fling(0);
+        feed.removeAllViews();videos.clear();ids.clear();first=true;
         transfer=null;
         if(page==2 || page==PhonePages.PLAYLIST_RESULTS){
             // The loading logo cannot restore the saved list offset.
@@ -1060,11 +1189,14 @@ public final class PhoneScreen extends LinearLayout {
         }else{
             if(PhoneOffline.disconnected(host)){connectionProblem(true);return;}
             feed.setGravity(channelHeader==null?Gravity.CENTER:Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-            feed.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),dp(64),dp(64));
+            feed.addView(new LoadingLogo(host),dp(64),dp(64));
         }
         com.liskovsoft.mediaserviceinterfaces.ContentService api=YouTubeServiceManager.instance().getContentService();
         Observable<List<MediaGroup>> source=target==PhonePages.UPLOADS?api.getGroupObserve(q).map(Collections::singletonList):
-            target==6 && destination.playlist!=null?api.getChannelObserve(destination.playlist):target==4?channelSource(api,destination):!q.isEmpty()?api.getSearchObserve(q):
+            target==6 && destination.playlist!=null?
+                (TextUtils.isEmpty(destination.playlist.getChannelId()) && !TextUtils.isEmpty(destination.playlist.getReloadPageKey())?
+                    api.getGroupObserve(destination.playlist).map(Collections::singletonList):api.getChannelObserve(destination.playlist)):
+            target==4?channelSource(api,destination):!q.isEmpty()?api.getSearchObserve(q):
             target==PhoneTabs.SHORTS?api.getShortsObserve().map(Collections::singletonList):
             target==PhoneTabs.TRENDING?api.getTrendingObserve():
             target==1?api.getSubscriptionsObserve().map(Collections::singletonList):
@@ -1080,17 +1212,18 @@ public final class PhoneScreen extends LinearLayout {
                 if(destination!=pages.current || !owner.equals(sessionOwner()))return;
                 if(!received[0]){
                     // Channel sections arrive independently. Do not wait for the final section to render.
-                    updateFeed(groups,cached);
+                    if(!updateFeed(groups,cached))return;
                     resolveSubscriptionChannel(destination);
                     received[0]=!videos.isEmpty() || !destination.feed.cursors.isEmpty();
                     return;
                 }
                 int oldCount=videos.size();
-                boolean changedShelf=false;
+                PhoneFeed.Merge incoming=merge(videos,ids);
                 for(MediaGroup group:groups){
-                    changedShelf|=collectPage(group,videos,ids);
+                    incoming.collect(group);
                     destination.feed.offer(group);
                 }
+                boolean changedShelf=!incoming.replaced.isEmpty();
                 if(!changedShelf && oldCount!=videos.size() && homeFeed() && !first && restore==null){
                     // Initial Home can deliver several small shelves. Keep bound views and
                     // their requests alive, and schedule only the new cards within this page.
@@ -1111,7 +1244,7 @@ public final class PhoneScreen extends LinearLayout {
                 boolean offline=PhoneOffline.disconnected(host);
                 if(offline || ConnectionFailure.isNetwork(error) || (first && page==0 && query.isEmpty()))connectionProblem(offline);
                 else if(!cached)empty();
-                if(homeFeed() && !first && !offline)prepareMoreCards();
+                if(scrollingFeed() && !first && !offline)prepareMoreCards();
             },()->{
                 if(destination!=pages.current || !owner.equals(sessionOwner()))return;
                 if(PhoneOffline.disconnected(host))connectionProblem(true);
@@ -1122,7 +1255,7 @@ public final class PhoneScreen extends LinearLayout {
                     feed.addView(label("No public videos found for this channel.",15,INK));
                     button(feed,"Refresh",this::retryFeed);
                 }else if(!cached && !received[0])empty();
-                else if(homeFeed())prepareMoreCards();
+                else if(scrollingFeed())prepareMoreCards();
             });
     }
 
@@ -1151,53 +1284,30 @@ public final class PhoneScreen extends LinearLayout {
         if(PhoneOffline.disconnected(host)){connectionProblem(true);return;}
         PhoneDownloads.initialise(host);
         // Keep the pending retry until refreshHome or display actually starts.
-        if(!first && page==0 && query.isEmpty() && pull!=null){
-            if(retryHomeEnd)extendHome();
+        if(playlistFeed() && retryFeedEnd)extendFeed();
+        else if(!first && page==0 && query.isEmpty() && pull!=null){
+            if(retryFeedEnd)extendFeed();
             else if(loading==null || loading.isDisposed())refreshHome();
         }else{
             rememberPage();
             display(pages.current,true);
         }
     }
-    private boolean collectPage(MediaGroup group,List<Video> out,Set<String> seen){
-        return collect(group,out,seen,page==0 && query.isEmpty()?options:null);
+    private PhoneFeed.Merge merge(List<Video> out,Set<String> seen){
+        return new PhoneFeed.Merge(out,seen,page==0 && query.isEmpty()?options:null);
     }
-    private static boolean collect(MediaGroup group,List<Video> out,Set<String> seen,FeedOptions options){
-        if(group==null || group.getMediaItems()==null)return false;
-        long now=System.currentTimeMillis();
-        boolean replaced=false;
-        for(MediaItem item:group.getMediaItems()){
-            if(item==null || TextUtils.isEmpty(item.getVideoId()))continue;
-            Video video=Video.from(item);
-            if(!video.hasVideo())continue;
-            video.homeShelfTitle=group.getTitle();
-            if(seen.add(video.videoId))out.add(video);
-            else if(options!=null && !video.isUnplayable && options.accept(video,now)){
-                // A hidden shelf can precede the same ID in ordinary recommendations.
-                for(int i=0;i<out.size();i++){
-                    Video old=out.get(i);
-                    if(!video.videoId.equals(old.videoId))continue;
-                    if(old.isUnplayable || !options.accept(old,now)){
-                        out.set(i,video);
-                        replaced=true;
-                    }
-                    break;
-                }
-            }
-        }
-        return replaced;
-    }
-    private void updateFeed(List<MediaGroup> groups,boolean preserve){
+    private boolean updateFeed(List<MediaGroup> groups,boolean preserve){
         List<Video> replacement=new ArrayList<>();
         Set<String> seen=new HashSet<>();
-        for(MediaGroup group:groups)collectPage(group,replacement,seen);
+        PhoneFeed.Merge incoming=merge(replacement,seen);
+        for(MediaGroup group:groups)incoming.collect(group);
         if(!videos.isEmpty()){
-            if(replacement.isEmpty() && page!=1)return;
+            if(replacement.isEmpty() && page!=1)return false;
             if(preserve && page==0 && query.isEmpty()){
                 long now=System.currentTimeMillis();
                 boolean eligible=false;
                 for(Video v:replacement)if(!v.isUnplayable && options.accept(v,now)){eligible=true;break;}
-                if(!eligible)return;
+                if(!eligible)return false;
             }
         }
         PhoneFeed window=pages.current.feed;
@@ -1210,18 +1320,7 @@ public final class PhoneScreen extends LinearLayout {
             if(scroll.getScrollY()>0 && restore==null)restore=capturePosition();
             // Preserve already loaded continuations and the visible row while refreshing the head.
             if(window.start>0 || restore!=null || window.extended){
-                long now=System.currentTimeMillis();
-                for(Video old:videos){
-                    if(seen.add(old.videoId))replacement.add(old);
-                    else if(page==0 && query.isEmpty() && !old.isUnplayable && options.accept(old,now)){
-                        for(int i=0;i<replacement.size();i++){
-                            Video fresh=replacement.get(i);
-                            if(!old.videoId.equals(fresh.videoId))continue;
-                            if(fresh.isUnplayable || !options.accept(fresh,now))replacement.set(i,old);
-                            break;
-                        }
-                    }
-                }
+                for(Video old:videos)incoming.add(old);
             }else window.reset();
         }else{
             window.reset();
@@ -1233,6 +1332,7 @@ public final class PhoneScreen extends LinearLayout {
         videos.clear();videos.addAll(replacement);
         ids.clear();ids.addAll(seen);
         renderWindow();
+        return true;
     }
     private PhoneChannelHeader channelHeader;
     private Disposable channelStatus;
@@ -1240,12 +1340,23 @@ public final class PhoneScreen extends LinearLayout {
     // identity as Go to channel, skipping any guest appearances in the uploads list.
     private void resolveSubscriptionChannel(PhonePages.Page destination){
         PhoneChannelHeader.Data data=destination.channel;
-        if(data==null || !data.fromSubscriptions || data.videoId!=null)return;
+        if(data==null || data.videoId!=null || channelHeader==null)return;
+        // A chip can be unsubscribed before the uploads arrive. Don't replace
+        // its identity or dispose the write to start a metadata lookup.
+        if(channelHeader.changingSubscription())return;
+        boolean known=data.id!=null && data.id.startsWith("UC");
         Video fallback=null;
         for(Video upload:videos){
             if(TextUtils.isEmpty(upload.videoId))continue;
+            // A commenter has no source video. Only use an upload from that exact channel.
+            if(!data.fromSubscriptions && (!known || !data.id.equals(upload.channelId)))continue;
+            if(known && !TextUtils.isEmpty(upload.channelId)){
+                if(!data.id.equals(upload.channelId))continue;
+                fallback=upload;
+                break;
+            }
             if(fallback==null)fallback=upload;
-            if(!data.name.equalsIgnoreCase(upload.getAuthor()))continue;
+            if(TextUtils.isEmpty(data.name) || !data.name.equalsIgnoreCase(upload.getAuthor()))continue;
             fallback=upload;
             if(!TextUtils.isEmpty(upload.channelId) && upload.channelId.startsWith("UC") &&
                     !upload.channelId.equals(data.id)){
@@ -1263,7 +1374,7 @@ public final class PhoneScreen extends LinearLayout {
 
     private void channelSubscription(PhonePages.Page destination){
         PhoneChannelHeader.Data data=destination.channel;
-        if(channelHeader==null || data==null || PhoneOffline.disconnected(host))return;
+        if(channelHeader==null || channelHeader.changingSubscription() || data==null || PhoneOffline.disconnected(host))return;
         if(data.fromSubscriptions && data.id!=null && data.id.startsWith("UC") &&
                 channelsRevision==subscriptionRevision())bindSubscription(destination,true);
         if(TextUtils.isEmpty(data.videoId) || destination.channelSourceId().startsWith("video:"))return;
@@ -1276,9 +1387,10 @@ public final class PhoneScreen extends LinearLayout {
                 String id=item.getChannelId();
                 if(TextUtils.isEmpty(id) || !id.startsWith("UC"))return;
                 if(!id.equals(data.id)){
+                    if(data.id!=null && data.id.startsWith("UC"))return;
                     if(data.fromSubscriptions){
-                        if(!data.name.equalsIgnoreCase(item.getAuthor()))return;
-                    }else if(data.id!=null && data.id.startsWith("UC"))return;
+                        if(TextUtils.isEmpty(data.name) || !data.name.equalsIgnoreCase(item.getAuthor()))return;
+                    }
                     if(channelRequest!=null)channelRequest.dispose();
                     data.profile=null;
                     data.id=id;
@@ -1296,19 +1408,27 @@ public final class PhoneScreen extends LinearLayout {
         if(GeneralData.instance(host).isChildModeEnabled() ||
                 !YouTubeServiceManager.instance().getSignInService().isSigned())return;
         PhoneChannelHeader.Data data=destination.channel;
-        channelHeader.subscription(subscribed,v->menu(data.name,new String[]{subscribed?"Unsubscribe":"Subscribe","Cancel"},choice->{
-            if(choice!=0 || destination!=pages.current || !owner.equals(sessionOwner()) ||
-                    channelHeader==null || GeneralData.instance(host).isChildModeEnabled())return;
+        String channelId=data.id;
+        PhoneChannelHeader bound=channelHeader;
+        bound.subscription(subscribed,v->menu(data.name,new String[]{subscribed?"Unsubscribe":"Subscribe","Cancel"},choice->{
+            if(choice!=0 || destination!=pages.current || !owner.equals(sessionOwner()) || bound!=channelHeader ||
+                    TextUtils.isEmpty(channelId) || !channelId.equals(data.id) || !bound.canChangeSubscription(subscribed) ||
+                    GeneralData.instance(host).isChildModeEnabled() || !YouTubeServiceManager.instance().getSignInService().isSigned())return;
             if(channelStatus!=null)channelStatus.dispose();
             v.setEnabled(false);
             com.liskovsoft.mediaserviceinterfaces.MediaItemService service=YouTubeServiceManager.instance().getMediaItemService();
-            channelStatus=(subscribed?service.unsubscribeObserve(data.id):service.subscribeObserve(data.id))
+            channelStatus=(subscribed?service.unsubscribeObserve(channelId):service.subscribeObserve(channelId))
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
-                .subscribe(ignore->{},error->{v.setEnabled(true);notice("Couldn’t update subscription");},()->{
+                .subscribe(ignore->{},error->{
+                    v.setEnabled(true);
+                    notice("Couldn’t update subscription");
+                    if(bound==channelHeader && destination==pages.current)resolveSubscriptionChannel(destination);
+                },()->{
                     v.setEnabled(true);
                     channelsRevision=-1;
                     bindSubscription(destination,!subscribed);
+                    if(bound==channelHeader && destination==pages.current)resolveSubscriptionChannel(destination);
                 });
         }));
     }
@@ -1375,7 +1495,8 @@ public final class PhoneScreen extends LinearLayout {
                 if(PhoneOffline.disconnected(host)){connectionProblem(true);return;}
                 List<Video> replacement=new ArrayList<>();
                 Set<String> seen=new HashSet<>();
-                for(MediaGroup group:batch.groups)collectPage(group,replacement,seen);
+                PhoneFeed.Merge incoming=merge(replacement,seen);
+                for(MediaGroup group:batch.groups)incoming.collect(group);
                 long now=System.currentTimeMillis();
                 boolean eligible=batch.hasRecommendation((shelf,item)->{
                     Video video=Video.from(item);
@@ -1417,9 +1538,9 @@ public final class PhoneScreen extends LinearLayout {
         if(renderers.isEmpty() || (!originals && !da.isDeArrowEnabled()))return;
         com.liskovsoft.mediaserviceinterfaces.MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
         io.reactivex.disposables.CompositeDisposable batch=new io.reactivex.disposables.CompositeDisposable();
-        branding.add(pages.current.feed.start,homeEnd,batch);
+        branding.add(pages.current.feed.start,renderedEnd,batch);
         if(originals){
-            List<Video> window=visibleFeed.subList(start,homeEnd);
+            List<Video> window=visibleFeed.subList(start,renderedEnd);
             batch.add(PhoneFeed.originalTitles(api,window)
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .subscribe(result->{
@@ -1432,7 +1553,7 @@ public final class PhoneScreen extends LinearLayout {
         }
         if(!da.isDeArrowEnabled())return;
         Map<String,Video> batchVideos=new LinkedHashMap<>();
-        for(int i=start;i<homeEnd;i++){
+        for(int i=start;i<renderedEnd;i++){
             Video video=visibleFeed.get(i);
             batchVideos.put(video.videoId,video);
         }
@@ -1468,6 +1589,18 @@ public final class PhoneScreen extends LinearLayout {
         if(page==0 && query.isEmpty())button(feed,"Home filters",this::filtersMenu);
     }
     private final List<Video> visibleFeed=new ArrayList<>();
+    private final Runnable refilterHome=()->{
+        if(homeFeed() && isAttachedToWindow() && owner.equals(sessionOwner()))redraw();
+    };
+    private void verifyHomeCard(Video video,String channel,ChannelPicture avatar){
+        if(!homeFeed())return;
+        PhonePages.Page source=pages.current;
+        options.verifyHomeCard(video,channel,avatar,()->{
+            if(!homeFeed() || pages.current!=source || !isAttachedToWindow())return;
+            removeCallbacks(refilterHome);
+            postOnAnimation(refilterHome);
+        });
+    }
     private View footer;
     private boolean visibleInWindow(Video video,long now,Map<String,VideoStateService.State> history){
         return page!=0 || !query.isEmpty() || ((playback==null || !video.videoId.equals(watchId)) && options.accept(video,now,history));
@@ -1488,20 +1621,25 @@ public final class PhoneScreen extends LinearLayout {
             visibleFeed.add(video);
         }
         PhoneFeed window=pages.current.feed;
-        int columns=playback==null && page==0 && query.isEmpty() && !flag("compact")
-                ?Math.max(1,feed.getWidth()/Math.max(1,dp(360))):1;
-        window.position(visibleFeed.size(),anchor,columns);
-        if(visibleFeed.isEmpty())empty();
+        int columns=playback==null?feed.columnsForWidth(feed.getWidth()):1;
+        // Scrolling feeds trim complete grid rows so the columns stay aligned.
+        window.position(visibleFeed.size(),anchor,scrollingFeed()?columns:1);
+        if(visibleFeed.isEmpty()){
+            if(playlistFeed() && !window.cursors.isEmpty()){
+                restore=null;
+                feed.setGravity(Gravity.TOP);
+            }else empty();
+        }
         else{
             first=false;
             feed.setGravity(Gravity.TOP);
             compactCards=playback!=null && !remotePlayer || flag("compact") || page!=0 || !query.isEmpty();
-            if(window.start>0)button(feed,"Previous videos",()->moveWindow(-1));
+            if(window.start>0 && !playlistFeed())button(feed,"Previous videos",()->moveWindow(-1));
             // The saved row needs content below it before ScrollView clamps its offset.
-            int origin=homeFeed()?Math.max(window.start,anchor):window.start;
-            homeEnd=PhoneFeed.homeEnd(origin,visibleFeed.size());
-            int eagerEnd=PhoneFeed.eagerEnd(window.start,anchor,restore!=null && restore.y>0,compactCards,columns,homeEnd);
-            for(int i=window.start;i<homeEnd;i++){
+            int origin=scrollingFeed()?Math.max(window.start,anchor):window.start;
+            renderedEnd=PhoneFeed.pageEnd(origin,visibleFeed.size());
+            int eagerEnd=PhoneFeed.eagerEnd(window.start,anchor,restore!=null && restore.y>0,compactCards,columns,renderedEnd);
+            for(int i=window.start;i<renderedEnd;i++){
                 Video v=visibleFeed.get(i);
                 if(i<eagerEnd)card(v,compactCards);
                 else{
@@ -1509,48 +1647,68 @@ public final class PhoneScreen extends LinearLayout {
                     pendingCards.addLast(v);
                 }
             }
-            if(restore==null)YourTubeMotion.enter(feed,dp(8));
             brand(window.start);
         }
         addFooter();
     }
-    private int homeEnd;
-    private boolean retryHomeEnd;
+    private int renderedEnd;
+    private boolean retryFeedEnd;
     private boolean homeFeed(){
         return playback==null && page==0 && query.isEmpty() && pages.current!=null;
     }
-    private final Runnable checkHomeEnd=this::checkHomeEnd;
-    private boolean needsHomePage(){
-        if(!homeFeed() || waitingForNetwork || retryHomeEnd || !pendingCards.isEmpty())return false;
+    private boolean playlistFeed(){
+        return playback==null && page==6 && pages.current!=null && pages.current.number==6 && !chatOpen;
+    }
+    private boolean scrollingFeed(){return homeFeed() || playlistFeed();}
+    private final Runnable checkFeedEnd=this::checkFeedEnd;
+    private boolean needsNextPage(){
+        if(!scrollingFeed() || footer!=null || !pendingCards.isEmpty())return false;
+        if(playlistFeed()){
+            // Continue through rows already fetched even if the connection drops.
+            if(renderedEnd>=visibleFeed.size() && (waitingForNetwork || pages.current.feed.cursors.isEmpty()))return false;
+            if(first)return true;
+        }else if(waitingForNetwork || retryFeedEnd)return false;
         // A filtered first page has no cards to scroll past, but its shelves can still advance.
         if(first)return !videos.isEmpty() && !pages.current.feed.cursors.isEmpty();
         return PhoneFeed.nearEnd(feed.getBottom(),scroll.getScrollY(),scroll.getHeight());
     }
-    private void checkHomeEnd(){
-        if(!needsHomePage() || !isShown() || searchPanel.getVisibility()==VISIBLE || expanded || restore!=null)return;
-        extendHome();
+    private void checkFeedEnd(){
+        if(!needsNextPage() || !isShown() || searchPanel.getVisibility()==VISIBLE || expanded || restore!=null)return;
+        extendFeed();
     }
-    private void extendHome(){
-        if(!homeFeed() || !owner.equals(sessionOwner()) || loading!=null && !loading.isDisposed())return;
+    private void extendFeed(){
+        if(!scrollingFeed() || !owner.equals(sessionOwner()) || loading!=null && !loading.isDisposed())return;
         if(footer!=null){feed.removeView(footer);footer=null;}
-        retryHomeEnd=false;
-        if(homeEnd<visibleFeed.size()){
-            appendHomeCards();
+        retryFeedEnd=false;
+        if(renderedEnd<visibleFeed.size()){
+            appendCards();
             return;
         }
+        if(playlistFeed() && pages.current.feed.cursors.isEmpty())return;
         if(PhoneOffline.disconnected(host)){
-            homeEndRetry();
+            feedEndRetry();
             connectionProblem(true);
             return;
         }
         clearConnectionProblem();
-        footer=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        footer=new LoadingLogo(host);
         feed.addView(footer,-1,dp(48));
-        loadHomeEnd(pages.current,3,footer);
+        loadFeedEnd(pages.current,3,footer);
     }
-    private void loadHomeEnd(PhonePages.Page destination,int remaining,View indicator){
+    private void loadFeedEnd(PhonePages.Page destination,int remaining,View indicator){
         PhoneFeed window=destination.feed;
         MediaGroup cursor=remaining>0?window.cursors.peekFirst():null;
+        boolean playlist=destination.number==6;
+        // Only Home is allowed to request fresh recommendations after its last cursor.
+        if(playlist && cursor==null){
+            if(!window.cursors.isEmpty())feedEndRetry();
+            else{
+                feed.removeView(indicator);
+                footer=null;
+                if(first)feed.addView(label("No videos in this playlist",15,INK));
+            }
+            return;
+        }
         com.liskovsoft.mediaserviceinterfaces.ContentService api=YouTubeServiceManager.instance().getContentService();
         // A shelf may return only duplicates. Bound the work before asking for fresh Home rows.
         Observable<List<MediaGroup>> source=cursor!=null?
@@ -1563,48 +1721,48 @@ public final class PhoneScreen extends LinearLayout {
                 if(cursor!=null)window.cursors.removeFirst();
                 long now=System.currentTimeMillis();
                 int before=videos.size();
-                boolean replaced=false;
+                PhoneFeed.Merge incoming=merge(videos,ids);
                 for(MediaGroup group:groups){
                     window.offer(group);
-                    replaced|=collectPage(group,videos,ids);
+                    incoming.collect(group);
                 }
-                // collectPage deduplicates appends. Only a replaced shelf revisits old rows.
-                Set<String> shown=null;
-                if(replaced){
-                    shown=new HashSet<>();
+                // Each replacement has already passed the current filters.
+                if(!incoming.replaced.isEmpty()){
+                    Set<String> shown=new HashSet<>();
                     for(Video video:visibleFeed)shown.add(video.videoId);
+                    for(Video video:incoming.replaced.values())if(shown.add(video.videoId))visibleFeed.add(video);
                 }
-                Map<String,VideoStateService.State> history=options.progressSnapshot();
-                for(int i=replaced?0:before;i<videos.size();i++){
+                Map<String,VideoStateService.State> history=incoming.history();
+                for(int i=before;i<videos.size();i++){
                     Video v=videos.get(i);
-                    if(!v.isUnplayable && visibleInWindow(v,now,history) && (shown==null || shown.add(v.videoId)))visibleFeed.add(v);
+                    if(playlist || !v.isUnplayable && visibleInWindow(v,now,history))visibleFeed.add(v);
                 }
-                if(homeEnd>=visibleFeed.size()){
-                    if(cursor!=null)loadHomeEnd(destination,remaining-1,indicator);
-                    else homeEndRetry();
+                if(renderedEnd>=visibleFeed.size()){
+                    if(cursor!=null)loadFeedEnd(destination,remaining-1,indicator);
+                    else feedEndRetry();
                     return;
                 }
                 window.extended=true;
                 feed.removeView(footer);
                 footer=null;
-                appendHomeCards();
+                appendCards();
             },error->{
                 if(destination!=pages.current || footer!=indicator || !owner.equals(sessionOwner()))return;
                 boolean offline=PhoneOffline.disconnected(host);
-                if(cursor!=null && !offline && !ConnectionFailure.isNetwork(error)){
+                if(!playlist && cursor!=null && !offline && !ConnectionFailure.isNetwork(error)){
                     // An expired shelf token must not trap Home on the same failed page.
                     window.cursors.removeFirst();
-                    loadHomeEnd(destination,0,indicator);
+                    loadFeedEnd(destination,0,indicator);
                     return;
                 }
-                homeEndRetry();
+                feedEndRetry();
                 if(offline)connectionProblem(true);
             });
     }
-    private void homeEndRetry(){
+    private void feedEndRetry(){
         if(footer!=null)feed.removeView(footer);
-        retryHomeEnd=true;
-        button(feed,"More videos",this::extendHome);
+        retryFeedEnd=true;
+        button(feed,playlistFeed()?"Retry":"More videos",this::extendFeed);
         footer=feed.getChildAt(feed.getChildCount()-1);
     }
     private void appendHomeShelf(int oldCount){
@@ -1614,22 +1772,22 @@ public final class PhoneScreen extends LinearLayout {
             Video video=videos.get(i);
             if(visibleInWindow(video,now,history))visibleFeed.add(video);
         }
-        int end=PhoneFeed.homeEnd(pages.current.feed.start,visibleFeed.size());
-        if(homeEnd<end)enqueueHomeCards(end);
+        int end=PhoneFeed.pageEnd(pages.current.feed.start,visibleFeed.size());
+        if(renderedEnd<end)enqueueCards(end);
         else prepareMoreCards();
     }
-    private void appendHomeCards(){
+    private void appendCards(){
         if(first){renderWindow();return;}
         PhoneFeed window=pages.current.feed;
-        int trim=PhoneFeed.trimHome(homeEnd-window.start,((PhoneFeedLayout)feed).columns());
+        int trim=PhoneFeed.trimRows(renderedEnd-window.start,feed.columns());
         if(trim>0 && scroll.getScrollY()>0){
-            int offset=window.start>0?1:0;
+            int offset=window.start>0 && !playlistFeed()?1:0;
             // Never recycle the row the user returned to during a slow request.
             if(feed.getChildAt(offset+trim).getTop()<scroll.getScrollY()){
                 restore=capturePosition();
                 for(int i=window.start;i<window.start+trim;i++)renderers.remove(visibleFeed.get(i).videoId);
                 feed.removeViews(offset,trim);
-                if(offset==0){
+                if(offset==0 && !playlistFeed()){
                     button(feed,"Previous videos",()->moveWindow(-1));
                     View previous=feed.getChildAt(feed.getChildCount()-1);
                     feed.removeView(previous);
@@ -1638,12 +1796,44 @@ public final class PhoneScreen extends LinearLayout {
                 window.start+=trim;
             }
         }
-        enqueueHomeCards(PhoneFeed.homeEnd(homeEnd,visibleFeed.size()));
+        enqueueCards(PhoneFeed.pageEnd(renderedEnd,visibleFeed.size()));
     }
-    private void enqueueHomeCards(int end){
-        int start=homeEnd;
-        while(homeEnd<end){
-            Video v=visibleFeed.get(homeEnd++);
+    private final Runnable earlierRows=this::prependPlaylistRows;
+    private void prepareEarlierRows(){
+        if(!playlistFeed() || pages.current.feed.start==0 || scroll.getScrollY()>=scroll.getHeight())return;
+        removeCallbacks(earlierRows);
+        postOnAnimation(earlierRows);
+    }
+    private void prependPlaylistRows(){
+        if(!playlistFeed() || first || restore!=null || !isShown() || scroll.getScrollY()>=scroll.getHeight()
+                || expanded || !owner.equals(sessionOwner()))return;
+        PhoneFeed window=pages.current.feed;
+        if(window.start==0)return;
+        // Bring back a few cached rows per frame. Keep the visible row at the same pixel.
+        int columns=feed.columns();
+        int start=Math.max(0,window.start-columns*Math.max(1,4/columns));
+        restore=capturePosition();
+        while(window.start>start)card(visibleFeed.get(--window.start),compactCards,false,0);
+        // Bound the view count on a long reverse scroll, including cards still awaiting inflation.
+        if(renderedEnd-start>3*PhoneFeed.SIZE){
+            int keep=2*PhoneFeed.SIZE;
+            int trim=renderedEnd-start-keep;
+            if(footer!=null){
+                if(footer instanceof LoadingLogo && loading!=null)loading.dispose();
+                feed.removeView(footer);
+                footer=null;
+                retryFeedEnd=false;
+            }
+            for(int i=start+keep;i<renderedEnd;i++)renderers.remove(visibleFeed.get(i).videoId);
+            while(trim>0 && !pendingCards.isEmpty()){pendingCards.removeLast();trim--;}
+            if(trim>0)feed.removeViews(keep,trim);
+            renderedEnd=start+keep;
+        }
+    }
+    private void enqueueCards(int end){
+        int start=renderedEnd;
+        while(renderedEnd<end){
+            Video v=visibleFeed.get(renderedEnd++);
             renderers.put(v.videoId,null);
             pendingCards.addLast(v);
         }
@@ -1651,8 +1841,8 @@ public final class PhoneScreen extends LinearLayout {
         prepareMoreCards();
     }
     private void addFooter(){
-        if(homeFeed()){
-            if(pendingCards.isEmpty())postOnAnimation(checkHomeEnd);
+        if(scrollingFeed()){
+            if(pendingCards.isEmpty())postOnAnimation(checkFeedEnd);
             return;
         }
         if(footer!=null || !pendingCards.isEmpty() || !pages.current.feed.more(visibleFeed.size()))return;
@@ -1665,7 +1855,7 @@ public final class PhoneScreen extends LinearLayout {
     private void moveWindow(int direction,int remaining){
         PhonePages.Page current=pages.current;
         PhoneFeed window=current.feed;
-        int stride=homeFeed() && direction<0?PhoneFeed.stride(((PhoneFeedLayout)feed).columns()):PhoneFeed.SIZE;
+        int stride=homeFeed() && direction<0?PhoneFeed.stride(feed.columns()):PhoneFeed.SIZE;
         int target=Math.max(0,window.start+direction*stride);
         if(loading!=null)loading.dispose();
         if(direction<0 || target<visibleFeed.size()){
@@ -1679,7 +1869,7 @@ public final class PhoneScreen extends LinearLayout {
         if(cursor==null)return;
         if(PhoneOffline.disconnected(host)){connectionProblem(true);return;}
         feed.removeView(footer);
-        footer=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        footer=new LoadingLogo(host);
         feed.addView(footer,-1,dp(48));
         loading=Observable.fromCallable(()->Collections.singletonList(
                 YouTubeServiceManager.instance().getContentService().continueFeed(cursor)))
@@ -1705,7 +1895,7 @@ public final class PhoneScreen extends LinearLayout {
                 }
                 window.offer(next);
                 window.extended=true;
-                collectPage(next,videos,ids);
+                merge(videos,ids).collect(next);
                 int count=0;
                 long now=System.currentTimeMillis();
                 for(Video video:videos)if(visibleInWindow(video,now,null) && ++count>target)break;
@@ -1735,22 +1925,37 @@ public final class PhoneScreen extends LinearLayout {
         addFooter();
     }
     private final Runnable moreCards=this::renderMoreCards;
+    private boolean artworkScheduled;
+    private final Runnable updateArtwork=this::updateArtwork;
+    private void scheduleArtwork(){
+        if(artworkScheduled || !scrollingFeed())return;
+        artworkScheduled=true;
+        postOnAnimation(updateArtwork);
+    }
+    private void updateArtwork(){
+        artworkScheduled=false;
+        if(scrollingFeed() && isAttachedToWindow() && !host.isDestroyed())
+            feed.updateArtwork(scroll.getScrollY(),scroll.getHeight());
+    }
     private void renderMoreCards(){
-        // Yield after an expensive row so scrolling can continue on the next frame.
+        // Leave time for measurement and drawing even on a wide grid.
         long start=System.nanoTime();
-        int columns=Math.max(1,((PhoneFeedLayout)feed).columns());
-        for(int i=1;i<=Math.max(4,columns) && !pendingCards.isEmpty();i++){
+        int columns=feed.columns();
+        int limit=homeFeed()?2:Math.max(4,columns);
+        for(int i=1;i<=limit && !pendingCards.isEmpty();i++){
             card(pendingCards.removeFirst(),compactCards);
-            if(i%columns==0 && System.nanoTime()-start>=4_000_000L)break;
+            if(System.nanoTime()-start>=4_000_000L)break;
         }
         addFooter();
+        // Completing a partial grid row may not change the feed's bounds.
+        if(columns>1 && !pendingCards.isEmpty())prepareMoreCards();
     }
     private void prepareMoreCards(){
         if(scroll.getHeight()==0)return;
         if(pendingCards.isEmpty()){
-            if(needsHomePage()){
-                removeCallbacks(checkHomeEnd);
-                postOnAnimation(checkHomeEnd);
+            if(needsNextPage()){
+                removeCallbacks(checkFeedEnd);
+                postOnAnimation(checkFeedEnd);
             }
             return;
         }
@@ -1760,10 +1965,12 @@ public final class PhoneScreen extends LinearLayout {
         }
     }
     private void resetCards(){
-        removeCallbacks(checkHomeEnd);
-        if(homeFeed() && footer instanceof com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo && loading!=null)loading.dispose();
-        retryHomeEnd=false;
-        homeEnd=0;
+        removeCallbacks(refilterHome);
+        removeCallbacks(earlierRows);
+        removeCallbacks(checkFeedEnd);
+        if(scrollingFeed() && footer instanceof LoadingLogo && loading!=null)loading.dispose();
+        retryFeedEnd=false;
+        renderedEnd=0;
         removeCallbacks(moreCards);
         pendingCards.clear();
         visibleFeed.clear();
@@ -1778,8 +1985,7 @@ public final class PhoneScreen extends LinearLayout {
         if(YourTubeMotion.enabled(image))
             request=request.transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(145));
         else request=request.dontAnimate();
-        if(image.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait) instanceof PhoneThumbnail)
-            ((PhoneThumbnail)image.getTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait)).finished();
+        PhoneThumbnail.cancel(image);
         PhoneThumbnail listener=new PhoneThumbnail(image);
         image.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait,listener);
         request.listener(listener).into(image);
@@ -1832,10 +2038,31 @@ public final class PhoneScreen extends LinearLayout {
         }
         @Override protected void onDetachedFromWindow(){unregister();super.onDetachedFromWindow();}
     }
+    private boolean queueOnCastPage(){
+        return castPage!=null && dock.getParent()==castPage.queuePane;
+    }
+    private void sizeQueue(int width){
+        if(expanded && width>0 && (measuredQueueWidth!=width || measuredQueueHeight!=queueHeight())){
+            // Resizing a tablet or folding a phone can keep the same queue views alive.
+            measuredQueueWidth=width;
+            int thumbnailWidth=queueThumbWidth(), rowHeight=measuredQueueHeight=queueHeight();
+            for(int i=0;i<queueRows.getChildCount();i++){
+                ViewGroup row=(ViewGroup)queueRows.getChildAt(i);
+                row.getLayoutParams().height=rowHeight;
+                row.getChildAt(1).getLayoutParams().width=thumbnailWidth;
+                row.getChildAt(1).getLayoutParams().height=thumbnailWidth*9/16;
+                row.getChildAt(1).forceLayout();
+                row.forceLayout();
+            }
+            queueRows.forceLayout();
+            queueScroll.forceLayout();
+            dock.forceLayout();
+        }
+    }
     private int measuredQueueWidth,measuredQueueHeight;
     private int queueHeight(){
         int textHeight=Math.round((largeText?69:60)*getResources().getDisplayMetrics().scaledDensity);
-        return Math.max(queueThumbWidth()*9/16,textHeight+dp(50))+dp(10);
+        return Math.max(queueThumbWidth()*9/16,textHeight)+dp(10);
     }
     private int queueThumbWidth(){return Math.max(dp(96),Math.min(dp(184),(measuredQueueWidth>0?measuredQueueWidth:getWidth())*37/100));}
     private final List<ImageView> loadedQueueImages=new ArrayList<>();
@@ -1860,7 +2087,7 @@ public final class PhoneScreen extends LinearLayout {
         CardMetadata cached=detailCache.get(video.videoId);
         if(cached!=null){
             applyDetails(video,cached,channel,stats);
-            if(queueRatings.containsKey(video.videoId) || GeneralData.instance(host).isChildModeEnabled())return;
+            return;
         }
         String scope=owner;
         detailsRequests.add(Observable.fromCallable(()->com.liskovsoft.youtubeapi.service.YouTubeMediaItemService.getCardMetadata(video.videoId))
@@ -1870,8 +2097,6 @@ public final class PhoneScreen extends LinearLayout {
                 if(!scope.equals(sessionOwner()) || !video.videoId.equals(meta.getVideoId()))return;
                 CardMetadata data=new CardMetadata(meta.getAuthor(),meta.getViewCount(),meta.getSecondTitle(),"",meta.isAuthorVerified(),meta.getChannelId());
                 detailCache.put(video.videoId,data);
-                if(!pendingVotes.contains(video.videoId) && !queueRatings.containsKey(video.videoId))
-                    showQueueRating(video.videoId,meta.getLikeStatus());
                 applyDetails(video,data,channel,stats);
             },ignored->{ /* Leave unavailable text empty. */ }));
     }
@@ -1885,7 +2110,6 @@ public final class PhoneScreen extends LinearLayout {
     }
     private final Map<String,Integer> queueRatings=new HashMap<>();
     private final Set<String> pendingVotes=new HashSet<>();
-    private final Map<LinearLayout,String> voteRows=new IdentityHashMap<>();
     private void showQueueRating(String id,int state){
         queueRatings.put(id,state);
         if(castPage!=null && castPage.votes!=null && castPage.current(castPage.video)
@@ -1893,8 +2117,6 @@ public final class PhoneScreen extends LinearLayout {
             castPage.ratingRevision++;
             paintVotes(castPage.votes,state);
         }
-        for(Map.Entry<LinearLayout,String> row:voteRows.entrySet())
-            if(id.equals(row.getValue()))paintVotes(row.getKey(),state);
     }
     private void paintVotes(LinearLayout votes,Integer state){
         for(int i=0;i<2;i++){
@@ -1906,29 +2128,9 @@ public final class PhoneScreen extends LinearLayout {
             icon.setRotation(on && i==1?180:0);
         }
     }
-    private void queueVote(Video v,boolean up,LinearLayout votes){
+    private void castVote(Video v,boolean up){
         if(!owner.equals(sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return;
-        if(renderedRemote!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
-        if(!NearbyLink.casting() && v==playingRow && presenter.getPlayer()!=null){
-            int action=up?R.id.action_thumbs_up:R.id.action_thumbs_down;
-            PlaybackView current=presenter.getPlayer();
-            if(current.getVideo()==null || !v.videoId.equals(current.getVideo().videoId))return;
-            int rating=current.getButtonState(R.id.action_thumbs_up)==1?1:current.getButtonState(R.id.action_thumbs_down)==1?2:0;
-            if(!Objects.equals(queueRatings.get(v.videoId),rating)){
-                showQueueRating(v.videoId,rating);
-                notice("Rating refreshed. Tap again to change it.");
-                return;
-            }
-            rate(v,action);
-            votes.postDelayed(()->{
-                PlaybackView player=presenter.getPlayer();
-                if(player!=null && v==playingRow){
-                    int state=player.getButtonState(R.id.action_thumbs_up)==1?1:player.getButtonState(R.id.action_thumbs_down)==1?2:0;
-                    showQueueRating(v.videoId,state);
-                }
-            },300);
-            return;
-        }
+        if(renderedRemote()!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
         if(!pendingVotes.add(v.videoId))return;
         Integer shown=queueRatings.get(v.videoId);
         java.util.concurrent.atomic.AtomicBoolean refreshed=new java.util.concurrent.atomic.AtomicBoolean();
@@ -1957,15 +2159,21 @@ public final class PhoneScreen extends LinearLayout {
     }
     private final io.reactivex.disposables.CompositeDisposable queueRequests=new io.reactivex.disposables.CompositeDisposable();
     private void card(Video v,boolean small) {card(v,small,false);}
+    private void card(Video v,boolean small,boolean queued){card(v,small,queued,-1);}
     // QueueDrag calls performClick on tap and the menu provides move actions.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private void card(Video v,boolean small,boolean queued) {
+    private void card(Video v,boolean small,boolean queued,int indexInFeed) {
         LinearLayout box=row();box.setTag(v.videoId);box.setOrientation(small?HORIZONTAL:VERTICAL);
         int pad=dp(10);
         box.setPadding(pad,dp(6),pad,dp(10));
         FrameLayout frame=new FrameLayout(host){
             @Override protected void onMeasure(int w,int h){
-                if(!small && MeasureSpec.getMode(w)!=MeasureSpec.UNSPECIFIED)
+                if(small && !queued && MeasureSpec.getMode(w)==MeasureSpec.AT_MOST){
+                    // Leave room for the title and the 48 dp menu on the cover display.
+                    int thumb=Math.min(dp(120),MeasureSpec.getSize(w)*36/100);
+                    w=MeasureSpec.makeMeasureSpec(thumb,MeasureSpec.EXACTLY);
+                }
+                if(!queued && MeasureSpec.getMode(w)!=MeasureSpec.UNSPECIFIED)
                     h=MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w)*9/16,MeasureSpec.EXACTLY);
                 super.onMeasure(w,h);
             }
@@ -1976,8 +2184,8 @@ public final class PhoneScreen extends LinearLayout {
         });
         image.setClipToOutline(true);
         frame.addView(image,-1,-1);
-        int width=queued?queueThumbWidth():dp(120);
-        box.addView(frame,small?width:-1,small?width*9/16:-2);
+        int width=queued?queueThumbWidth():small?LayoutParams.WRAP_CONTENT:LayoutParams.MATCH_PARENT;
+        box.addView(frame,width,queued?width*9/16:LayoutParams.WRAP_CONTENT);
         DeArrowData da=DeArrowData.instance(host);
         titleSource(da).retain(v);
         if(!da.isDeArrowEnabled() || !da.isReplaceThumbnailsEnabled())v.altCardImageUrl=null;
@@ -1987,9 +2195,14 @@ public final class PhoneScreen extends LinearLayout {
         Runnable loadImage=()->{
             if(queued)loadedQueueImages.add(image);
             thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original);
-            SponsorBadge.bind(image,v.videoId);
+            SponsorBadge.bind(image,v.videoId,v.channelId);
         };
+        PhoneFeedLayout.Card cardParams=!queued && (!small || playback==null)?new PhoneFeedLayout.Card():null;
         if(queued)queueImages.put(box,loadImage);
+        else if(cardParams!=null && scrollingFeed())cardParams.artwork(loadImage,()->{
+            PhoneThumbnail.cancel(image);
+            Glide.with(host.getApplicationContext()).clear(image);
+        });
         else loadImage.run();
         if(showProgress && !v.isLive && !v.isUpcoming && !TextUtils.isEmpty(v.videoId)){
             frame.setOutlineProvider(image.getOutlineProvider());
@@ -2006,15 +2219,16 @@ public final class PhoneScreen extends LinearLayout {
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
             lp.setMargins(0,0,dp(6),dp(6));frame.addView(t,lp);
         }
-        LinearLayout details=row(), info=row();info.setOrientation(VERTICAL);
-        if(!small)details.setGravity(Gravity.TOP);
         TextView text=label(TextUtils.isEmpty(v.title)?v.videoId:v.title,small?14:16,-1);
+        LinearLayout details=small || queued?row():new CardDetails(text);
+        LinearLayout info=row();info.setOrientation(VERTICAL);
         text.setTypeface(Typeface.DEFAULT_BOLD);
         boolean active=queued && v==playingRow;
         if(queued){
             text.setTextSize(largeText?15:13);
             text.setMaxLines(2);
             text.setTypeface(Typeface.DEFAULT);
+            box.setGravity(Gravity.TOP);
             box.setPadding(0,dp(5),0,dp(5));
             info.setGravity(Gravity.TOP);
             if(active){
@@ -2031,7 +2245,8 @@ public final class PhoneScreen extends LinearLayout {
             renderers.put(v.videoId,artwork->{
                 CharSequence updated=TextUtils.isEmpty(v.getTitle())?v.videoId:v.getTitle();
                 if(!TextUtils.equals(updated,text.getText()))text.setText(updated);
-                if(artwork)thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original);
+                if(artwork && (cardParams==null || cardParams.canUpdateArtwork()))
+                    thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original);
             });
         }
         if(queued){
@@ -2047,8 +2262,7 @@ public final class PhoneScreen extends LinearLayout {
             info.addView(channel,-1,-2);
             info.addView(stats,-1,-2);
             if(meta.views.isEmpty())stats.setVisibility(GONE);
-            boolean allowVotes=!GeneralData.instance(host).isChildModeEnabled();
-            if(meta.views.isEmpty() || meta.channel.isEmpty() || allowVotes && !queueRatings.containsKey(v.videoId))
+            if(meta.views.isEmpty() || meta.channel.isEmpty())
                 queueDetails.put(box,()->loadDetails(v,channel,stats));
             if(active && NearbyLink.casting())refreshPlayingRow=()->{
                 if(queueCurrent!=null && Objects.equals(v.videoId,queueCurrent.videoId)){
@@ -2058,42 +2272,30 @@ public final class PhoneScreen extends LinearLayout {
                     VerifiedUploader.bind(channel,v.isAuthorVerified);
                 }
             };
-            if(allowVotes){
-                info.addView(new Space(host),new LayoutParams(-1,0,1));
-                LinearLayout votes=transparentRow();
-                for(int id:new int[]{R.id.action_thumbs_up,R.id.action_thumbs_down}){
-                    boolean up=id==R.id.action_thumbs_up;
-                    ImageView vote=icon(up?R.drawable.phone_watch_like:R.drawable.phone_watch_dislike,
-                        (up?"Like ":"Dislike ")+v.getTitle(),()->queueVote(v,up,votes));
-                    vote.setPadding(dp(14),dp(14),dp(14),dp(14));
-                    votes.addView(vote,dp(48),dp(48));
-                }
-                if(active)playingVotes=votes;
-                voteRows.put(votes,v.videoId);
-                info.addView(votes);
-                paintVotes(votes,queueRatings.get(v.videoId));
-            }
             details.setBackgroundColor(Color.TRANSPARENT);
             info.setBackgroundColor(Color.TRANSPARENT);
         }else{
         if(!small){
             ChannelPicture avatar=new ChannelPicture(host);
             avatar.bind(v,meta.channel);
+            verifyHomeCard(v,meta.channel,avatar);
             // Preserve the artwork size but keep taps near its edge out of the video card.
             FrameLayout channelTarget=new FrameLayout(host);
             avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            channelTarget.addView(avatar,new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER));
+            LayoutParams position=new LayoutParams(dp(48),dp(48));
+            FrameLayout.LayoutParams portrait=new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER);
+            int inset=(position.height-portrait.height)/2;
+            info.setPadding(0,inset,0,inset);
+            channelTarget.addView(avatar,portrait);
             channelTarget.setContentDescription("Open channel "+meta.channel);
             channelTarget.setFocusable(true);
             channelTarget.setOnClickListener(view->showChannel(v));
             PhoneMotion.responsive(channelTarget);
-            LayoutParams position=new LayoutParams(dp(48),dp(48));
-            position.gravity=Gravity.TOP;
-            position.topMargin=dp(2);
             details.addView(channelTarget,position);
         }
+        if(small)verifyHomeCard(v,meta.channel,null);
         text.setIncludeFontPadding(false);
-        text.setPadding(dp(10),dp(small?1:6),dp(6),0);
+        text.setPaddingRelative(dp(10),small?dp(1):0,dp(6),0);
         if(!meta.channel.isEmpty() || !meta.stats.isEmpty()){
             TextView creator=label(meta.channel,small?12:13,CardMetadata.CHANNEL);
             creator.setIncludeFontPadding(false);
@@ -2111,7 +2313,7 @@ public final class PhoneScreen extends LinearLayout {
         ImageView more=icon(R.drawable.phone_card_more,active?"Options for current video":"Options for "+v.title,()->more(v));
         if(queued){
             ImageView handle=icon(R.drawable.phone_grip,"Reorder "+v.title,()->more(v));
-            boolean cast=renderedRemote;
+            boolean cast=renderedRemote();
             long revision=Playlist.instance().orderRevision();
             if(queueItems.containsKey(v)){
                 int fixedRows=playingRow!=null && !queueItems.containsKey(playingRow)?1:0;
@@ -2135,12 +2337,13 @@ public final class PhoneScreen extends LinearLayout {
         details.addView(more,dp(48),dp(48));
         box.addView(details,small?new LayoutParams(0,queued?-1:-2,1):new LayoutParams(-1,-2));
         PhoneMotion.responsive(box);
-        boolean wasCasting=queued && renderedRemote;
+        boolean wasCasting=queued && renderedRemote();
         long rowRevision=queued?Playlist.instance().orderRevision():-1;
         box.setOnClickListener(z->{
             if(queued && wasCasting!=NearbyLink.casting()){queue();notice("Casting changed. Please try again.");return;}
             if(active){
-                if(wasCasting)castNowPlaying(v);
+                if(wasCasting && queueOnCastPage())expandQueue(false);
+                else if(wasCasting)castNowPlaying(v);
                 else if(playback!=null)returnToVideo();
                 else restoreLocalPlayer();
                 return;
@@ -2155,7 +2358,7 @@ public final class PhoneScreen extends LinearLayout {
             else presenter.openVideo(v);
         });
         box.setOnLongClickListener(z->{more(v);return true;});
-        if(!small && !queued)feed.addView(box,new PhoneFeedLayout.Card());
+        if(cardParams!=null)feed.addView(box,indexInFeed,cardParams);
         else (queued?queueRows:feed).addView(box,-1,queued?queueHeight():-2);
     }
 
@@ -2165,6 +2368,10 @@ public final class PhoneScreen extends LinearLayout {
             if(TAB_ICONS[i]!=0 && TAB_NAMES[i].equals(name)){icon=TAB_ICONS[i];break;}
         }
         if(name.equals("Remote"))icon=R.drawable.phone_remote;
+        else if(name.equals(host.getString(R.string.yt_channel_about)))icon=R.drawable.yt_pref_info;
+        else if(name.equals(host.getString(R.string.yt_channel_share)))icon=R.drawable.yt_action_share;
+        else if(name.equals(host.getString(R.string.yt_channel_settings)))icon=R.drawable.yt_settings;
+        else if(name.equals("Time watched"))icon=R.drawable.phone_watch_time;
         else if(name.equals("Keep paused"))icon=R.drawable.yt_pause;
         else if(name.equals("Cancel download"))icon=R.drawable.yt_action_close;
         else if(name.equals(getResources().getString(R.string.yt_offline_retry)))icon=R.drawable.yt_action_refresh;
@@ -2200,21 +2407,26 @@ public final class PhoneScreen extends LinearLayout {
             d.setOnDismissListener(ignored->{if(origin.videoOptions==d)origin.videoOptions=null;});
         }
         NearbyLink.routeVolumeKeys(d);
-        ScrollView view=title==null?new PhoneMenuSheet(host,d::dismiss):new ScrollView(host);
+        PhoneMenuSheet view=new PhoneMenuSheet(host,d::dismiss);
+        view.setVerticalScrollBarEnabled(false);
         LinearLayout list=row();list.setOrientation(VERTICAL);list.setPadding(dp(12),dp(12),dp(12),dp(20));
         android.graphics.drawable.GradientDrawable sheet=new android.graphics.drawable.GradientDrawable();
-        sheet.setColor(0xff191a21);sheet.setCornerRadius(dp(20));list.setBackground(sheet);
-        if(title==null){
-            sheet.setColor(0xff212121);
-            View grip=new View(host);
-            android.graphics.drawable.GradientDrawable line=new android.graphics.drawable.GradientDrawable();
-            line.setColor(0xff555555);line.setCornerRadius(dp(3));grip.setBackground(line);
-            LayoutParams params=new LayoutParams(dp(44),dp(4));params.gravity=Gravity.CENTER_HORIZONTAL;params.bottomMargin=dp(6);
-            list.addView(grip,params);
-        }else{
-            TextView brand=label("YourTube",12,RED);brand.setTypeface(Typeface.DEFAULT_BOLD);
-            list.addView(brand);
-            TextView heading=label(title,20,-1);heading.setTypeface(Typeface.DEFAULT_BOLD);list.addView(heading);
+        sheet.setColor(0xff212121);
+        float radius=dp(20);
+        sheet.setCornerRadii(new float[]{radius,radius,radius,radius,0,0,0,0});
+        list.setBackground(sheet);
+        View grip=new View(host);
+        android.graphics.drawable.GradientDrawable line=new android.graphics.drawable.GradientDrawable();
+        line.setColor(0xff777777);line.setCornerRadius(dp(3));grip.setBackground(line);
+        LayoutParams params=new LayoutParams(dp(44),dp(4));params.gravity=Gravity.CENTER_HORIZONTAL;params.bottomMargin=dp(6);
+        list.addView(grip,params);
+        if(title!=null){
+            TextView heading=label(title,18,-1);
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            heading.setMinHeight(dp(48));
+            heading.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+            list.addView(heading);
         }
         TextView selectedItem=null;
         for(int j=0;j<names.length;j++) {
@@ -2338,7 +2550,7 @@ public final class PhoneScreen extends LinearLayout {
         // A cached footer can be tapped while the first page is refreshing.
         if(loading!=null)loading.dispose();
         MediaGroup cursor=destination.historyCursor;
-        View wait=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        View wait=new LoadingLogo(host);
         feed.addView(wait,-1,dp(64));
         loading=Observable.fromCallable(()->HistorySearch.read(YouTubeServiceManager.instance().getContentService(),
                 cursor,destination.query))
@@ -2386,7 +2598,7 @@ public final class PhoneScreen extends LinearLayout {
             if(SystemClock.elapsedRealtime()-channelsFetchedAt<30000 || PhoneOffline.disconnected(host))return;
         }else{
             channelPanel.setVisibility(VISIBLE);
-            channelPanel.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),-1,dp(48));
+            channelPanel.addView(new LoadingLogo(host),-1,dp(48));
         }
         channelRequest=YouTubeServiceManager.instance().getContentService().getSubscribedChannelsByNameObserve()
             .subscribeOn(io.reactivex.schedulers.Schedulers.io())
@@ -2408,6 +2620,12 @@ public final class PhoneScreen extends LinearLayout {
             });
     }
     private void renderChannels(PhonePages.Page destination){
+        // The cached strip may already be filtered when its background refresh arrives.
+        EditText activeSearch=channelStrip!=null && searchInput!=null && searchInput.getTag()==channelStrip?searchInput:null;
+        if(activeSearch!=null && subscriptions.isEmpty()){
+            closeSearch(false);
+            activeSearch=null;
+        }
         channelPanel.removeAllViews();
         channelPanel.setVisibility(subscriptions.isEmpty()?GONE:VISIBLE);
         LinearLayout names=row();
@@ -2421,7 +2639,6 @@ public final class PhoneScreen extends LinearLayout {
                 }
             }
         };
-        channelStrip=strip;
         strip.setHorizontalScrollBarEnabled(false);
         names.setPadding(dp(10),0,dp(10),0);
         for(MediaItem channel:subscriptions){
@@ -2461,29 +2678,38 @@ public final class PhoneScreen extends LinearLayout {
         strip.addView(names,-2,-2);
         TextView noChannel=label("No matching channels",14,INK);
         noChannel.setVisibility(GONE);
+        android.text.TextWatcher filter=new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){
+                String term=s.toString().trim().toLowerCase(Locale.ROOT);
+                int count=0;
+                for(int i=0;i<names.getChildCount();i++){
+                    View chip=names.getChildAt(i);
+                    boolean match=chip.getContentDescription().toString().toLowerCase(Locale.ROOT).contains(term);
+                    chip.setVisibility(match?VISIBLE:GONE);
+                    if(match)count++;
+                }
+                noChannel.setVisibility(count==0?VISIBLE:GONE);
+                strip.setVisibility(count==0?GONE:VISIBLE);
+                strip.scrollTo(0,0);
+            }
+        };
+        strip.setTag(filter);
+        if(activeSearch!=null){
+            activeSearch.removeTextChangedListener((android.text.TextWatcher)channelStrip.getTag());
+            activeSearch.setTag(strip);
+            activeSearch.addTextChangedListener(filter);
+            filter.afterTextChanged(activeSearch.getText());
+        }
+        channelStrip=strip;
         action(channelPanel,R.drawable.phone_search,"Find a subscribed channel",()->{
             if(searchInput!=null){closeSearch();return;}
             EditText input=searchField("Search channels");
             searchInput=input;
             input.setTag(strip);
             input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-            input.addTextChangedListener(new android.text.TextWatcher(){
-                public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-                public void onTextChanged(CharSequence s,int a,int b,int c){}
-                public void afterTextChanged(android.text.Editable s){
-                    String term=s.toString().trim().toLowerCase(Locale.ROOT);
-                    int count=0;
-                    for(int i=0;i<names.getChildCount();i++){
-                        View chip=names.getChildAt(i);
-                        boolean match=chip.getContentDescription().toString().toLowerCase(Locale.ROOT).contains(term);
-                        chip.setVisibility(match?VISIBLE:GONE);
-                        if(match)count++;
-                    }
-                    noChannel.setVisibility(count==0?VISIBLE:GONE);
-                    strip.setVisibility(count==0?GONE:VISIBLE);
-                    strip.scrollTo(0,0);
-                }
-            });
+            input.addTextChangedListener(filter);
             attachSearch(input);
             searchPanel.setVisibility(VISIBLE);
             search();
@@ -2491,7 +2717,10 @@ public final class PhoneScreen extends LinearLayout {
         channelPanel.addView(noChannel,new LayoutParams(0,dp(54),1));
         channelPanel.addView(strip,new LayoutParams(0,-2,1));
         names.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->loadChannelPictures(strip,names));
-        strip.post(()->{strip.scrollTo(destination.channelOffset,0);loadChannelPictures(strip,names);});
+        strip.post(()->{
+            if(searchInput==null || searchInput.getTag()!=strip)strip.scrollTo(destination.channelOffset,0);
+            loadChannelPictures(strip,names);
+        });
     }
     // Only fetch visible portraits and one extra on each side.
     private void loadChannelPictures(HorizontalScrollView strip,LinearLayout names){
@@ -2513,13 +2742,13 @@ public final class PhoneScreen extends LinearLayout {
         channelPanel.setPadding(dp(10),dp(6),dp(10),dp(6));
         if(page==6 && chosenPlaylist!=null){
             action(channelPanel,R.drawable.yt_action_back,"Back to playlists",()->{
-                if(pages.hasParent())display(pages.back(2));else show(PhonePages.PLAYLIST_RESULTS,"");
+                if(pages.hasParent())backToPage(2);else show(PhonePages.PLAYLIST_RESULTS,"");
             });
             PhonePages.Page source=pages.current;
             TextView title=label(source!=null && source.playlistTitle!=null?source.playlistTitle:chosenPlaylist.getTitle(),18,-1);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             channelPanel.addView(title,new LayoutParams(0,-2,1));
-            if(PhonePlaylistEdit.candidate(chosenPlaylist.getPlaylistId()) &&
+            if(PlaylistSave.ordinaryPlaylist(chosenPlaylist.getPlaylistId()) &&
                     !GeneralData.instance(host).isChildModeEnabled() &&
                     YouTubeServiceManager.instance().getSignInService().isSigned()){
                 action(channelPanel,R.drawable.yt_action_edit,"Rename playlist",()->{
@@ -2539,27 +2768,55 @@ public final class PhoneScreen extends LinearLayout {
         }
     }
 
+    private FrameLayout playlistCover(MediaItem item){
+        FrameLayout cover=new FrameLayout(host);
+        cover.setBackground(pill(0xff252525,9));
+        cover.setClipToOutline(true);
+        if(!TextUtils.isEmpty(item.getCardImageUrl())){
+            ImageView art=new ImageView(host);
+            cover.addView(art,-1,-1);
+            thumbnail(art,item.getCardImageUrl());
+        }
+        int icon=PhonePlaylistBadge.icon(item);
+        boolean featured=icon==R.drawable.yt_action_later || icon==R.drawable.phone_watch_like;
+        String count=PhonePlaylistBadge.count(item);
+        TextView badge=label(count,featured?13:11,Color.WHITE);
+        badge.setGravity(Gravity.CENTER);
+        badge.setSingleLine();
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setIncludeFontPadding(false);
+        badge.setPadding(dp(5),dp(3),dp(5),dp(3));
+        android.graphics.drawable.Drawable glyph=androidx.core.content.ContextCompat.getDrawable(host,icon).mutate();
+        int size=dp(featured?24:16);
+        glyph.setBounds(0,0,size,size);
+        badge.setCompoundDrawablePadding(count.isEmpty()?0:dp(4));
+        if(featured){
+            View shade=new View(host);
+            shade.setBackgroundColor(0x99000000);
+            cover.addView(shade,-1,-1);
+            if(count.isEmpty())badge.setCompoundDrawablesRelative(glyph,null,null,null);
+            else badge.setCompoundDrawablesRelative(null,glyph,null,null);
+            cover.addView(badge,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        }else{
+            badge.setBackgroundResource(R.drawable.yt_thumbnail_badge);
+            badge.setCompoundDrawablesRelative(glyph,null,null,null);
+            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
+            pos.setMarginEnd(dp(6));
+            pos.bottomMargin=dp(6);
+            cover.addView(badge,pos);
+        }
+        if(!count.isEmpty()){
+            boolean podcast=icon==R.drawable.phone_playlist_podcast;
+            badge.setContentDescription(count+(podcast?" episode":" video")+("1".equals(count)?"":"s"));
+        }
+        return cover;
+    }
+
     private void playlistRow(MediaItem item){
         LinearLayout entry=row();
         entry.setPadding(dp(12),dp(9),dp(12),dp(9));
-        entry.setTag(item.getTitle());
-        FrameLayout cover=new FrameLayout(host);
-        cover.setBackgroundColor(0xff252525);
-        cover.setOutlineProvider(new ViewOutlineProvider(){
-            @Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(9));}
-        });
-        cover.setClipToOutline(true);
-        ImageView art=new ImageView(host);
-        cover.addView(art,-1,-1);
-        if(!TextUtils.isEmpty(item.getCardImageUrl()))thumbnail(art,item.getCardImageUrl());
-        else {art.setImageResource(R.drawable.yt_pref_list);art.setScaleType(ImageView.ScaleType.CENTER);}
-        TextView badge=label(item.getBadgeText(),11,Color.WHITE);
-        badge.setBackgroundResource(R.drawable.yt_thumbnail_badge);
-        badge.setPadding(dp(5),dp(3),dp(5),dp(3));
-        MenuIcons.attach(badge,"Open playlist",dp(15),dp(3));
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
-        pos.setMargins(0,0,dp(5),dp(5));cover.addView(badge,pos);
-        entry.addView(cover,dp(122),dp(72));
+        if(!TextUtils.isEmpty(item.getPlaylistId()))entry.setTag(item.getPlaylistId());
+        entry.addView(playlistCover(item),dp(122),dp(72));
         LinearLayout info=row();info.setOrientation(VERTICAL);
         TextView name=label(item.getTitle(),16,Color.WHITE);name.setTypeface(Typeface.DEFAULT_BOLD);
         info.addView(name,-1,-2);
@@ -2627,6 +2884,80 @@ public final class PhoneScreen extends LinearLayout {
         button(feed,"Downloads",()->openProfileSection(PhoneTabs.DOWNLOADS));
         button(feed,"Subscriptions",()->openProfileSection(1));
         button(feed,"Shorts",()->openProfileSection(PhoneTabs.SHORTS));
+        button(feed,"Time watched",this::openWatchTime);
+    }
+    private void closeWatchTime(){
+        clearReminder();
+        if(watchDialog!=null)watchDialog.dismiss();
+        watchDialog=null;
+        if(watchTime!=null)watchTime.stop();
+        watchTime=null;
+    }
+    private WatchTime watchTime(){
+        if(watchTime==null)watchTime=WatchTime.forAccount(host,DownloadStore.owner());
+        return watchTime;
+    }
+    private void openWatchTime(){
+        if(!owner.equals(sessionOwner()) || checkLock() || host.isFinishing() || host.isDestroyed())return;
+        int mode=options.player.getPlaybackMode();
+        boolean autoplay=mode==PlayerConstants.PLAYBACK_MODE_ALL;
+        PlayerUIController ui=presenter.getController(PlayerUIController.class);
+        WatchTimeSheet.Toggle toggle=enable->{
+            if(!owner.equals(sessionOwner()) || ui==null || !ui.canToggleAutoplay())return false;
+            if(presenter.getPlayer()==null){
+                options.player.setPlaybackMode(enable?PlayerConstants.PLAYBACK_MODE_ALL:PlayerConstants.PLAYBACK_MODE_PAUSE);
+            }else if(!ui.setAutoplay(enable))return false;
+            controlsState.invalidate();
+            return true;
+        };
+        boolean allowed=ui!=null && ui.canToggleAutoplay();
+        clearReminder();
+        watchDialog=new WatchTimeSheet(host,watchTime(),autoplay,allowed?toggle:null);
+        watchDialog.show();
+    }
+    private void clearReminder(){
+        if(reminderPlayer==null)return;
+        reminderPlayer=null;
+        reminderVideo=null;
+        if(watchDialog!=null)watchDialog.dismiss();
+        watchDialog=null;
+    }
+    private boolean ownsReminder(PlaybackView player){
+        return player!=null && reminderPlayer==player && player.isEngineInitialized()
+                && player.getVideo()==reminderVideo && !player.getPlayWhenReady()
+                && player.transportRevision()==reminderRevision && !NearbyLink.casting();
+    }
+    private void watchTick(PlaybackView player){
+        if(reminderPlayer!=null && (!ownsReminder(player) || !watchDialog.isShowing()))clearReminder();
+        Video video=player!=null && player.isEngineInitialized()?player.getVideo():null;
+        if(video==null || video.isRemote || video.incognito || !player.isPlaying() || player.isBuffering()
+                || NearbyLink.casting() || lockPanel!=null || CastJournal.isPrivatePlayback() || locked(host)
+                || getWindowVisibility()!=VISIBLE || playback==null && flag("hideMini") && !inPip
+                || GeneralData.instance(host).getHistoryState()==GeneralData.HISTORY_DISABLED
+                || !owner.equals(sessionOwner()) || !AccountsData.instance(host).isPasswordAccepted()){
+            if(watchTime!=null)watchTime.stop();
+            return;
+        }
+        long now=System.currentTimeMillis();
+        watchTime().sample(SystemClock.elapsedRealtime(),now);
+        if(inPip || !hasWindowFocus() || host.isFinishing() || host.isDestroyed()
+                || watchDialog!=null && watchDialog.isShowing())return;
+        String reminder=watchTime.reminder(now);
+        if(reminder==null)return;
+        if(presenter.getVideo()==video)presenter.onPauseClicked();
+        player.setPlayWhenReady(false);
+        reminderPlayer=player;
+        reminderVideo=video;
+        reminderRevision=player.transportRevision();
+        watchDialog=new YourTubeDialog.Builder(host).setTitle(reminder)
+            .setMessage("Playback paused. You can change reminders in Profile under Time watched.")
+            .setNegativeButton("Keep paused",null)
+            .setPositiveButton("Continue",(d,i)->{
+                if(!isAttachedToWindow() || !owner.equals(sessionOwner()) || lockPanel!=null || NearbyLink.casting()
+                        || watchDialog!=d || presenter.getPlayer()!=player || !ownsReminder(player) || locked(host))return;
+                if(presenter.getVideo()==video)presenter.onPlayClicked();
+                player.setPlayWhenReady(true);
+            }).show();
     }
     private LinearLayout profileSection(String title,int target){
         LinearLayout header=row();
@@ -2686,17 +3017,22 @@ public final class PhoneScreen extends LinearLayout {
         rail.setMinimumHeight(0);
         for(MediaItem item:items){
             if(item==null || !lists && TextUtils.isEmpty(item.getVideoId()))continue;
-            Video video=Video.from(item);
+            Video video=lists?null:Video.from(item);
             LinearLayout tile=row();tile.setOrientation(VERTICAL);
             tile.setPaddingRelative(dp(8),0,0,dp(8));
             tile.setFocusable(true);
-            FrameLayout cover=new FrameLayout(host);ImageView image=new ImageView(host);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if(!TextUtils.isEmpty(item.getCardImageUrl()))thumbnail(image,item.getCardImageUrl());
-            else image.setImageResource(R.drawable.yt_pref_list);
-            if(!lists)SponsorBadge.bind(image,video.videoId);
-            cover.addView(image,-1,-1);
-            if(!lists && showProgress)cover.addView(new WatchProgress(video),new FrameLayout.LayoutParams(-1,dp(3),Gravity.BOTTOM));
+            FrameLayout cover;
+            if(lists)cover=playlistCover(item);
+            else{
+                cover=new FrameLayout(host);
+                ImageView image=new ImageView(host);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                if(!TextUtils.isEmpty(item.getCardImageUrl()))thumbnail(image,item.getCardImageUrl());
+                else image.setImageResource(R.drawable.yt_pref_list);
+                SponsorBadge.bind(image,video.videoId,video.channelId);
+                cover.addView(image,-1,-1);
+                if(showProgress)cover.addView(new WatchProgress(video),new FrameLayout.LayoutParams(-1,dp(3),Gravity.BOTTOM));
+            }
             tile.addView(cover,-1,dp(90));tile.addView(label(item.getTitle(),14,-1),-1,-2);
             if(!lists){
                 TextView creator=label(item.getAuthor(),12,INK);
@@ -2731,7 +3067,7 @@ public final class PhoneScreen extends LinearLayout {
     }
     private void playlistSearch(String text){
         if(playlists!=null)playlists.dispose();
-        View wait=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        View wait=new LoadingLogo(host);
         feed.addView(wait,0,new LayoutParams(-1,dp(48)));
         String term=text.trim().toLowerCase(Locale.ROOT);
         com.liskovsoft.mediaserviceinterfaces.ContentService api=YouTubeServiceManager.instance().getContentService();
@@ -2764,10 +3100,49 @@ public final class PhoneScreen extends LinearLayout {
     private boolean selectingDownloads;
     private TextView downloadTitle;
     private ImageView deleteSelected;
+    private CastIcon toolbarCast;
+    private void channelToolbar(PhonePages.Page destination){
+        header.removeAllViews();
+        HorizontalScrollView strip=new HorizontalScrollView(host);
+        strip.setFillViewport(true);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout bar=row();
+        bar.setMinimumWidth(dp(192));
+        strip.addView(bar,-2,-1);
+        header.addView(strip,-1,-1);
+        action(bar,R.drawable.phone_settings_back,host.getString(R.string.yt_channel_back),()->{
+            if(!back(host))host.onBackPressed();
+        });
+        bar.addView(new Space(host),new LayoutParams(0,0,1));
+        toolbarCast=new CastIcon(host);
+        bar.addView(castButton(toolbarCast),dp(48),dp(48));
+        action(bar,R.drawable.phone_search,host.getString(R.string.yt_channel_search),this::search);
+        action(bar,R.drawable.phone_card_more,host.getString(R.string.yt_channel_options),()->{
+            PhoneChannelHeader.Data data=destination.channel;
+            if(destination!=pages.current || data==null || channelHeader==null)return;
+            PhoneChannelHeader bound=channelHeader;
+            String id=data.id;
+            List<Integer> actions=new ArrayList<>();
+            if(bound.hasDescription())actions.add(R.string.yt_channel_about);
+            if(id!=null && id.matches("UC[A-Za-z0-9_-]{22}") && !GeneralData.instance(host).isChildModeEnabled())
+                actions.add(R.string.yt_channel_share);
+            actions.add(R.string.yt_channel_settings);
+            String[] labels=new String[actions.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=host.getString(actions.get(i));
+            menu(null,labels,index->{
+                if(destination!=pages.current || bound!=channelHeader || !owner.equals(sessionOwner()))return;
+                int action=actions.get(index);
+                if(action==R.string.yt_channel_settings)settings();
+                else if(action==R.string.yt_channel_about)bound.showDescription();
+                else if(action==R.string.yt_channel_share && Objects.equals(id,data.id) && !GeneralData.instance(host).isChildModeEnabled())
+                    shareLink(labels[index],"https://www.youtube.com/channel/"+id);
+            });
+        });
+    }
     private void downloadsToolbar(){
         header.removeAllViews();
         if(page!=PhoneTabs.DOWNLOADS){
-            header.addView(standardHeader,-1,-1);
+            header.addView(headerStrip,-1,-1);
             return;
         }
         action(header,R.drawable.phone_settings_back,"Back",()->{
@@ -2787,19 +3162,20 @@ public final class PhoneScreen extends LinearLayout {
             header.addView(deleteSelected,dp(48),dp(48));
             selectionCount();
         }else{
-            downloadCast=new CastIcon(host);
-            header.addView(castButton(downloadCast),dp(48),dp(48));
+            toolbarCast=new CastIcon(host);
+            header.addView(castButton(toolbarCast),dp(48),dp(48));
             action(header,R.drawable.phone_search,"Search downloads",this::searchDownloads);
             action(header,R.drawable.phone_card_more,"Download options",()->{
-                if(downloads.isEmpty()){notice(first?"Loading downloads":"No downloads yet");return;}
-                menu(null,new String[]{"Select downloads","Delete all downloads"},index->{
-                    if(index==0)selectDownloads(true);
+                String[] actions=downloads.isEmpty()?new String[]{"Settings"}
+                        :new String[]{"Select downloads","Delete all downloads","Settings"};
+                menu(null,actions,index->{
+                    if(index==actions.length-1)settings();
+                    else if(index==0)selectDownloads(true);
                     else confirmDelete(new ArrayList<>(downloads),true);
                 });
             });
         }
     }
-    private CastIcon downloadCast;
     private void selectDownloads(boolean enabled){
         selectedDownloads.clear();
         selectingDownloads=enabled;
@@ -2899,7 +3275,7 @@ public final class PhoneScreen extends LinearLayout {
         if(first){
             feed.removeAllViews();
             feed.setGravity(Gravity.CENTER);
-            feed.addView(new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host),dp(64),dp(64));
+            feed.addView(new LoadingLogo(host),dp(64),dp(64));
         }
         downloadsRevision=PhoneDownloads.revision;
         String scope=owner;
@@ -2910,7 +3286,6 @@ public final class PhoneScreen extends LinearLayout {
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(items->{
                 if(!scope.equals(sessionOwner()) || page!=PhoneTabs.DOWNLOADS)return;
-                boolean entering=first;
                 first=false;
                 downloads.clear();
                 pausedDownloads.clear();
@@ -2924,7 +3299,6 @@ public final class PhoneScreen extends LinearLayout {
                     selectionCount();
                 }
                 renderDownloads();
-                if(entering)YourTubeMotion.enter(feed,dp(8));
             },error->{
                 if(!scope.equals(sessionOwner()) || page!=PhoneTabs.DOWNLOADS)return;
                 // Keep filtering from reviving a stale list after an unsuccessful disk read.
@@ -3065,9 +3439,34 @@ public final class PhoneScreen extends LinearLayout {
             return;
         }
     }
-    private final class DownloadRow extends LinearLayout {
+    // Downloads and cast recommendations share the same responsive thumbnail and byline.
+    private class CompactVideoRow extends LinearLayout {
         final FrameLayout frame;
         final LinearLayout labels;
+
+        CompactVideoRow(){
+            super(PhoneScreen.this.host);
+            frame=new FrameLayout(host);
+            labels=row();
+            setGravity(Gravity.TOP);
+            setBackgroundColor(BG);
+            setPaddingRelative(dp(12),dp(7),0,dp(7));
+        }
+
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            int available=MeasureSpec.getSize(widthSpec);
+            int width=Math.min(dp(176),Math.max(dp(104),available*37/100));
+            ViewGroup.LayoutParams size=frame.getLayoutParams();
+            if(size.width!=width){
+                size.width=width;
+                size.height=width*9/16;
+                labels.setMinimumHeight(size.height);
+            }
+            super.onMeasure(widthSpec,heightSpec);
+        }
+    }
+
+    private final class DownloadRow extends CompactVideoRow {
         final boolean selecting=selectingDownloads;
         final PhoneDownloads.Order order=downloadOrder;
         final Long fileBytes;
@@ -3075,9 +3474,6 @@ public final class PhoneScreen extends LinearLayout {
         Video bound;
 
         DownloadRow(Video video){
-            super(PhoneScreen.this.host);
-            frame=new FrameLayout(host);
-            labels=row();
             bound=video;
             fileBytes=downloadSnapshot==null?null:downloadSnapshot.sizes.get(video.videoId);
         }
@@ -3093,30 +3489,21 @@ public final class PhoneScreen extends LinearLayout {
             bound=next;
             return true;
         }
-        @Override protected void onMeasure(int widthSpec,int heightSpec){
-            int available=MeasureSpec.getSize(widthSpec);
-            int width=Math.min(dp(176),Math.max(dp(104),available*37/100));
-            ViewGroup.LayoutParams size=frame.getLayoutParams();
-            if(size.width!=width){
-                size.width=width;
-                size.height=width*9/16;
-                labels.setMinimumHeight(size.height);
-            }
-            super.onMeasure(widthSpec,heightSpec);
-        }
     }
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private DownloadRow downloadRow(Video v,DownloadOverlay overlay){
         DownloadRow line=new DownloadRow(v);
-        FrameLayout frame=line.frame;
         LinearLayout labels=line.labels;
-        line.setBackgroundColor(BG);
         line.setTag(v.videoId);
         line.setPadding(0,dp(7),0,dp(7));
-        CheckBox check=new CheckBox(host);
         if(overlay!=null){
             line.setPadding(dp(14),dp(7),dp(14),dp(7));
         }else if(selectingDownloads){
+            CheckBox check=new CheckBox(host);
+            check.setBackground(null);
+            PhoneMotion.responsive(check);
+            line.setOnClickListener(z->check.toggle());
+            line.setOnLongClickListener(z->{check.toggle();return true;});
             check.setContentDescription("Select "+v.title);
             check.setChecked(selectedDownloads.contains(v.videoId));
             check.setOnCheckedChangeListener((button,checked)->{
@@ -3137,7 +3524,7 @@ public final class PhoneScreen extends LinearLayout {
             });
             grip.setPaddingRelative(dp(10),dp(14),dp(4),dp(14));
             if(downloads.size()>1){
-                grip.setOnTouchListener(new QueueDrag(scroll,feed,line,delta->moveDownload(line,line.bound,delta)));
+                grip.setOnTouchListener(new QueueDrag(scroll,feed,line,1,delta->moveDownload(line,line.bound,delta)));
                 if(Build.VERSION.SDK_INT>=29)grip.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
                     int centre=(b-t)/2;
                     view.setSystemGestureExclusionRects(Collections.singletonList(
@@ -3149,6 +3536,33 @@ public final class PhoneScreen extends LinearLayout {
             }
             line.addView(grip,dp(32),-1);
         }
+        java.io.File local=overlay==null && downloadSnapshot!=null && DownloadStore.allowed(host,v)
+                ?downloadSnapshot.thumbnailSource(v):null;
+        CardMetadata meta=bindCompactRow(line,v,local,overlay);
+        if(overlay==null && line.order==PhoneDownloads.Order.SIZE && line.fileBytes!=null){
+            TextView size=label(storageSize(line.fileBytes),12,CardMetadata.VIEWS);
+            size.setPadding(0,dp(4),0,0);
+            labels.addView(size,-1,-2);
+        }else if(overlay==null && TextUtils.isEmpty(v.author) && meta.stats.isEmpty() && v.offlineSegments!=null){
+            TextView offline=label("Available offline",12,CardMetadata.VIEWS);
+            offline.setPadding(0,dp(4),0,0);
+            labels.addView(offline,-1,-2);
+        }
+        if(overlay!=null)return line;
+        if(!selectingDownloads){
+            line.setOnClickListener(z->playOffline(line.bound));
+            line.setOnLongClickListener(z->{downloadOptions(line.bound);return true;});
+            ImageView more=icon(R.drawable.phone_card_more,"Options for "+v.title,()->downloadOptions(line.bound));
+            LayoutParams pos=new LayoutParams(dp(48),dp(48));pos.gravity=Gravity.TOP;
+            more.setPadding(dp(15),0,dp(15),dp(30));line.addView(more,pos);
+        }else line.setPadding(0,dp(7),dp(12),dp(7));
+        PhoneMotion.responsive(line);
+        return line;
+    }
+
+    private CardMetadata bindCompactRow(CompactVideoRow line,Video v,java.io.File local,DownloadOverlay overlay){
+        FrameLayout frame=line.frame;
+        LinearLayout labels=line.labels;
         frame.setOutlineProvider(new ViewOutlineProvider(){
             public void getOutline(View view,Outline outline){outline.setRoundRect(0,0,view.getWidth(),view.getHeight(),dp(9));}
         });
@@ -3157,7 +3571,6 @@ public final class PhoneScreen extends LinearLayout {
         image.setBackgroundColor(0xff21232a);
         frame.addView(image,-1,-1);
         String fallback="https://i.ytimg.com/vi/"+v.videoId+"/hqdefault.jpg";
-        java.io.File local=DownloadStore.playable(host,v);
         if(local==null)thumbnail(image,TextUtils.isEmpty(v.cardImageUrl)?fallback:v.cardImageUrl,fallback);
         else{
             // A saved video still has artwork without a network or a warm image cache.
@@ -3168,7 +3581,7 @@ public final class PhoneScreen extends LinearLayout {
         }
         if(overlay!=null)frame.addView(overlay,-1,-1);
         else{
-            SponsorBadge.bind(image,v.videoId);
+            SponsorBadge.bind(image,v.videoId,v.channelId);
             if(showProgress)frame.addView(new WatchProgress(v),new FrameLayout.LayoutParams(-1,dp(3),Gravity.BOTTOM));
             String duration=HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs());
             if(!TextUtils.isEmpty(duration)){
@@ -3199,28 +3612,9 @@ public final class PhoneScreen extends LinearLayout {
             byline.bind(meta);
             labels.addView(byline,-1,-2);
         }
-        if(overlay==null && line.order==PhoneDownloads.Order.SIZE && line.fileBytes!=null){
-            TextView size=label(storageSize(line.fileBytes),12,CardMetadata.VIEWS);
-            size.setPadding(0,dp(4),0,0);
-            labels.addView(size,-1,-2);
-        }else if(overlay==null && TextUtils.isEmpty(v.author) && meta.stats.isEmpty() && v.offlineSegments!=null){
-            TextView offline=label("Available offline",12,CardMetadata.VIEWS);
-            offline.setPadding(0,dp(4),0,0);
-            labels.addView(offline,-1,-2);
-        }
-        line.setGravity(Gravity.TOP);
         line.addView(frame,0,0);
         line.addView(labels,new LayoutParams(0,-2,1));
-        if(overlay!=null)return line;
-        if(!selectingDownloads){
-            ImageView more=icon(R.drawable.phone_card_more,"Options for "+v.title,()->downloadOptions(line.bound));
-            LayoutParams pos=new LayoutParams(dp(48),dp(48));pos.gravity=Gravity.TOP;
-            more.setPadding(dp(15),0,dp(15),dp(30));line.addView(more,pos);
-        }else line.setPadding(0,dp(7),dp(12),dp(7));
-        PhoneMotion.responsive(line);
-        line.setOnClickListener(z->{if(selectingDownloads)check.toggle();else playOffline(line.bound);});
-        line.setOnLongClickListener(z->{if(selectingDownloads)check.toggle();else downloadOptions(line.bound);return true;});
-        return line;
+        return meta;
     }
 
     private void playOffline(Video v){
@@ -3283,7 +3677,7 @@ public final class PhoneScreen extends LinearLayout {
         String scope=sessionOwner();
         Dialog dialog=new Dialog(host,android.R.style.Theme_Material_Dialog_NoActionBar);
         NearbyLink.routeVolumeKeys(dialog);
-        ScrollView scroll=new ScrollView(host);
+        ScrollView scroll=new MenuScrollView(host);
         LinearLayout box=row();
         box.setOrientation(VERTICAL);
         scroll.setPadding(0,0,0,dp(8));
@@ -3300,7 +3694,7 @@ public final class PhoneScreen extends LinearLayout {
         box.addView(title,-1,dp(60));
         View.OnTouchListener drag=PhoneMotion.dragSheet(box,dp(48),160,dialog::dismiss);
         title.setOnTouchListener(drag);grip.setOnTouchListener(drag);
-        View loadingIcon=new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(host);
+        View loadingIcon=new LoadingLogo(host);
         box.addView(loadingIcon,dp(48),dp(48));
         scroll.addView(box);dialog.setContentView(scroll);
         dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
@@ -3342,6 +3736,7 @@ public final class PhoneScreen extends LinearLayout {
                 line.setBackgroundColor(Color.TRANSPARENT);
                 line.setPadding(dp(16),0,dp(16),0);
                 RadioButton item=new RadioButton(host);
+                item.setBackground(null);
                 item.setText(caption);item.setTextColor(Color.WHITE);item.setTextSize(16);
                 item.setButtonTintList(tint);item.setPaddingRelative(dp(10),0,0,0);
                 item.setChecked(h==selected[0]);buttons.add(item);
@@ -3350,7 +3745,8 @@ public final class PhoneScreen extends LinearLayout {
                     selected[0]=h;
                     for(RadioButton button:buttons)button.setChecked(button==item);
                 });
-                line.addView(item,new LayoutParams(0,-1,1));
+                item.setMinHeight(dp(54));
+                line.addView(item,new LayoutParams(0,-2,1));
                 long bytes=choices.get(h);
                 if(bytes>0){
                     String size=android.text.format.Formatter.formatFileSize(host,bytes);
@@ -3363,13 +3759,16 @@ public final class PhoneScreen extends LinearLayout {
                 line.setOnClickListener(v->item.performClick());
                 line.setFocusable(false);
                 line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                box.addView(line,-1,dp(54));
+                box.addView(line,-1,-2);
             }
             View above=new View(host);above.setBackgroundColor(0xff484848);box.addView(above,-1,dp(1));
             CheckBox remember=new CheckBox(host);
+            remember.setBackground(null);
+            PhoneMotion.responsive(remember);
             remember.setText(R.string.download_remember_choice);remember.setTextColor(Color.WHITE);remember.setTextSize(16);
             remember.setButtonTintList(tint);remember.setPaddingRelative(dp(10),0,0,0);
-            LayoutParams checkLayout=new LayoutParams(-1,dp(62));checkLayout.setMargins(dp(16),0,dp(16),0);
+            remember.setMinHeight(dp(62));
+            LayoutParams checkLayout=new LayoutParams(-1,-2);checkLayout.setMargins(dp(16),0,dp(16),0);
             box.addView(remember,checkLayout);
             View below=new View(host);below.setBackgroundColor(0xff484848);box.addView(below,-1,dp(1));
             LinearLayout actions=row();actions.setBackgroundColor(Color.TRANSPARENT);actions.setPadding(dp(12),dp(14),dp(12),0);box.addView(actions,-1,-2);
@@ -3380,7 +3779,8 @@ public final class PhoneScreen extends LinearLayout {
                 if(item==save){pill.setColor(Color.WHITE);item.setTextColor(0xff171717);}
                 else pill.setStroke(dp(1),0xff777777);
                 pill.setCornerRadius(dp(24));item.setBackground(pill);
-                LayoutParams lp=new LayoutParams(0,dp(48),1);lp.setMargins(dp(3),0,dp(3),0);actions.addView(item,lp);
+                item.setMinHeight(dp(48));
+                LayoutParams lp=new LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);actions.addView(item,lp);
             }
             cancel.setOnClickListener(v->dialog.dismiss());
             save.setOnClickListener(v->{
@@ -3406,14 +3806,14 @@ public final class PhoneScreen extends LinearLayout {
         }
         List<String> actions=new ArrayList<>();
         if(!GeneralData.instance(host).isChildModeEnabled()){
-            Collections.addAll(actions,"Play next","Add to queue","Save to Watch later","Save to playlist");
+            Collections.addAll(actions,"Play next","Add to queue",PlaylistSave.WATCH_LATER,"Save to playlist");
         }
         Collections.addAll(actions,"Delete download","Refresh offline SponsorBlock segments");
         menu(null,actions.toArray(new String[0]),i->{
             switch(actions.get(i)){
                 case "Play next":schedule(v,true);break;
                 case "Add to queue":schedule(v,false);break;
-                case "Save to Watch later":PlaylistSave.watchLater(host,v);break;
+                case PlaylistSave.WATCH_LATER:PlaylistSave.watchLater(host,v);break;
                 case "Save to playlist":savePlaylist(v,false);break;
                 case "Delete download":confirmDelete(Collections.singletonList(v),false);break;
                 case "Refresh offline SponsorBlock segments":
@@ -3511,6 +3911,7 @@ public final class PhoneScreen extends LinearLayout {
         EditText field=new EditText(host);
         field.setSingleLine();
         field.setHint(hint);
+        applyTypingPreference(field);
         magnifier(field);
         field.setTextColor(-1);
         field.setTextSize(16);
@@ -3529,7 +3930,7 @@ public final class PhoneScreen extends LinearLayout {
         ImageView clear=icon(R.drawable.yt_action_close,"Clear search",()->{
             input.setText("");
             if(page==HistorySearch.PAGE && input==searchInput){
-                display(pages.back(3));
+                backToPage(3);
                 return;
             }
             input.requestFocus();
@@ -3551,7 +3952,9 @@ public final class PhoneScreen extends LinearLayout {
     }
     private boolean historyPage(){return page==3 || page==HistorySearch.PAGE;}
     private boolean searchPage(){
-        return historyPage() || page==2 || page==PhonePages.PLAYLIST_RESULTS || (page==0 && !query.isEmpty());
+        // Signed-out History can open a temporary global search, just like Home.
+        if(historyPage())return YouTubeServiceManager.instance().getSignInService().isSigned();
+        return page==2 || page==PhonePages.PLAYLIST_RESULTS || (page==0 && !query.isEmpty());
     }
     private void closeSearch(){closeSearch(true);}
     private void closeSearch(boolean refresh){
@@ -3580,19 +3983,17 @@ public final class PhoneScreen extends LinearLayout {
         });
     }
     private void openSearch(){
-        boolean history=historyPage() && YouTubeServiceManager.instance().getSignInService().isSigned();
+        boolean history=historyPage() && searchPage();
         boolean saved=page==2 || page==PhonePages.PLAYLIST_RESULTS;
         EditText input=searchField(history?"Search history":saved?"Search saved playlists":"Search YouTube");
         searchInput=input;
-        if(SearchData.instance(host).isTypingCorrectionDisabled())
-            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         if(searchPage())input.setText(query);
         input.setOnEditorActionListener((v,id,event)->{
             if(event!=null && event.getAction()!=android.view.KeyEvent.ACTION_DOWN)return true;
             String term=input.getText().toString().trim();
             if(history && term.isEmpty()){
-                if(page==HistorySearch.PAGE)display(pages.back(3));
+                if(page==HistorySearch.PAGE)backToPage(3);
                 else{
                     android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)host.getSystemService(Activity.INPUT_METHOD_SERVICE);
                     if(keyboard!=null)keyboard.hideSoftInputFromWindow(input.getWindowToken(),0);
@@ -3802,7 +4203,7 @@ public final class PhoneScreen extends LinearLayout {
             "Reorder tabs or add Shorts, Trending and Profile. Swipe in the same order.",
             "Reorder or hide Play next, Download and Share","Default speed, from 0.25× to 3×",
             "Video presets, buffer, zoom, audio language, volume, delay and sleep timer","Double tap, hold to seek, swipe for volume or brightness, mirror video and timeline marker",
-            "Subtitle size, position, colour and style","Repeat mode, duplicate prevention and playlist behaviour",
+            "Subtitle size, position, colour and style","Repeat mode, skip Shorts, save and restore the queue",
             "Show the discussion button and simplify comments","Skip categories, markers, minimum duration, channel profiles and contributor ID",
             "Community titles, thumbnails and fallback images","Download quality, mobile data, metered Wi-Fi and saved videos",
             "Use your phone or tablet as a remote and control TV volume","Watch history, network preferences and background audio",
@@ -3813,8 +4214,9 @@ public final class PhoneScreen extends LinearLayout {
         TextView heading=label("Settings",23,-1);heading.setTypeface(Typeface.DEFAULT_BOLD);bar.addView(heading);
         body.addView(bar,-1,dp(58));
         EditText field=searchField("Search settings");
+        dialog.searchField=field;
         body.addView(field,searchParams());
-        ScrollView view=new ScrollView(host);LinearLayout rows=row();rows.setOrientation(VERTICAL);view.addView(rows);body.addView(view,-1,-1);
+        ScrollView view=new MenuScrollView(host);LinearLayout rows=row();rows.setOrientation(VERTICAL);view.addView(rows);body.addView(view,-1,-1);
         Map<String,String> help=new LinkedHashMap<>();
         int i=0;
         for(String key:actions.keySet()){help.put(key,hints[i]);dialog.describe(key,hints[i++]);}
@@ -3920,13 +4322,20 @@ public final class PhoneScreen extends LinearLayout {
     }
     private void resetPreferences(String key,boolean reopen){
         MobileResets.confirm(host,key,()->{
-            options.read();readCardOptions();signature="";
+            options.read();readCardOptions();controlsState.invalidate();
             if(key==null || "Bottom navigation".equals(key))applyTabs(new PhoneTabs(read("tabs","")));
             if(key==null || "SponsorBlock".equals(key))refreshSponsor();
+            if(key==null || "Watch on TV".equals(MobileSettingsPages.title(key)))NearbyLink.volumeChanged.run();
+            if((key==null || "Gestures and miniplayer".equals(MobileSettingsPages.title(key)))
+                    && playback!=null && presenter.getPlayer()!=null)
+                presenter.getPlayer().setVideoFlipEnabled(options.player.isVideoFlipEnabled());
             if(key==null || "Playback speed".equals(key)){
                 if(presenter.getPlayer()!=null)presenter.getPlayer().setSpeed(options.player.getSpeed());
             }
-            redraw();
+            if(key==null || "Search and voice".equals(MobileSettingsPages.title(key)))refreshSearchControls();
+            if(key==null || "Appearance and accessibility".equals(MobileSettingsPages.title(key)))refreshCurrentPage();
+            else if("Downloads".equals(key) && page==PhoneTabs.DOWNLOADS)downloadPage();
+            else redraw();
             if(!reopen || settingsPages==null)return;
             switch(key){
                 case "Home filters":filtersMenu();break;
@@ -4050,33 +4459,47 @@ public final class PhoneScreen extends LinearLayout {
             if(i==1)flip("keyboardOff");
             if(i==2)data.setTypingCorrectionDisabled(!data.isTypingCorrectionDisabled());
             if(i==3)data.setSearchHistoryDisabled(!data.isSearchHistoryDisabled());
-            if(searchInput!=null && (i==0 || i==2)){
-                View mic=searchPanel.findViewWithTag("searchVoice");
-                if(mic!=null)mic.setVisibility(options.voice?VISIBLE:GONE);
-                if(i==2){
-                    int start=searchInput.getSelectionStart(),end=searchInput.getSelectionEnd();
-                    int mask=android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-                    searchInput.setInputType((searchInput.getInputType() & ~mask) | (data.isTypingCorrectionDisabled()?mask:0));
-                    if(start>=0 && end>=0)searchInput.setSelection(start,end);
-                }
-            }
+            if(i==0 || i==2)refreshSearchControls();
             searchOptions();
         });
+    }
+    private void refreshSearchControls(){
+        if(settingsPages!=null && settingsPages.searchField!=null)applyTypingPreference(settingsPages.searchField);
+        if(searchInput==null)return;
+        View mic=searchPanel.findViewWithTag("searchVoice");
+        if(mic!=null)mic.setVisibility(options.voice?VISIBLE:GONE);
+        applyTypingPreference(searchInput);
+    }
+    private void applyTypingPreference(EditText input){
+        int mask=android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        int type=(input.getInputType() & ~mask) | (SearchData.instance(host).isTypingCorrectionDisabled()?mask:0);
+        if(type==input.getInputType())return;
+        int start=input.getSelectionStart(),end=input.getSelectionEnd();
+        input.setInputType(type);
+        if(start>=0 && end>=0)input.setSelection(start,end);
     }
     private void voice(){
         if(!options.voice)return;
         android.content.Intent intent=new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        if(!(host instanceof com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity))return;
+        try{host.startActivityForResult(intent,725);}
+        catch(android.content.ActivityNotFoundException | SecurityException | IllegalStateException e){
+            PhoneNotice.show(host,"Voice search unavailable. Type your search instead.");
+            return;
+        }
+        String scope=sessionOwner();
+        java.lang.ref.WeakReference<PhoneScreen> request=new java.lang.ref.WeakReference<>(this);
         ((com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity)host).addOnResult((code,result,data)->{
-            if(!options.voice || code!=725 || result!=Activity.RESULT_OK || data==null || !isAttachedToWindow())return;
+            PhoneScreen screen=request.get();
+            if(code!=725 || result!=Activity.RESULT_OK || data==null || screen==null || !screen.isAttachedToWindow()
+                    || !scope.equals(screen.sessionOwner()) || !FeedOptions.voiceAllowed(screen.host))return;
             List<String> matches=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
             if(matches!=null)for(String match:matches){
-                if(!TextUtils.isEmpty(match) && !match.trim().isEmpty()){show(0,match.trim());return;}
+                if(!TextUtils.isEmpty(match) && !match.trim().isEmpty()){screen.show(0,match.trim());return;}
             }
-            notice("No speech detected. Try again.");
+            screen.notice("No speech detected. Try again.");
         });
-        try{host.startActivityForResult(intent,725);}
-        catch(android.content.ActivityNotFoundException e){PhoneNotice.show(host,"No speech recogniser installed");}
     }
     private void chooseMarker(){
         android.content.Intent picker=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
@@ -4107,7 +4530,7 @@ public final class PhoneScreen extends LinearLayout {
                     String png=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
                     post(()->{
                         if(!isAttachedToWindow() || !scope.equals(options.prefs.activeScope()))return;
-                        write("markerImage",png);write("marker","Custom");signature="";gestures();
+                        write("markerImage",png);write("marker","Custom");controlsState.invalidate();gestures();
                     });
                 }catch(Exception e){post(()->notice("Choose a PNG, JPEG or WebP image."));}
             },"YourTube marker").start();
@@ -4126,7 +4549,7 @@ public final class PhoneScreen extends LinearLayout {
             if(i==2){options.player.setVideoFlipEnabled(!options.player.isVideoFlipEnabled());
                 if(playback!=null && presenter.getPlayer()!=null)presenter.getPlayer().setVideoFlipEnabled(options.player.isVideoFlipEnabled());}
             if(i==3)flip("compactPlayer");
-            if(i==4){String[] values={"Red","White","YourTube","Choose an image"};menu("Timeline marker",values,j->{if(j==3){chooseMarker();return;}write("markerImage","");write("marker",values[j]);signature="";gestures();});return;}
+            if(i==4){String[] values={"Red","White","YourTube","Choose an image"};menu("Timeline marker",values,j->{if(j==3){chooseMarker();return;}write("markerImage","");write("marker",values[j]);controlsState.invalidate();gestures();});return;}
             if(i==5)flip("prev");
             if(i==6){options.homePlayback=options.homePlayback==1?0:1;options.save(host);}
             if(i==7)flip("hideMini");
@@ -4134,14 +4557,14 @@ public final class PhoneScreen extends LinearLayout {
             if(i==9){
                 options.player.setHomePip(GeneralData.instance(host),!homeMode(PlayerData.BACKGROUND_MODE_PIP));
             }
-            signature="";gestures();
+            controlsState.invalidate();gestures();
         });
     }
     private void queueSettings(){
         PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
         menu("Playlist and autoplay",new String[]{"Playback and repeat mode","Respect playback mode for playlist"+flag(tweaks.isQueueRespectsPlaybackMode()),
             "Skip Shorts during playback"+flag(options.player.isSkipShortsEnabled()),"Clear upcoming videos on phone","Save upcoming videos to this profile","Restore saved playlist","Remove saved playlist"},i->{
-            if(i==0){PlayerSettingsPresenter.instance(host).showMobile();return;}
+            if(i==0){PlayerSettingsPresenter.instance(host).showPlaybackMode();return;}
             if(i==1)tweaks.setQueueRespectsPlaybackMode(!tweaks.isQueueRespectsPlaybackMode());
             if(i==2)options.player.setSkipShortsEnabled(!options.player.isSkipShortsEnabled());
             if(i>=4){savedQueue(i);return;}
@@ -4204,7 +4627,7 @@ public final class PhoneScreen extends LinearLayout {
             if(i==0)flip("hideChat");
             if(i==1)options.player.setLiveChatEnabled(!options.player.isLiveChatEnabled());
             if(i==2)flip("compactComments");
-            signature="";chatSettings();
+            controlsState.invalidate();chatSettings();
         });
     }
     private boolean chatOpen;
@@ -4281,11 +4704,17 @@ public final class PhoneScreen extends LinearLayout {
             presenter.getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController.class);
         if(playback!=null && ctrl!=null) ctrl.refresh();
     }
+    private YourTubeAppearance lastAppearance;
     private void refreshFiltersIfChanged(){
+        // AppPrefs invalidates the profile's appearance on a successful filter
+        // write (including sync). Avoid opening its file every half-second.
+        YourTubeAppearance appearance=YourTubeAppearance.get(host);
+        if(appearance==lastAppearance)return;
+        lastAppearance=appearance;
         String raw=options.prefs.getProfileData(FeedOptions.KEY);
         if(Objects.equals(filters,raw))return;
         if(!videos.isEmpty())redraw();
-        else filters=raw;
+        else {options.read();filters=options.loadedFilters();}
     }
     private void redraw() {
         options.read();
@@ -4337,9 +4766,14 @@ public final class PhoneScreen extends LinearLayout {
         });
     }
     private void save() {options.save(host);redraw();filtersMenu();}
+    private float playbackSpeed(){
+        PlaybackView player=presenter.getPlayer();
+        float speed=player==null || !player.isEngineInitialized()?0:player.getSpeed();
+        return speed>0?speed:options.player.getSpeed();
+    }
     private void speed(boolean setDefault) {
         String[] rates=new String[12];
-        float active=options.player.getSpeed();
+        float active=setDefault?options.player.getSpeed():playbackSpeed();
         int selected=-1;
         for(int j=0;j<rates.length;j++){
             float rate=.25f+j*.25f;
@@ -4349,9 +4783,10 @@ public final class PhoneScreen extends LinearLayout {
         menu("Playback speed",rates,selected,i->{
             float rate=.25f+i*.25f;
             if(setDefault)options.player.setAllSpeedEnabled(true);
-            options.player.setSpeed(rate);
+            if(setDefault || !com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CastJournal.isPrivatePlayback())
+                options.player.setSpeed(rate);
             if(presenter.getPlayer()!=null) presenter.getPlayer().setSpeed(rate);
-            signature="";
+            controlsState.invalidate();
         });
     }
     static final String[] ACTIONS={"Play next","Add to queue","Channel rule","Download","SponsorBlock channel profile","Share","Open channel","Compare DeArrow","Save to playlist"};
@@ -4483,17 +4918,46 @@ public final class PhoneScreen extends LinearLayout {
                     && video.channelId.equals(entry.channelId))it.remove();
         }
     }
+    private void removePlaylistLike(PhonePages.Page source,Video video,PlaylistSave.Scope owner){
+        if(!pendingVotes.add(video.videoId))return;
+        PlaylistSave.Scope active=()->owner.valid() && AccountsData.instance(host).isPasswordAccepted() &&
+                !GeneralData.instance(host).isChildModeEnabled();
+        MediaItem item=com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(video);
+        queueRequests.add(PhonePlaylistEdit.removeLike(YouTubeServiceManager.instance().getMediaItemService(),item,active)
+                .subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .doFinally(()->pendingVotes.remove(video.videoId))
+                .subscribe(()->{
+                    if(!active.valid())return;
+                    showQueueRating(video.videoId,MediaItemMetadata.LIKE_STATUS_INDIFFERENT);
+                    playlistRowRemoved(source,"LL",video);
+                    PhoneNotice.show(host,"Removed from Liked videos");
+                },error->{if(active.valid())notice("Couldn’t remove this like. Refresh Liked videos and try again.");}));
+    }
+    private void playlistRowRemoved(PhonePages.Page source,String id,Video video){
+        removeFeedbackRows(source.items,video,false);
+        if(chatOpen || page!=6 || !id.equals(PhonePlaylistEdit.playlistId(pages.current)))return;
+        if(source!=pages.current)removeFeedbackRows(pages.current.items,video,false);
+        if(!ids.remove(video.videoId))return;
+        if(restore==null && scroll.getScrollY()>0)restore=capturePosition();
+        removeFeedbackRows(videos,video,false);
+        renderWindow();
+        if(videos.isEmpty() && pages.current.feed.cursors.isEmpty()){
+            feed.removeAllViews();
+            feed.addView(label("No videos in this playlist",15,INK));
+        }
+    }
     private void more(Video v){more(v,"",v==playingRow);}
     private void more(Video v,String path,boolean nowPlaying) {
-        CastPage origin=castPage!=null && castPage.video==v?castPage:null;
+        CastPage origin=castPage!=null && castPage.owns(v)?castPage:null;
         boolean remote=NearbyLink.casting();
+        Object castSession=NearbyLink.castSession();
         Playlist list=Playlist.instance();
         boolean edit=queueItems.containsKey(v);
-        if((edit || v==playingRow) && remote!=renderedRemote){
+        if((edit || v==playingRow) && remote!=renderedRemote()){
             queue();notice("Casting changed. Please try again.");return;
         }
         List<String> actions=new ArrayList<>();
-        long revision=edit?renderedQueueRevision:list.orderRevision();
+        long revision=edit && renderedQueue!=null?renderedQueue.revision:list.orderRevision();
         int count=editableRows;
         int index=edit?queueItems.get(v):-1;
         Map<String,Integer> moves=new LinkedHashMap<>();
@@ -4509,15 +4973,22 @@ public final class PhoneScreen extends LinearLayout {
         }
         String historyOwner=owner;
         PhonePages.Page historyOrigin=pages.current;
-        if(path.isEmpty() && !edit && !nowPlaying && !GeneralData.instance(host).isChildModeEnabled()){
-            if(PhoneHistoryRemoval.available(historyOrigin,v,videos))
+        boolean adult=!GeneralData.instance(host).isChildModeEnabled();
+        boolean feedRow=path.isEmpty() && !edit && !nowPlaying && adult;
+        String playlistId=feedRow && page==6 && origin==null && !chatOpen && AccountsData.instance(host).isPasswordAccepted()?
+                PhonePlaylistEdit.removalId(historyOrigin,v,videos):null;
+        String playlistTitle=playlistId!=null?PhonePlaylistEdit.removalTitle(historyOrigin,playlistId):null;
+        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.Selection selection=playlistId==null?null:
+                com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().selection();
+        if(feedRow){
+            if(origin==null && PhoneHistoryRemoval.available(historyOrigin,v,videos))
                 actions.add("Remove from watch history");
             if(!remote && !v.playDownload && !TextUtils.isEmpty(v.videoId) && !v.isLive && !v.isUpcoming){
                 if(options.progress(v)>0)actions.add("Play from start");
                 actions.add("Play incognito");
             }
         }
-        if(path.isEmpty() && !GeneralData.instance(host).isChildModeEnabled())actions.add("Add to Watch later");
+        if(path.isEmpty() && adult && !"WL".equals(playlistId))actions.add(PlaylistSave.WATCH_LATER);
         Map<String,String> submenus=new HashMap<>();
         for(String name:order()) {
             if(flag("hide."+name) || (edit || nowPlaying) && (name.equals(ACTIONS[0]) || name.equals(ACTIONS[1])))continue;
@@ -4525,7 +4996,7 @@ public final class PhoneScreen extends LinearLayout {
             if(TextUtils.isEmpty(v.channelId) && name.equals(ACTIONS[4]))continue;
             if(name.equals("Download") && (v.isLive || v.isUpcoming ||
                     nowPlaying && castPage!=null && castPage.video==v && !castPage.metadataKnown))continue;
-            if(name.equals("Save to playlist") && GeneralData.instance(host).isChildModeEnabled())continue;
+            if(name.equals("Save to playlist") && !adult)continue;
             if(name.equals(ACTIONS[7]) && v.deArrowTitle==null && v.altCardImageUrl==null)continue;
             String group=groupFor(name);
             if(!group.isEmpty())group+="/";
@@ -4535,10 +5006,9 @@ public final class PhoneScreen extends LinearLayout {
                 if(!submenus.containsKey(label)){actions.add(label);submenus.put(label,path+part+"/");}
             }else actions.add(actionLabel(name));
         }
-        boolean adult=!GeneralData.instance(host).isChildModeEnabled();
         if(path.isEmpty() && adult){
             if(!TextUtils.isEmpty(v.videoId) && !v.isLive && !v.isUpcoming && v.getDurationMs()>0)actions.add("Mark as watched");
-            if(!edit && !nowPlaying && page==0 && query.isEmpty() && v.mediaItem!=null){
+            if(origin==null && !edit && !nowPlaying && page==0 && query.isEmpty() && v.mediaItem!=null){
                 if(v.mediaItem.getFeedbackEndpoint()!=null || !TextUtils.isEmpty(v.mediaItem.getFeedbackToken()))actions.add("Not interested");
                 if(v.mediaItem.getFeedbackEndpoint()!=null || !TextUtils.isEmpty(v.mediaItem.getFeedbackToken2()))actions.add("Don't recommend channel");
             }
@@ -4553,16 +5023,28 @@ public final class PhoneScreen extends LinearLayout {
         for(String action:moves.keySet())if(!actions.contains(action))actions.add(action);
         if(!path.isEmpty())actions.add("Back");
         if(actions.isEmpty()){customise();return;}
-        if(actions.remove("Add to Watch later")){
+        if(actions.remove(PlaylistSave.WATCH_LATER)){
             int save=actions.indexOf("Save to playlist");
-            actions.add(save<0?0:save,"Add to Watch later");
+            actions.add(save<0?0:save,PlaylistSave.WATCH_LATER);
         }
+        if(playlistId!=null)actions.add(0,"Remove from "+playlistTitle);
         Runnable parent=path.isEmpty()?null:()->{
-            if(!historyOwner.equals(sessionOwner()) || origin!=null && !origin.current(v))return;
+            if(!historyOwner.equals(sessionOwner()) || castSession!=NearbyLink.castSession()
+                    || origin!=null && !origin.currentAction(v))return;
             more(v,path.substring(0,path.lastIndexOf('/',path.length()-2)+1),nowPlaying);
         };
         menu(null,actions.toArray(new String[0]),-1,origin,0,parent,i->{
-            if(origin!=null && !origin.current(v)){notice("The TV video changed.");return;}
+            if(!historyOwner.equals(sessionOwner()))return;
+            if(castSession!=NearbyLink.castSession()){notice("Casting changed. Please try again.");return;}
+            if(origin!=null && !origin.currentAction(v)){notice("The TV video changed.");return;}
+            if(playlistId!=null && i==0){
+                if(historyOrigin!=pages.current || !selection.current() ||
+                        !playlistId.equals(PhonePlaylistEdit.removalId(historyOrigin,v,videos)))return;
+                if("LL".equals(playlistId))removePlaylistLike(historyOrigin,v,selection::current);
+                else PlaylistSave.remove(host,v,playlistId,playlistTitle,selection::current,
+                        ()->playlistRowRemoved(historyOrigin,playlistId,v));
+                return;
+            }
             if(submenus.containsKey(actions.get(i))){more(v,submenus.get(actions.get(i)),nowPlaying);return;}
             Integer delta=moves.get(actions.get(i));
             if(delta!=null){
@@ -4587,16 +5069,18 @@ public final class PhoneScreen extends LinearLayout {
                 case "Play from start":
                 case "Play incognito":
                     if(NearbyLink.casting() || !historyOwner.equals(sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return;
-                    if("Play from start".equals(actions.get(i)))VideoStateService.instance(host).save(new VideoStateService.State(v,0));
-                    else v.incognito=true;
-                    presenter.openVideo(v);
+                    if("Play from start".equals(actions.get(i)))VideoStateController.openFromStart(presenter,v);
+                    else{
+                        v.incognito=true;
+                        presenter.openVideo(v);
+                    }
                     break;
                 case "Mark as watched":markCardWatched(v);break;
                 case "Block channel":blockHomeChannel(v.channelId,v.getAuthor());break;
                 case "Not interested":feedback(v,false);break;
                 case "Don't recommend channel":feedback(v,true);break;
                 case "Report":reportVideo(v);break;
-                case "Add to Watch later":PlaylistSave.watchLater(host,v);break;
+                case PlaylistSave.WATCH_LATER:PlaylistSave.watchLater(host,v);break;
                 case "Save to playlist":savePlaylist(v,false);break;
                 case "Download":if(v.playDownload)downloadOptions(v);else requestDownload(v);break;
                 case AGE_FILTER:filterUploads(v,historyOwner,origin);break;
@@ -4611,7 +5095,7 @@ public final class PhoneScreen extends LinearLayout {
                     for(int j=0;j<2;j++){
                         FrameLayout preview=new FrameLayout(host);
                         ImageView img=new ImageView(host);preview.addView(img,-1,-1);
-                        SponsorBadge.bind(img,v.videoId);
+                        SponsorBadge.bind(img,v.videoId,v.channelId);
                         thumbnail(img,j==0?v.cardImageUrl:v.getCardImageUrl());
                         comparison.addView(preview,-1,dp(112));comparison.addView(label(j==0?v.title:v.getTitle(),14,-1));
                     }
@@ -4627,6 +5111,10 @@ public final class PhoneScreen extends LinearLayout {
         com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(host).startView(PlaybackView.class);
     }
     private void returnToVideo(){
+        if(playback!=null && channelHeader!=null)show(0,"");
+        resetWatchScroll();
+    }
+    private void resetWatchScroll(){
         if(fullScreen)fullScreen(false);
         if(expanded)expandQueue(false);
         restore=resizeAnchor=null;
@@ -4677,6 +5165,7 @@ public final class PhoneScreen extends LinearLayout {
     private void applyPlayerInsets(){
         if(inPip || fullScreen)setPadding(0,0,0,0);
         else setPadding(insets.left,insets.top,insets.right,insets.bottom);
+        if(mini!=null)mini.sideInsets(getPaddingLeft(),getPaddingRight());
     }
 
     private void immersive(){
@@ -4697,7 +5186,9 @@ public final class PhoneScreen extends LinearLayout {
             previousUi=decor.getSystemUiVisibility();
             previousOrientation=host.getRequestedOrientation();
             immersive();
-            if(Build.VERSION.SDK_INT<24 || !host.isInMultiWindowMode())
+            // An unfolded or multi-window player should fill its current window
+            // without rotating the other pane or forcing a square screen sideways.
+            if(Math.min(getWidth(),getHeight())<dp(600) && (Build.VERSION.SDK_INT<24 || !host.isInMultiWindowMode()))
                 host.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }else{
             decor.setSystemUiVisibility(previousUi);
@@ -4746,6 +5237,7 @@ public final class PhoneScreen extends LinearLayout {
     @Override protected void onWindowVisibilityChanged(int visibility){
         super.onWindowVisibilityChanged(visibility);
         if(visibility!=VISIBLE){
+            if(watchTime!=null)watchTime.stop();
             PhoneNotice.background(host);
             returningFromCast=false;
         }
@@ -4760,11 +5252,14 @@ public final class PhoneScreen extends LinearLayout {
             // consume CANCEL internally. Never carry a canceled pair into the next tap.
             doubleTap=secondDown;
             secondDown=false;
+            // Relayout can briefly collapse the frame between DOWN and UP.
+            // Resolve each tap on contact and never reinterpret it on release.
             boolean right=event.getX()>=frame.getWidth()/2f;
+            secondRight=right;
             boolean continuation=!doubleTap && frame.showingSeek(right) && sameVideo();
-            if(!doubleTap){firstX=event.getX();firstTap();}
+            if(!doubleTap){firstRight=right;firstTap();}
             if(!continuation)skipped=0;
-            if((continuation || doubleTap && (firstX>=frame.getWidth()/2f)==right)
+            if((continuation || doubleTap && firstRight==right)
                     && !flag("noTap") && !flag("gestureNoHold")){
                 int step=PhoneGestures.interval(host)*(right?1:-1);
                 frame.armSeek(()->{
@@ -4782,8 +5277,8 @@ public final class PhoneScreen extends LinearLayout {
             frame.showSeek(skipped);
             return target>0 && target<duration;
         }
-        private boolean doubleTap,secondDown;
-        private float tapX,tapY,firstX;
+        private boolean doubleTap,secondDown,firstRight,secondRight;
+        private float tapX,tapY;
         @Override public boolean onDoubleTapEvent(MotionEvent e){
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
                 secondDown=true;
@@ -4796,9 +5291,9 @@ public final class PhoneScreen extends LinearLayout {
                 doubleTap=false;
             if(!doubleTap || e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
             doubleTap=false;
-            if(!flag("noTap") && (firstX<frame.getWidth()/2f)==(tapX<frame.getWidth()/2f)){
+            if(!flag("noTap") && firstRight==secondRight){
                 int seconds=PhoneGestures.interval(host);
-                jump(tapX<frame.getWidth()/2f?-seconds:seconds,false);
+                jump(secondRight?seconds:-seconds,false);
             }
             return true;
         }
@@ -4850,18 +5345,55 @@ public final class PhoneScreen extends LinearLayout {
             }
         });
     }
-    private Video unpack(JSONObject item) {
+    // Keep the queue's title (including user display overrides) unless a later
+    // response supplies a missing title or expands a fragment of the same one.
+    static String castTitle(String id,String receiver,String details){
+        String current=receiver==null?"":receiver.trim();
+        String update=details==null?"":details.trim();
+        if(update.isEmpty() || update.equals(id))return current;
+        if(current.isEmpty() || current.equals(id))return update;
+        if(update.length()<=current.length())return current;
+        // An isolated run can be one word. A match inside a different word is unrelated.
+        String part=current.toLowerCase(Locale.ROOT),full=update.toLowerCase(Locale.ROOT);
+        for(int start=full.indexOf(part);start>=0;start=full.indexOf(part,start+1)){
+            int end=start+part.length();
+            if((start==0 || !Character.isLetterOrDigit(full.codePointBefore(start))) &&
+                    (end==full.length() || !Character.isLetterOrDigit(full.codePointAt(end))))return update;
+        }
+        return current;
+    }
+
+    static Video unpack(JSONObject item) {
         Video v=Video.from(item.optString("id"));
         v.title=item.optString("title");
         v.author=item.optString("author",null);
         v.isAuthorVerified=item.optBoolean("verified");
+        v.isLive=item.optBoolean("live");
         v.secondTitle=item.optString("stats",null);
         v.badge=item.optString("badge",null);
         v.channelId=item.optString("channel",null);
         return v;
     }
     private void savePlaylist(Video video,boolean quick){
-        PlaylistSave.open(host,video,quick);
+        PhonePages.Page source=pages.current;
+        String opened=PhonePlaylistEdit.playlistId(source);
+        PlaylistSave.open(host,video,quick,opened==null?null:(id,added)->{
+            if(!opened.equals(id) || !owner.equals(sessionOwner()))return;
+            if(!added){playlistRowRemoved(source,id,video);return;}
+            if(source!=pages.current || page!=6 || chatOpen || !isAttachedToWindow()){
+                source.items.clear();
+                return;
+            }
+            // A loaded page boundary isn't necessarily the end of the playlist.
+            if(!source.feed.cursors.isEmpty() || !ids.contains(video.videoId)){
+                retryFeed();
+                return;
+            }
+            if(scroll.getScrollY()>0)restore=new PhonePages.Position(scroll.getScrollY(),null,0);
+            PhonePlaylistEdit.moveToEnd(videos,video.videoId);
+            PhonePlaylistEdit.moveToEnd(source.items,video.videoId);
+            renderWindow();
+        });
     }
     private void schedule(Video v,boolean first){
         if(NearbyLink.casting())NearbyLink.queueVideo(first?"first":"add",v);
@@ -4903,7 +5435,6 @@ public final class PhoneScreen extends LinearLayout {
         });
     }
     private void expandQueue(boolean open){
-        if(open && !expanded)queueRatings.clear();
         if(dock.natural!=null){
             dock.finish(open);
             return;
@@ -4937,7 +5468,6 @@ public final class PhoneScreen extends LinearLayout {
                 || presenter.isEngineInitialized() || state!=null && state.isAttaching();
     }
     private PlayingBars bars;
-    private LinearLayout playingVotes;
     private void queueControl(String action,boolean remote,String receiver,long revision){
         if(remote!=NearbyLink.casting() || !owner.equals(sessionOwner())){notice("Casting changed. Try again.");return;}
         if(remote){
@@ -4958,6 +5488,7 @@ public final class PhoneScreen extends LinearLayout {
         }
     }
     private void confirmClearQueue(boolean remote,String receiver,long revision,boolean keepPlaying){
+        Object session=NearbyLink.castSession();
         if(remote && !NearbyLink.state().optBoolean("clearQueue")){
             notice("Update YourTube on the TV to clear the entire queue.");
             return;
@@ -4971,7 +5502,8 @@ public final class PhoneScreen extends LinearLayout {
                 }
                 if(remote){
                     JSONObject state=NearbyLink.state();
-                    if(!NearbyLink.online() || !NearbyQueue.sameQueue(receiver,revision,state) || !state.optBoolean("clearQueue")){
+                    if(session!=NearbyLink.castSession() || !NearbyLink.online()
+                            || !NearbyQueue.sameQueue(receiver,revision,state) || !state.optBoolean("clearQueue")){
                         notice("TV queue changed or disconnected. Please try again.");
                         return;
                     }
@@ -4988,14 +5520,21 @@ public final class PhoneScreen extends LinearLayout {
             }).show();
     }
 
-    private void saveQueue(List<Video> snapshot){
+    private void saveQueue(List<Video> snapshot,boolean createNew){
         if(GeneralData.instance(host).isChildModeEnabled() || !owner.equals(sessionOwner()))return;
-        Set<String> unique=new LinkedHashSet<>();
-        for(Video v:snapshot)if(!TextUtils.isEmpty(v.videoId))unique.add(v.videoId);
+        Map<String,MediaItem> unique=new LinkedHashMap<>();
+        for(Video v:snapshot)if(!TextUtils.isEmpty(v.videoId)){
+            unique.remove(v.videoId);
+            unique.put(v.videoId,com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(v));
+        }
         if(unique.isEmpty())return;
         String scope=owner;
+        if(createNew){
+            PlaylistSave.createQueue(host,unique.values(),()->scope.equals(sessionOwner()) && isAttachedToWindow(),null);
+            return;
+        }
         com.liskovsoft.mediaserviceinterfaces.MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
-        queueRequests.add(api.getPlaylistsInfoObserve(unique.iterator().next()).firstOrError()
+        queueRequests.add(api.getPlaylistsInfoObserve(unique.keySet().iterator().next()).firstOrError()
             .subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(lists->{
                 if(!scope.equals(sessionOwner()) || !isAttachedToWindow())return;
@@ -5008,33 +5547,41 @@ public final class PhoneScreen extends LinearLayout {
                 menu("Save "+unique.size()+" videos to playlist",names.toArray(new String[0]),-1,null,targets.size(),index->{
                     if(!scope.equals(sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return;
                     if(index==targets.size()){
-                        PlaylistSave.createQueue(host,unique,()->scope.equals(sessionOwner()) && isAttachedToWindow(),()->saveQueue(snapshot));
+                        PlaylistSave.createQueue(host,unique.values(),()->scope.equals(sessionOwner()) && isAttachedToWindow(),()->saveQueue(snapshot,false));
                         return;
                     }
                     String id=targets.get(index);
-                    queueRequests.add(Observable.fromIterable(unique).concatMapCompletable(videoId->
-                        api.getPlaylistsInfoObserve(videoId).firstOrError().flatMapCompletable(available->{
-                            if(!scope.equals(sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return io.reactivex.Completable.error(new IllegalStateException());
-                            for(com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo entry:available)
-                                if(id.equals(entry.getPlaylistId()))return entry.isSelected()?io.reactivex.Completable.complete():
-                                    api.addToPlaylistObserve(id,videoId).ignoreElements();
-                            return io.reactivex.Completable.error(new IllegalStateException());
-                        })).subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                    queueRequests.add(Observable.fromIterable(unique.values()).concatMapCompletable(item->{
+                        if(!scope.equals(sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return io.reactivex.Completable.error(new IllegalStateException());
+                        return "WL".equals(id)?com.liskovsoft.smartyoutubetv2.common.misc.WatchLater.save(
+                                api,item.getVideoId(),api.addToPlaylistObserve(id,item),
+                                ()->scope.equals(sessionOwner()) && isAttachedToWindow() && !GeneralData.instance(host).isChildModeEnabled()).ignoreElement():
+                                api.addToPlaylistObserve(id,item).ignoreElements();
+                    }).subscribeOn(io.reactivex.schedulers.Schedulers.io())
                         .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                         .subscribe(()->{
-                            if(scope.equals(sessionOwner()) && isAttachedToWindow())PhoneNotice.show(host,"Saved to "+names.get(index));
+                            if(!scope.equals(sessionOwner()) || !isAttachedToWindow())return;
+                            if(!chatOpen && id.equals(PhonePlaylistEdit.playlistId(pages.current)))retryFeed();
+                            PhoneNotice.show(host,"Saved to "+names.get(index));
                         },error->{
                             if(scope.equals(sessionOwner()) && isAttachedToWindow())notice("Couldn’t finish saving. Check the playlist before retrying.");
                         }));
                 });
             },error->notice("Couldn’t load playlists. Check your sign-in.")));
     }
-    private String queueSignature(boolean remote,JSONObject state){
-        String order=remote?"tv:"+state.optString("receiver")+":"+state.optLong("revision",-1)+":"+state.optInt("queuePosition")
-                :"local:"+Playlist.instance().orderRevision()+":"+localQueueActive();
-        return queueCurrent==null?order:order+":"+queueCurrent.videoId+":"+queueCurrent.getTitle();
+    private boolean renderedRemote() {
+        return renderedQueue != null && renderedQueue.remote;
     }
-    private void queue(){
+
+    private PhonePlaybackState.Queue queueState(JSONObject receiver) {
+        return new PhonePlaybackState.Queue(receiver, Playlist.instance(), receiver == null && localQueueActive(), queueCurrent);
+    }
+
+    private void queue() {
+        renderQueue(queueState(NearbyLink.casting() ? NearbyLink.state() : null));
+    }
+
+    private void renderQueue(PhonePlaybackState.Queue queueModel) {
         // The release callback rebuilds the dock with the latest queue.
         if(dock!=null && dock.natural!=null)return;
         // Replacing the touched row cancels Android's gesture before ACTION_UP.
@@ -5042,17 +5589,21 @@ public final class PhoneScreen extends LinearLayout {
             queueUpdatePending=true;
             return;
         }
-        boolean remote=NearbyLink.casting();
-        queueKey=queueSignature(remote,NearbyLink.state());
-        long revision=remote?NearbyLink.state().optLong("revision",-1):Playlist.instance().orderRevision();
+        boolean remote=queueModel.remote;
+        long revision=queueModel.revision;
         List<Video> items=new ArrayList<>();
-        boolean full=!remote || NearbyLink.state().optBoolean("fullQueue");
+        boolean full=queueModel.full;
+        // The collapsed cast bar only displays a count. Avoid constructing every Video
+        // and retaining the previous row bindings on every queue revision.
+        boolean countOnly=remote && queueCurrent!=null && !expanded;
+        int counted=0;
         if(remote){
-            if(expanded)NearbyLink.resetRows();
-            JSONArray data=NearbyLink.state().optJSONArray("queue");
+            if(expanded || renderedRemote() && !queueItems.isEmpty())NearbyLink.resetRows();
+            JSONArray data=queueModel.entries;
             if(data!=null)for(int i=0;i<data.length();i++){
                 JSONObject entry=data.optJSONObject(i);
                 if(entry!=null){
+                    if(countOnly){counted++;continue;}
                     Video video=unpack(entry);
                     if(expanded)NearbyLink.bind(video,entry);
                     items.add(video);
@@ -5061,42 +5612,49 @@ public final class PhoneScreen extends LinearLayout {
         }else{
             items.addAll(Playlist.instance().getAll());
         }
-        String receiver=remote?NearbyLink.state().optString("receiver"):"";
-        boolean sameQueue=remote==renderedRemote && Objects.equals(queueReceiver,receiver)
-                && queueScroll.getParent()==dock;
+        String receiver=queueModel.receiver;
+        boolean sameQueue=queueModel.sameSource(renderedQueue) && queueScroll.getParent()==dock;
         if(!sameQueue)pendingQueueOffset=0;
-        else if(pendingQueueOffset<0)pendingQueueOffset=queueScroll.getScrollY();
-        queueReceiver=receiver;
-        bars=null;playingVotes=null;
+        else if(pendingQueueOffset<0){
+            pendingQueueOffset=queueScroll.getScrollY();
+            View firstRow=queueRows.getChildAt(0);
+            pendingRowHeight=firstRow==null?0:firstRow.getHeight();
+        }
+        bars=null;
         dock.removeAllViews();
         for(ImageView image:loadedQueueImages)Glide.with(host.getApplicationContext()).clear(image);
         loadedQueueImages.clear();
-        detailsRequests.clear();queueDetails.clear();queueImages.clear();voteRows.clear();queueRows.removeAllViews();
+        detailsRequests.clear();queueDetails.clear();queueImages.clear();queueRows.removeAllViews();
         queueItems.clear();
-        renderedQueueRevision=revision;
-        renderedRemote=remote;
+        renderedQueue=queueModel;
         playingRow=null;
         refreshPlayingRow=null;
-        editableRows=items.size();
-        boolean live=remote || localQueueActive();
-        int position=remote?NearbyLink.state().optInt("queuePosition"):live?Playlist.instance().currentPosition():0;
+        int rowCount=countOnly?counted:items.size();
+        editableRows=rowCount;
+        boolean live=queueModel.active;
+        int position=queueModel.position;
         Video playing=live?queueCurrent:null;
-        if(full && position>0 && position<=items.size())playing=items.get(position-1);
+        if(!countOnly && full && position>0 && position<=rowCount)playing=items.get(position-1);
         else if(playing==null)position=0;
-        int nextIndex=full?Math.min(position,items.size()):0;
-        boolean hasNext=nextIndex<items.size();
+        int nextIndex=full?Math.min(position,rowCount):0;
+        boolean hasNext=nextIndex<rowCount;
         boolean watching=playback!=null && !remote;
         if(playback!=null){
             if(scroll.getVisibility()==GONE)scroll.setVisibility(VISIBLE);
-            dock.setLayoutParams(new LayoutParams(-1,-2));
+            if(!queueOnCastPage())dock.setLayoutParams(new LayoutParams(-1,-2));
         }
         showNav(!watching);
-        boolean standalone=playing!=null && (!full || position<=0 || position>items.size());
-        int total=items.size()+(standalone?1:0);
+        boolean standalone=playing!=null && (!full || position<=0 || position>rowCount);
+        int total=rowCount+(standalone?1:0);
         boolean empty=total==0 || (total==1 && playing!=null);
         if(empty)expanded=false;
         castCount=remote && queueCurrent!=null && !empty
                 ?(full && position>0 && position<=total?position+"/"+total:total+" videos"):null;
+        if(queueOnCastPage() && (!expanded || castCount==null || !castPage.valid())){
+            castPage.restoreDock();
+            expanded=false;
+        }
+        if(castPage!=null)castPage.updateQueueBar();
         if(castBar!=null)castBar.queue(castCount,expanded);
         if(empty || castCount!=null && !expanded){
             dock.setVisibility(GONE);
@@ -5114,7 +5672,7 @@ public final class PhoneScreen extends LinearLayout {
             LayoutParams gripParams=new LayoutParams(dp(42),dp(4));gripParams.gravity=Gravity.CENTER_HORIZONTAL;
             gripParams.topMargin=dp(5);dock.addView(rule,gripParams);
         }else dock.addView(rule,-1,dp(1));
-        boolean looping=remote?NearbyLink.state().optBoolean("loopQueue"):Playlist.instance().isLoopingQueue();
+        boolean looping=queueModel.looping;
         boolean wrap=looping && !hasNext && full && !items.isEmpty();
         Video next=hasNext?items.get(nextIndex):wrap?items.get(0):playing;
         if(!expanded){
@@ -5128,7 +5686,7 @@ public final class PhoneScreen extends LinearLayout {
         String count=playing==null?total+(total==1?" video":" videos"):position+"/"+total;
         android.text.SpannableString caption=new android.text.SpannableString(expanded?name:prefix+next.getTitle());
         caption.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,expanded?name.length():prefix.length(),0);
-        TextView title=label(caption,expanded?17:14,Color.WHITE);
+        TextView title=expanded?label(caption,17,Color.WHITE):new QueueTitleView(host,caption,largeText?16:14);
         title.setMaxLines(1);
         if(expanded)info.setOrientation(HORIZONTAL);
         if(expanded && watching)info.addView(title,new LayoutParams(0,-2,1));
@@ -5139,10 +5697,11 @@ public final class PhoneScreen extends LinearLayout {
         summary.setContentDescription((expanded?"Collapse":"Expand")+" queue, "+next.getTitle());
         PhoneMotion.responsive(summary);
         Runnable clear=()->{
+            Object session=NearbyLink.castSession();
             new YourTubeDialog.Builder(host).setTitle("Clear upcoming videos?").setMessage("Remove all upcoming videos?")
                 .setNegativeButton("Cancel",null).setPositiveButton("Clear",(dialog,index)->{
                     if(remote!=NearbyLink.casting()){notice("Casting changed. Please try again.");return;}
-                    if(!owner.equals(sessionOwner()) || remote && (!NearbyLink.online()
+                    if(!owner.equals(sessionOwner()) || remote && (session!=NearbyLink.castSession() || !NearbyLink.online()
                             || !NearbyQueue.sameQueue(receiver,revision,NearbyLink.state()))){
                         notice("Queue changed. Please try again.");return;
                     }
@@ -5161,6 +5720,8 @@ public final class PhoneScreen extends LinearLayout {
         LinearLayout tools=row();tools.setBackgroundColor(0xff101010);
         ImageView loop=icon(R.drawable.phone_loop,looping?"Turn off repeat queue":"Repeat queue",
                 ()->queueControl("loopQueue",remote,receiver,revision));
+        loop.setEnabled(!full || items.size()>=2);
+        if(!loop.isEnabled())loop.setAlpha(.38f);
         loop.setSelected(looping);
         if(looping)loop.setColorFilter(RED);
         tools.addView(loop,dp(52),dp(48));
@@ -5168,31 +5729,33 @@ public final class PhoneScreen extends LinearLayout {
         shuffle.setEnabled(items.size()-nextIndex>=2);
         if(!shuffle.isEnabled())shuffle.setAlpha(.38f);
         tools.addView(shuffle,dp(52),dp(48));
-        if(remote && playing!=null){
-            Video shown=playing;
-            TextView details=label("Now playing",14,Color.WHITE);
-            details.setGravity(Gravity.CENTER);
-            details.setTypeface(Typeface.DEFAULT_BOLD);
-            details.setContentDescription("Now playing, description and comments");
-            details.setOnClickListener(v->castNowPlaying(shown));
-            PhoneMotion.responsive(details);
-            tools.addView(details,new LayoutParams(0,dp(48),1));
-        }else tools.addView(new View(host),new LayoutParams(0,1,1));
+        tools.addView(new Space(host),new LayoutParams(0,1,1));
         boolean keepPlaying=playing!=null;
+        String queueOwner=owner;
+        Object queueSession=NearbyLink.castSession();
         action(tools,R.drawable.phone_card_more,"Queue options",()->{
             List<String> choices=new ArrayList<>();
-            if((!remote || full) && !GeneralData.instance(host).isChildModeEnabled())choices.add("Save to playlist");
+            if((!remote || full) && !GeneralData.instance(host).isChildModeEnabled()){
+                choices.add("Save as playlist");
+                choices.add("Add to playlist");
+            }
             if(hasNext)choices.add("Clear upcoming videos");
             choices.add("Clear queue");
             menu(null,choices.toArray(new String[0]),index->{
+                if(!queueOwner.equals(sessionOwner()) || queueSession!=NearbyLink.castSession() || remote!=NearbyLink.casting()
+                        || !(remote?NearbyQueue.sameQueue(receiver,revision,NearbyLink.state())
+                                   :revision==Playlist.instance().orderRevision())){
+                    notice("Queue changed. Please try again.");
+                    return;
+                }
                 String choice=choices.get(index);
-                if("Save to playlist".equals(choice))saveQueue(snapshot);
+                if("Save as playlist".equals(choice))saveQueue(snapshot,true);
+                if("Add to playlist".equals(choice))saveQueue(snapshot,false);
                 if("Clear upcoming videos".equals(choice))clear.run();
                 if("Clear queue".equals(choice))confirmClearQueue(remote,receiver,revision,keepPlaying);
             });
         });
         // The local player needs room for the transport and timeline above the queue.
-        // Keep the cast layout separate because its tools include Now playing.
         if(watching){
             summary.addView(tools,1,new LayoutParams(dp(152),dp(48)));
         }else dock.addView(tools,-1,dp(48));
@@ -5215,23 +5778,23 @@ public final class PhoneScreen extends LinearLayout {
                 -dp((watching?0:NAV_HEIGHT_DP)+112)-(header.isShown()?header.getHeight():0)
                 -(watching?0:transport.getHeight())-(spacer==null?0:spacer.getHeight())));
         queueScroll.setVisibility(VISIBLE);
-        if(watching)dock.addView(queueScroll,new LayoutParams(-1,0,1));
+        if(watching || queueOnCastPage())dock.addView(queueScroll,new LayoutParams(-1,0,1));
         else dock.addView(queueScroll,-1,Math.min(height,queueHeight()*Math.min(total,10)));
-    }
-    static String clock(long ms) {
-        long seconds=Math.max(0,ms/1000);
-        return seconds>=3600 ? HomeLayoutPolicy.time(ms)
-                : String.format(Locale.UK,"%d:%02d",seconds/60,seconds%60);
     }
     private ImageView compactToggle;
     private boolean compactTransport(){
         PlaybackView active=presenter.getPlayer();
-        return playback==null && flag("hideMini") && active!=null && active.isEngineBlocked() && active.isEngineInitialized();
+        return playback==null && active!=null && active.isEngineBlocked() && active.isEngineInitialized() && flag("hideMini");
     }
     private void shareVideo(Video video){
         if(TextUtils.isEmpty(video.videoId))return;
-        host.startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_SEND)
-                .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,"https://youtu.be/"+video.videoId),"Share video"));
+        shareLink("Share video","https://youtu.be/"+video.videoId);
+    }
+    private void shareLink(String title,String url){
+        try{
+            host.startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,url),title));
+        }catch(android.content.ActivityNotFoundException unavailable){notice("Sharing is unavailable");}
     }
 
     private TextView watchChip(String text,int drawable,Runnable click){
@@ -5249,18 +5812,81 @@ public final class PhoneScreen extends LinearLayout {
         chip.setPaddingRelative(dp(12),0,dp(12),0);
         return chip;
     }
-    private void addChip(LinearLayout actions,View chip){
-        LayoutParams lp=new LayoutParams(-2,-2);
-        chip.setMinimumHeight(dp(48));
-        lp.setMarginEnd(dp(8));
-        actions.addView(chip,lp);
-    }
     private String watchStats(Video current,MediaItemMetadata data){
-        String fallback=new CardMetadata(current).stats;
-        if(data==null)return fallback;
-        String stats=new CardMetadata(current.getAuthor(),data.getViewCount(),data.getSecondTitle(),
-                CardMetadata.upload(0,TextUtils.isEmpty(data.getRelativeUploadTime())?data.getPublishedDate():data.getRelativeUploadTime(),System.currentTimeMillis())).stats;
-        return TextUtils.isEmpty(stats)?fallback:stats;
+        CardMetadata card=new CardMetadata(current);
+        if(data!=null){
+            String date=TextUtils.isEmpty(data.getRelativeUploadTime())?data.getPublishedDate():data.getRelativeUploadTime();
+            CardMetadata fresh=new CardMetadata(current.getAuthor(),data.getViewCount(),data.getSecondTitle(),
+                    CardMetadata.upload(0,date,System.currentTimeMillis()));
+            if(!TextUtils.isEmpty(fresh.stats))card=fresh;
+        }
+        String likes=data==null?current.likeCount:data.getLikeCount();
+        return card.watchStats(likes);
+    }
+
+    // Use one byline for local and TV playback. Keep “more” reachable even on a narrow pane.
+    final class WatchInfo extends LinearLayout {
+        final TextView heading;
+        final TextView creator=label("",13,Color.WHITE);
+        final TextView stats=label("",13,0xffaaaaaa);
+        final TextView more=label(host.getString(R.string.yt_watch_more),13,Color.WHITE);
+        WatchInfo(LinearLayout parent,Video target,Runnable channel){
+            super(host);
+            heading=watchTitle(parent,target);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPaddingRelative(dp(12),0,dp(8),0);
+            creator.setTypeface(Typeface.DEFAULT_BOLD);
+            creator.setSingleLine(true);
+            creator.setPaddingRelative(0,0,dp(5),0);
+            creator.setOnClickListener(v->channel.run());
+            PhoneMotion.responsive(creator);
+            stats.setPadding(0,0,0,0);
+            stats.setMaxLines(2);
+            stats.setEllipsize(TextUtils.TruncateAt.END);
+            more.setTypeface(Typeface.DEFAULT_BOLD);
+            more.setPaddingRelative(dp(5),0,dp(6),0);
+            more.setVisibility(GONE);
+            creator.setMinHeight(dp(34));
+            more.setMinHeight(dp(34));
+            addView(creator,-2,-2);
+            addView(stats,new LayoutParams(-2,-2,1));
+            addView(more,-2,-2);
+            LinearLayout line=transparentRow();
+            line.addView(this,-2,-2);
+            parent.addView(line,-1,-2);
+            update(target,null);
+        }
+        void update(Video target,MediaItemMetadata data){
+            creator.setText(target.getAuthor());
+            creator.setVisibility(TextUtils.isEmpty(target.getAuthor())?GONE:VISIBLE);
+            VerifiedUploader.bind(creator,target.isAuthorVerified || data!=null && data.isAuthorVerified());
+            stats.setText(watchStats(target,data));
+        }
+        void description(View.OnClickListener open){
+            more.setVisibility(VISIBLE);
+            more.setOnClickListener(open);
+            setOnClickListener(open);
+            heading.setOnClickListener(open);
+            PhoneMotion.responsive(heading);
+            PhoneMotion.responsive(this);
+        }
+        @Override protected void onMeasure(int width,int height){
+            int limit=Math.max(0,MeasureSpec.getSize(width)-getPaddingStart()-getPaddingEnd());
+            int reserve=more.getVisibility()==GONE?0:more.getPaddingLeft()+more.getPaddingRight()+
+                    (int)Math.ceil(android.text.Layout.getDesiredWidth(more.getText(),more.getPaint()));
+            int cap=Math.min(Math.max(0,limit-reserve),TextUtils.isEmpty(stats.getText())?limit:limit*42/100);
+            if(creator.getMaxWidth()!=cap)creator.setMaxWidth(cap);
+            super.onMeasure(width,height);
+        }
+    }
+
+    private TextView watchTitle(LinearLayout parent,Video video){
+        TextView heading=label(video.getTitle(),17,Color.WHITE);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setPaddingRelative(dp(12),dp(13),dp(12),0);
+        heading.setMaxLines(2);
+        parent.addView(heading,-1,-2);
+        return heading;
     }
     private TextView subscription;
     private ImageView like,dislike;
@@ -5285,16 +5911,15 @@ public final class PhoneScreen extends LinearLayout {
     private android.graphics.drawable.Drawable chipBackground(int color){
         return new android.graphics.drawable.InsetDrawable(pill(color,22),0,dp(6),0,dp(6));
     }
-    private LinearLayout ratingPill(){
-        LinearLayout votes=transparentRow();
-        votes.setBackground(chipBackground(0xff272727));
-        // The inset belongs to the painted pill, not the 48dp touch targets.
-        votes.setPadding(0,0,0,0);
-        return votes;
+    private void addFollow(LinearLayout actions,TextView button){
+        LayoutParams layout=new LayoutParams(-2,dp(48));
+        layout.setMarginStart(dp(8));
+        actions.addView(button,layout);
     }
     private LinearLayout watchRail(LinearLayout parent){
         HorizontalScrollView rail=new HorizontalScrollView(host);
         rail.setHorizontalScrollBarEnabled(false);
+        rail.setFillViewport(true);
         LinearLayout actions=transparentRow();
         actions.setPaddingRelative(dp(12),0,dp(6),0);
         rail.addView(actions,-2,-2);
@@ -5345,16 +5970,18 @@ public final class PhoneScreen extends LinearLayout {
 
     private final io.reactivex.disposables.CompositeDisposable commentPreview=new io.reactivex.disposables.CompositeDisposable();
     private final android.util.LruCache<String,String> channelHandles=new android.util.LruCache<>(80);
-    private io.reactivex.disposables.Disposable handleRequest;
-    private void bindHandle(TextView creator,Video video,MediaItemMetadata data){
+    private void bindHandle(TextView creator,Video video,MediaItemMetadata data,
+                            io.reactivex.disposables.CompositeDisposable pending){
         String id=data==null || TextUtils.isEmpty(data.getChannelId())?video.channelId:data.getChannelId();
         if(id==null || !id.startsWith("UC"))return;
-        if(video.playDownload && video.downloadHandle!=null){
-            creator.setText(video.downloadHandle);return;
+        String known=video.playDownload && !TextUtils.isEmpty(video.downloadHandle)?video.downloadHandle:channelHandles.get(id);
+        if(known!=null){
+            creator.setText(known);
+            creator.setVisibility(VISIBLE);
+            return;
         }
-        String known=channelHandles.get(id);
-        if(known!=null){creator.setText(known);return;}
-        handleRequest=com.liskovsoft.googleapi.service.YouTubeDataService.getChannelMetadata(id)
+        if(video.playDownload)return;
+        pending.add(com.liskovsoft.googleapi.service.YouTubeDataService.getChannelMetadata(id)
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .firstOrError().subscribe(items->{
@@ -5363,13 +5990,12 @@ public final class PhoneScreen extends LinearLayout {
                     if(!TextUtils.isEmpty(handle) && handle.startsWith("@")){
                         channelHandles.put(id,handle);
                         creator.setText(handle);
+                        creator.setVisibility(VISIBLE);
                         VerifiedUploader.bind(creator,video.isAuthorVerified || data!=null && data.isAuthorVerified());
                     }
-                },ignored->{ /* Keep the supplied creator name when a handle is unavailable. */ });
+                },ignored->{ /* Keep the supplied creator name when a handle is unavailable. */ }));
     }
     private void clearPreview(){
-        if(handleRequest!=null)handleRequest.dispose();
-        handleRequest=null;
         commentPreview.clear();
     }
     private void previewComments(LinearLayout box,TextView heading,String videoId,String key){
@@ -5395,30 +6021,80 @@ public final class PhoneScreen extends LinearLayout {
                     if(group.getComments()==null || box.getParent()==null)return;
                     if(controller!=null)controller.rememberFirstPage(key,group);
                     java.util.Set<String> hiddenIds=PhoneThreads.hidden(host);
-                    for(com.liskovsoft.mediaserviceinterfaces.data.CommentItem comment:group.getComments()){
+                    for(CommentItem comment:group.getComments()){
                         if(comment==null || TextUtils.isEmpty(comment.getMessage()) || hiddenIds.contains(comment.getId()))continue;
-                        showCommentPreview(box,comment.getId(),comment.getMessage(),comment.getAuthorPhoto());
+                        showCommentPreview(box,comment);
                         break;
                     }
                 },ignored->{ /* The full comments list can retry on demand. */ }));
     }
 
-    private void showCommentPreview(LinearLayout box,String id,String messageText,String photo){
+    private void showCommentPreview(LinearLayout box,CommentItem item){
         if(box.getParent()==null)return;
         LinearLayout preview=transparentRow();
-        preview.setTag(id);
+        String id=item.getId(),photo=item.getAuthorPhoto();
+        preview.setTag(id==null?"":id);
+        if(box.isSelected())preview.setVisibility(GONE);
         preview.setPadding(dp(10),0,dp(10),dp(12));
-        if(!TextUtils.isEmpty(photo)){
-            ImageView image=new ImageView(host);
-            preview.addView(image,dp(30),dp(30));
-            Glide.with(host).load(photo.startsWith("//")?"https:"+photo:photo).circleCrop().error(R.drawable.phone_person).into(image);
-        }
-        TextView message=label(messageText,13,INK);
+        ImageView image=new ImageView(host);
+        preview.addView(image,dp(32),dp(32));
+        if(TextUtils.isEmpty(photo))image.setImageResource(R.drawable.phone_person);
+        else Glide.with(host).load(photo.startsWith("//")?"https:"+photo:photo).circleCrop().error(R.drawable.phone_person).into(image);
+        commentAuthor(image,item);
+        TextView message=label(item.getMessage(),13,INK);
         message.setMaxLines(2);
         message.setEllipsize(TextUtils.TruncateAt.END);
         message.setPadding(dp(10),0,0,0);
         preview.addView(message,new LayoutParams(0,-2,1));
         box.addView(preview,-1,-2);
+    }
+
+    static void commentAuthor(View portrait,CommentItem item){
+        if(!(portrait.getContext() instanceof Activity))return;
+        Activity activity=(Activity)portrait.getContext();
+        portrait.setContentDescription(TextUtils.isEmpty(item.getAuthorName())?activity.getString(R.string.yt_author_profile):
+                activity.getString(R.string.yt_author_named_profile,item.getAuthorName()));
+        PhoneMotion.responsive(portrait);
+        portrait.setOnClickListener(source->{
+            PhoneScreen screen=find(activity);
+            // Local comments can live in a separate dialog activity above the player.
+            if(screen==null){
+                android.content.Context player=PlaybackPresenter.instance(activity).getContext();
+                if(player instanceof PlaybackActivity)screen=find((PlaybackActivity)player);
+            }
+            if(screen==null)screen=browser.get();
+            if(screen!=null)screen.showCommentAuthor(activity,source,item);
+        });
+    }
+
+    private PhoneCommentProfile commenter;
+    private void showCommentAuthor(Activity activity,View source,CommentItem item){
+        if(commenter!=null && commenter.isShowing() || activity.isFinishing() || activity.isDestroyed())return;
+        String scope=owner;
+        PhoneCommentProfile.Route route=new PhoneCommentProfile.Route(){
+            public boolean active(){
+                return source.isAttachedToWindow() && isAttachedToWindow() && !host.isFinishing() && !host.isDestroyed()
+                        && lockPanel==null && scope.equals(owner) && scope.equals(sessionOwner()) && AccountsData.instance(host).isPasswordAccepted();
+            }
+            public void open(PhoneChannelHeader.Data data){
+                if(!active())return;
+                if(activity!=host)activity.finish();
+                if(castPage!=null)castPage.dismiss();
+                PhoneScreen home=browser.get();
+                if(playback!=null && home!=null && home.isAttachedToWindow() && !home.host.isFinishing()
+                        && owner.equals(home.owner) && !NearbyLink.casting()){
+                    home.show(4,data.id,data);
+                    if(fullScreen)fullScreen(false);
+                    // Closing the profile returns focus here and cancels any pending swipe animation.
+                    playback.minimizeFromPhone();
+                }else show(4,data.id,data);
+            }
+        };
+        if(!route.active())return;
+        PhoneCommentProfile sheet=new PhoneCommentProfile(activity,source,item,route);
+        commenter=sheet;
+        sheet.setOnDismissListener(d->{if(commenter==sheet)commenter=null;});
+        sheet.show();
     }
 
     private String watchId;
@@ -5430,83 +6106,45 @@ public final class PhoneScreen extends LinearLayout {
                 if(feed.isAttachedToWindow() && page==0 && query.isEmpty() && !videos.isEmpty())renderWindow();
             });
         }
-        title=label(current.getTitle(),17,Color.WHITE);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(dp(14),dp(10),dp(14),dp(2));
-        title.setMaxLines(2);
-        View.OnClickListener description=v->descriptionSheet=new java.lang.ref.WeakReference<>(PhoneDescription.show(host,spacer,current,watchMetadata(current),()->showChannel(current),
-                ()->subscribe(current),subscription!=null && subscription.isSelected()));
-        title.setOnClickListener(description);
-        PhoneMotion.responsive(title);
-        transport.addView(title,-1,-2);
-        String author=current.getAuthor();
         MediaItemMetadata data=watchMetadata(current);
-        String stats=watchStats(current,data);
-        LinearLayout info=row();
-        info.setPadding(dp(14),0,dp(8),0);
-        TextView detail=label(stats,13,INK);
-        detail.setPadding(0,0,0,0);
-        detail.setSingleLine(true);
-        TextView moreInfo=label("more...",13,Color.WHITE);
-        moreInfo.setTypeface(Typeface.DEFAULT_BOLD);
-        moreInfo.setPadding(dp(6),0,dp(8),0);
-        moreInfo.setOnClickListener(description);
-        LinearLayout statistics=transparentRow();
-        statistics.addView(detail,new LayoutParams(-2,-2,1));
-        statistics.addView(moreInfo,-2,dp(32));
-        info.addView(statistics,-2,-2);
-        info.setOnClickListener(description);
-        PhoneMotion.responsive(info);
-        transport.addView(info,-1,-2);
+        WatchInfo info=new WatchInfo(transport,current,()->showChannel(current));
+        title=info.heading;
+        if(data!=null)info.update(current,data);
+        bindHandle(info.creator,current,data,commentPreview);
+        info.description(v->descriptionSheet=new java.lang.ref.WeakReference<>(PhoneDescription.show(host,spacer,current,
+                watchMetadata(current),()->showChannel(current),()->subscribe(current),subscription!=null && subscription.isSelected())));
 
-        LinearLayout identity=row();
-        identity.setPadding(dp(14),0,dp(12),0);
-        FrameLayout avatar=channelAvatar(current,author);
-        avatar.setContentDescription("Open channel "+(author==null?"":author));
-        avatar.setOnClickListener(v->showChannel(current));
-        PhoneMotion.responsive(avatar);
-        identity.addView(avatar,dp(36),dp(36));
-        TextView creator=label(author,15,Color.WHITE);
-        creator.setTypeface(Typeface.DEFAULT_BOLD);
-        creator.setSingleLine(true);
-        bindHandle(creator,current,data);
-        VerifiedUploader.bind(creator,current.isAuthorVerified || data!=null && data.isAuthorVerified());
-        creator.setOnClickListener(v->showChannel(current));
-        PhoneMotion.responsive(creator);
-        identity.addView(creator,new LayoutParams(0,dp(48),1));
+        LinearLayout actions=watchRail(transport);
+        String author=current.getAuthor();
+        if(!TextUtils.isEmpty(author)){
+            FrameLayout avatar=channelAvatar(current,author);
+            avatar.setContentDescription("Open channel "+author);
+            avatar.setOnClickListener(v->showChannel(current));
+            PhoneMotion.responsive(avatar);
+            actions.addView(avatar,dp(36),dp(36));
+        }
         boolean normal=!GeneralData.instance(host).isChildModeEnabled() && !TextUtils.isEmpty(current.videoId);
         if(!current.playDownload && normal){
             subscription=watchChip("",0,()->subscribe(current));
             followStyle(subscription,false);
-            identity.addView(subscription,-2,-2);
+            addFollow(actions,subscription);
         }
-        if(!TextUtils.isEmpty(author) || subscription!=null)transport.addView(identity,-1,-2);
+        actions.addView(new Space(host),new LayoutParams(dp(6),1,1));
         if(!TextUtils.isEmpty(current.videoId)){
-            LinearLayout actions=watchRail(transport);
             if(!current.playDownload && normal){
-                LinearLayout votes=ratingPill();
+                LinearLayout votes=transparentRow();
                 like=watchAction(votes,R.drawable.phone_watch_like,"Like",()->rate(current,R.id.action_thumbs_up));
-                if(!TextUtils.isEmpty(current.likeCount)){
-                    TextView likes=label(current.likeCount,13,Color.WHITE);
-                    likes.setPaddingRelative(0,0,dp(8),0);
-                    likes.setSingleLine(true);
-                    likes.setMaxWidth(dp(116));
-                    likes.setOnClickListener(v->rate(current,R.id.action_thumbs_up));
-                    votes.addView(likes,-2,dp(48));
-                }
                 dislike=watchAction(votes,R.drawable.phone_watch_dislike,"Dislike",()->rate(current,R.id.action_thumbs_down));
-                addChip(actions,votes);
+                actions.addView(votes,-2,dp(48));
             }
-            addChip(actions,watchChip("Share",R.drawable.phone_watch_share,()->shareVideo(current)));
+            watchAction(actions,R.drawable.phone_watch_share,"Share",()->shareVideo(current));
             if(normal && !flag("hide.Save to playlist"))
-                addChip(actions,watchChip("Save",R.drawable.yt_action_save,()->savePlaylist(current,false)));
+                watchAction(actions,R.drawable.yt_action_save,"Save",()->savePlaylist(current,false));
             ImageView more=watchAction(actions,R.drawable.yt_action_more,"More options",()->watchMenu(current));
-            more.setBackground(chipBackground(0xff272727));
-            more.setPadding(dp(14),dp(14),dp(14),dp(14));
             if(normal)more.setOnLongClickListener(v->{savePlaylist(current,true);return true;});
         }
         if(!current.playDownload && !flag("hideChat")){
-            TextView comments=label(current.isLive?"Live chat":"Comments",14,Color.WHITE);
+            TextView comments=label(current.isLive?"Live chat":"Comments",15,Color.WHITE);
             comments.setTypeface(Typeface.DEFAULT_BOLD);
             MenuIcons.attach(comments,"Open comments",dp(19),dp(10));
             android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
@@ -5586,10 +6224,10 @@ public final class PhoneScreen extends LinearLayout {
             list.setPivotX(dp(24));
             list.setPivotY(dropdown.isAboveAnchor()?dp(96):0);
             list.setAlpha(0f);
-            list.setScaleY(.88f);
+            list.setScaleY(.94f);
             list.setTranslationY(dp(6)*(dropdown.isAboveAnchor()?1:-1));
             list.animate().alpha(1f).scaleY(1f).translationY(0f).setDuration(175)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                    .setInterpolator(YourTubeMotion.SETTLE).start();
         }
     }
 
@@ -5600,7 +6238,7 @@ public final class PhoneScreen extends LinearLayout {
     private void filterUploads(Video video,String scope,CastPage origin){
         PhonePages.Page source=pages.current;
         FeedOptions.Access valid=()->isAttachedToWindow() && scope.equals(sessionOwner()) && canFilterUploads(video)
-                && source==pages.current && lockPanel==null && (origin==null || origin.current(video));
+                && source==pages.current && lockPanel==null && (origin==null || origin.currentAction(video));
         if(!valid.allowed())return;
         options.read();
         options.editChannel(host,video,valid,()->{
@@ -5614,7 +6252,7 @@ public final class PhoneScreen extends LinearLayout {
         String scope=owner;
         List<String> actions=new ArrayList<>();
         if(!GeneralData.instance(host).isChildModeEnabled()){
-            actions.add("Add to Watch later");
+            actions.add(PlaylistSave.WATCH_LATER);
             actions.add("Save to playlist");
             if(!video.isLive && !video.isUpcoming && video.getDurationMs()>0)actions.add("Mark as watched");
             if(canFilterUploads(video) && !flag("hide.Channel rule"))actions.add(AGE_FILTER);
@@ -5628,7 +6266,7 @@ public final class PhoneScreen extends LinearLayout {
                 case AGE_FILTER:filterUploads(video,scope,null);break;
                 case "Mark as watched":markCardWatched(video);break;
                 case "Block channel":blockHomeChannel(video.channelId,video.getAuthor());break;
-                case "Add to Watch later":PlaylistSave.watchLater(host,video);break;
+                case PlaylistSave.WATCH_LATER:PlaylistSave.watchLater(host,video);break;
                 case "Save to playlist":savePlaylist(video,false);break;
                 case "Download":requestDownload(video);break;
                 case "Downloaded":downloadOptions(video);break;
@@ -5676,11 +6314,12 @@ public final class PhoneScreen extends LinearLayout {
         tools.addView(strip,new LayoutParams(0,dp(48),1));
         PlayerUIController ui=presenter.getController(PlayerUIController.class);
         if(!current.playDownload && !current.isLive && !current.finishOnEnded && ui.canToggleAutoplay()){
-            PhoneAutoplay auto=new PhoneAutoplay(host);
+            PhoneAutoplay auto=autoplayButton=new PhoneAutoplay(host);
             auto.setContentDescription(PlayerUIController.AUTOPLAY_LABEL);
             int mode=options.player.getPlaybackMode();
             auto.setChecked(mode!=PlayerConstants.PLAYBACK_MODE_PAUSE && mode!=PlayerConstants.PLAYBACK_MODE_CLOSE);
             auto.setOnCheckedChangeListener((button,checked)->{
+                if(syncingAutoplay)return;
                 if(!ui.setAutoplay(checked)){
                     button.setVisibility(GONE);
                     return;
@@ -5716,12 +6355,15 @@ public final class PhoneScreen extends LinearLayout {
         LinearLayout line=transparentRow();
         time.setSingleLine(true);
         line.addView(time,new LayoutParams(0,-2,1));
-        TextView speed=label(options.player.getSpeed()+"\u00d7",14,Color.WHITE);
+        displayedSpeed=playbackSpeed();
+        TextView speed=speedButton=label(host.getString(R.string.yt_playback_rate,Float.toString(displayedSpeed)),14,Color.WHITE);
         speed.setGravity(Gravity.CENTER);
         speed.setMinWidth(dp(48));
-        speed.setContentDescription("Playback speed "+options.player.getSpeed());
+        speed.setContentDescription("Playback speed "+displayedSpeed);
         speed.setOnClickListener(v->speed(false));
         PhoneMotion.responsive(speed);
+        localChapters=chapterButton(null);
+        line.addView(localChapters,dp(48),dp(48));
         line.addView(speed,-2,dp(48));
         fullButton=icon(fullScreen?R.drawable.phone_watch_exit_full:R.drawable.phone_watch_full,
                 fullScreen?"Exit full screen":"Full screen",()->fullScreen(!fullScreen));
@@ -5729,6 +6371,55 @@ public final class PhoneScreen extends LinearLayout {
         bottom.addView(line,-1,-2);
         bottom.addView(seek,-1,dp(flag("compactPlayer")?22:32));
         spacer.bind(tools,centre,bottom);
+    }
+
+    private List<ChapterItem> chapters(Video current){
+        SuggestionsController suggestions=presenter.getController(SuggestionsController.class);
+        return suggestions==null?Collections.emptyList():suggestions.chaptersFor(current);
+    }
+
+    private ImageView chapterButton(CastPage origin){
+        ImageView button=icon(R.drawable.yt_segment_chapter,"Chapters",()->openChapters(origin));
+        button.setVisibility(GONE);
+        if(Build.VERSION.SDK_INT>=26)button.setTooltipText("Chapters");
+        return button;
+    }
+
+    private void openChapters(CastPage origin){
+        boolean remote=origin!=null;
+        PlaybackView player=presenter.getPlayer();
+        Video current=remote?origin.video:player!=null?player.getVideo():null;
+        if(current==null || remote && !origin.current(current))return;
+        JSONObject snapshot=remote?origin.displayed:null;
+        List<ChapterItem> items=remote?NearbyTimeline.from(snapshot).chapters:chapters(current);
+        if(items.isEmpty())return;
+        long duration=remote?snapshot.optLong("duration"):player.getDurationMs();
+        long position=remote?snapshot.optLong("position"):player.getPositionMs();
+        String viewer=owner;
+        List<String> labels=new ArrayList<>();
+        int selected=-1;
+        for(ChapterItem item:items){
+            long start=item.getStartTimeMs();
+            if(start>=duration)break;
+            if(start<=position)selected=labels.size();
+            String name=item.getTitle();
+            if(TextUtils.isEmpty(name))name="Chapter "+(labels.size()+1);
+            labels.add(PlaybackTime.compact(start)+"  "+name);
+        }
+        if(labels.isEmpty())return;
+        menu("Chapters",labels.toArray(new String[0]),selected,origin,0,i->{
+            if(lockPanel!=null || !viewer.equals(sessionOwner()))return;
+            long start=items.get(i).getStartTimeMs();
+            if(remote){
+                JSONObject state=NearbyLink.state();
+                if(origin.current(current) && NearbyQueue.sameOccurrence(snapshot,state) &&
+                        NearbyTimeline.known(snapshot)==NearbyTimeline.known(state) && start<state.optLong("duration"))
+                    NearbyLink.transport(snapshot,"seek",start);
+            }else if(!NearbyLink.casting() && player==presenter.getPlayer() && current==player.getVideo()
+                    && items==chapters(current) && start<player.getDurationMs()){
+                player.setPositionMs(start);
+            }
+        });
     }
 
     // A TV reply can arrive before the next UI tick. Only target the occurrence on screen.
@@ -5779,34 +6470,64 @@ public final class PhoneScreen extends LinearLayout {
         castPage=new CastPage();
         castPage.setOwnerActivity(host);
         castPage.show();
+        YourTubeMotion.page(castPage.content,dp(32));
         PhoneNotice.queueWindow(castPage);
         castPage.refresh(NearbyLink.state());
     }
 
-    // A second view of the TV session. Keep the existing queue attached behind it.
+    // Now Playing borrows the existing queue so row actions always use the same TV session.
+    private static final class TimelineSeek extends androidx.appcompat.widget.AppCompatSeekBar {
+        boolean cancelled,touching;
+        private List<SeekBarSegment> marks=Collections.emptyList();
+        private long revision;
+        TimelineSeek(Activity host,int thickness){
+            super(host,null,android.R.attr.seekBarStyle);
+            setMax(10000);
+            setProgressDrawable(new PhoneTimeline(thickness,()->marks));
+            setSplitTrack(false);
+            setContentDescription("Playback position");
+        }
+        void setMarks(List<SeekBarSegment> source,long version){
+            if(marks==source && revision==version)return;
+            marks=source;
+            revision=version;
+            invalidate();
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN)cancelled=false;
+            if(action==MotionEvent.ACTION_CANCEL)cancelled=true;
+            touching=true;
+            try{return super.dispatchTouchEvent(event);}
+            finally{touching=false;}
+        }
+    }
+
     private final class CastPage extends Dialog {
         private final Object session=NearbyLink.castSession();
         private final String account=owner;
         private final LinearLayout body=row();
-        private final ScrollView content=new ScrollView(host);
-        private final TextView elapsed=label("",12,Color.WHITE);
-        private final ImageView toggle,skip;
-        private final SeekBar progress=new androidx.appcompat.widget.AppCompatSeekBar(host,null,android.R.attr.seekBarStyle){
-            @Override public boolean dispatchTouchEvent(MotionEvent event){
-                int action=event.getActionMasked();
-                if(action==MotionEvent.ACTION_DOWN)cancelSeek=false;
-                if(action==MotionEvent.ACTION_CANCEL)cancelSeek=true;
-                touchEvent=true;
-                try{return super.dispatchTouchEvent(event);}
-                finally{touchEvent=false;}
+        private final LinearLayout queuePane=row();
+        private final TextView queueBar=label("",15,Color.WHITE);
+        private final List<Video> related=new ArrayList<>();
+        private final LinearLayout recommendations=row();
+        private final ScrollView content=new ScrollView(host){
+            @Override protected void onScrollChanged(int x,int y,int oldX,int oldY){
+                super.onScrollChanged(x,y,oldX,oldY);
+                if(y>oldY)requestRows();
             }
         };
+        private final TextView elapsed=label("",12,Color.WHITE);
+        private final ImageView toggle,skip;
+        private final LoadingLogo tvLoading = new LoadingLogo(host);
+        private int tvBufferPercent;
+        private final TimelineSeek progress=new TimelineSeek(host,dp(3));
+        private final ImageView chapterButton=chapterButton(this);
         private JSONObject displayed,dragStart;
         private CastTransport dragTransport;
-        private boolean dragging,cancelSeek,touchEvent;
+        private boolean dragging;
         private LinearLayout votes;
-        private TextView summary;
-        private TextView descriptionToggle;
+        private TextView castHeading;
         private boolean metadataKnown,shownPlaying;
         private long ratingRevision;
         private final io.reactivex.disposables.CompositeDisposable requests=new io.reactivex.disposables.CompositeDisposable();
@@ -5818,7 +6539,7 @@ public final class PhoneScreen extends LinearLayout {
             if(observedHidden==PhoneThreads.hiddenRevision)return;
             observedHidden=PhoneThreads.hiddenRevision;
             if(discussionCard==null || discussionCard.getChildCount()<2)return;
-            View preview=discussionCard.getChildAt(1);
+            View preview=discussionCard.getChildAt(discussionCard.getChildCount()-1);
             if(preview.getTag() instanceof String && PhoneThreads.hidden(host).contains(preview.getTag()))
                 discussionCard.removeView(preview);
         }
@@ -5828,17 +6549,75 @@ public final class PhoneScreen extends LinearLayout {
         private CommentsController discussion;
         private Dialog videoOptions;
 
-        private final PhoneVideoFrame player;
+        private final PhonePlayerOverlay player;
         private final CastIcon sessionIcon=new CastIcon(host);
         private final LinearLayout root;
         private boolean collapsing;
+        private PhoneCollapse castCollapse;
+        private PhoneCollapse prepareCastCollapse(){
+            if(castCollapse!=null)return castCollapse;
+            Rect target=castBar==null || expanded?null:castBar.thumbnailIn(root);
+            if(target==null || target.top<=player.getTop() || target.bottom>root.getHeight()){
+                // The expanded queue borrows the dock until the dialog closes.
+                int x=root.getLayoutDirection()==LAYOUT_DIRECTION_RTL
+                        ?root.getWidth()-root.getPaddingRight()-dp(82):root.getPaddingLeft()+dp(10);
+                int y=Math.max(player.getTop(),root.getHeight()-root.getPaddingBottom()-dp(NAV_HEIGHT_DP+76));
+                target=new Rect(x,y,x+dp(72),y+dp(41));
+            }
+            castCollapse=PhoneCollapse.cast(root,player,queuePane.getVisibility()==VISIBLE?queuePane:content,
+                    target,this::finishCastCollapse,()->castCollapse=null);
+            return castCollapse;
+        }
+
         private void collapseToMini(){
             if(collapsing || !isShowing())return;
             collapsing=true;
-            if(expanded)expandQueue(false);
-            if(valid() && !homeFeed())selectPage(0);
-            if(root.getHeight()==0)dismiss();
-            else PhoneMotion.settle(root,root.getHeight(),180,this::dismiss);
+            if(root.getHeight()==0 || !player.isShown() || player.getWidth()==0)finishCastCollapse();
+            else prepareCastCollapse().finish(true);
+        }
+
+        private void finishCastCollapse(){
+            // The queue borrows the dock. Keep it in this dialog until the last animation frame.
+            boolean goHome=valid() && !homeFeed();
+            if(expanded && !queueOnCastPage())expandQueue(false);
+            dismiss();
+            if(goHome)selectPage(0);
+        }
+
+        private void updateQueueBar(){
+            if(castCount==null){
+                queueBar.setVisibility(GONE);
+                return;
+            }
+            queueBar.setVisibility(VISIBLE);
+            if(!castCount.equals(queueBar.getTag())){
+                queueBar.setTag(castCount);
+                queueBar.setText(host.getString(R.string.yt_cast_queue_count,castCount));
+                queueBar.setContentDescription(host.getString(R.string.yt_cast_queue_open,castCount.replace("/",host.getString(R.string.yt_cast_queue_of))));
+            }
+        }
+        private void openQueue(){
+            if(collapsing || !current(video) || castCount==null || queueOnCastPage())return;
+            if(dock.natural!=null)dock.finish(true);
+            ((ViewGroup)dock.getParent()).removeView(dock);
+            queuePane.addView(dock,-1,-1);
+            content.setVisibility(GONE);
+            queuePane.setVisibility(VISIBLE);
+            expandQueue(true);
+            if(queueOnCastPage() && NearbyLink.state().optBoolean("fullQueue")){
+                int index=NearbyLink.state().optInt("queuePosition")-1;
+                if(index>=0 && index<queueRows.getChildCount()){
+                    pendingRowHeight=queueHeight();
+                    pendingQueueOffset=index*pendingRowHeight;
+                }
+            }
+        }
+        private void restoreDock(){
+            queuePane.removeView(dock);
+            LinearLayout parent=(LinearLayout)navStrip.getParent();
+            parent.addView(dock,parent.indexOfChild(navStrip),new LayoutParams(-1,-2));
+            queuePane.setVisibility(GONE);
+            content.setVisibility(VISIBLE);
         }
 
         CastPage(){
@@ -5847,7 +6626,7 @@ public final class PhoneScreen extends LinearLayout {
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             NearbyLink.routeVolumeKeys(this);
             // Keep the controls and artwork together while the details scroll independently.
-            player=new PhoneVideoFrame(host){
+            player=new PhonePlayerOverlay(host){
                 @Override protected void onMeasure(int w,int h){
                     int width=MeasureSpec.getSize(w);
                     int desired=Math.max(dp(160),width*9/16);
@@ -5862,24 +6641,27 @@ public final class PhoneScreen extends LinearLayout {
             artwork.setContentDescription("TV video artwork");
             artwork.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            player.addView(artwork,-1,-1);
-            View shade=new View(host);
-            shade.setBackground(new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xb8000000,0x41000000,0x41000000,0xd0000000}));
-            player.addView(shade,-1,-1);
+            player.addView(artwork,0,new FrameLayout.LayoutParams(-1,-1));
+            FrameLayout controls=player.castControls(progress);
             LinearLayout bar=transparentRow();
             action(bar,R.drawable.phone_watch_collapse,"Collapse player",this::collapseToMini);
             TextView heading=label("Playing on TV",14,Color.WHITE);
             heading.setSingleLine(true);
             heading.setTypeface(Typeface.DEFAULT_BOLD);
             heading.setPadding(0,0,0,0);
-            bar.addView(heading,new LayoutParams(0,-2,1));
+            tvLoading.setVisibility(GONE);
+            tvLoading.setContentDescription("Loading on TV");
+            tvLoading.setProgressSource(() -> tvBufferPercent);
+            LinearLayout status = transparentRow();
+            status.addView(tvLoading,dp(32),dp(32));
+            status.addView(heading,new LayoutParams(0,-2,1));
+            bar.addView(status,new LayoutParams(0,-2,1));
+            bar.addView(chapterButton,dp(48),dp(48));
             bar.addView(castButton(sessionIcon),dp(48),dp(48));
             action(bar,R.drawable.phone_card_more,"Video options",()->{
                 if(current(video))more(video,"",true);
             });
-            player.addView(bar,-1,dp(48));
+            controls.addView(bar,-1,dp(48));
             toggle=icon(R.drawable.yt_play,"Play",()->{
                 if(current(video) && castTransport!=null && displayed!=null &&
                         NearbyQueue.sameOccurrence(displayed,NearbyLink.state())){
@@ -5887,30 +6669,27 @@ public final class PhoneScreen extends LinearLayout {
                     refresh(NearbyLink.state());
                 }
             });
-            PhoneMotion.background(toggle,pill(0x9a000000,28));
             FrameLayout.LayoutParams centered=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER);
             FrameLayout.LayoutParams compactPlay=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START);
             compactPlay.setMarginStart(dp(48));
             FrameLayout.LayoutParams compactNext=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START);
             compactNext.setMarginStart(dp(96));
-            player.addView(toggle,centered);
+            controls.addView(toggle,centered);
+            PhonePlayerOverlay.shadeButton(toggle);
             skip=icon(R.drawable.yt_next,"Next",()->{
                 if(current(video) && castTransport!=null && displayed!=null &&
                         NearbyQueue.sameOccurrence(displayed,NearbyLink.state()))castTransport.send("next",0);
             });
             FrameLayout.LayoutParams next=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.CENTER);
             next.leftMargin=dp(76);
-            player.addView(skip,next);
+            controls.addView(skip,next);
+            PhonePlayerOverlay.shadeButton(skip);
             elapsed.setSingleLine(true);
             elapsed.setIncludeFontPadding(false);
             elapsed.setPadding(dp(14),0,dp(14),0);
             FrameLayout.LayoutParams time=new FrameLayout.LayoutParams(-1,dp(24),Gravity.BOTTOM);
             time.bottomMargin=dp(40);
-            player.addView(elapsed,time);
-            progress.setMax(10000);
-            progress.setContentDescription("Playback position");
-            progress.setProgressDrawable(new PhoneTimeline(dp(3),Collections::emptyList));
-            progress.setSplitTrack(false);
+            controls.addView(elapsed,time);
             progress.setThumbTintList(android.content.res.ColorStateList.valueOf(PhoneTimeline.RED));
             progress.setPadding(dp(12),dp(12),dp(12),0);
             progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -5922,23 +6701,36 @@ public final class PhoneScreen extends LinearLayout {
                 public void onProgressChanged(SeekBar s,int p,boolean user){
                     // Touch seeks commit on release. Keyboard and accessibility actions
                     // remain available even after a disabled bar lost its last ACTION_UP.
-                    if(user && !dragging && !touchEvent)seekTo(displayed,castTransport,p);
+                    if(user && !dragging && !progress.touching)seekTo(displayed,castTransport,p);
                 }
                 public void onStopTrackingTouch(SeekBar s){
-                    if(dragging && !cancelSeek)seekTo(dragStart,dragTransport,s.getProgress());
-                    cancelSeek=false;
+                    if(dragging && !progress.cancelled)seekTo(dragStart,dragTransport,s.getProgress());
+                    progress.cancelled=false;
                     dragging=false;
                     dragStart=null;
                     dragTransport=null;
                     if(valid())refresh(NearbyLink.state());
                 }
             });
-            player.addView(progress,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
-            player.timeline(progress);
+            controls.addView(progress,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
             attachSeeks(player);
             body.setOrientation(VERTICAL);
             body.setGravity(Gravity.TOP);
             content.addView(body,-1,-2);
+            queueBar.setSingleLine();
+            queueBar.setTypeface(Typeface.DEFAULT_BOLD);
+            queueBar.setMinHeight(dp(48));
+            queueBar.setPaddingRelative(dp(12),dp(6),dp(12),dp(6));
+            queueBar.setBackground(pill(0xff242424,14));
+            queueBar.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.yt_action_next,0,R.drawable.yt_queue_expand,0);
+            queueBar.setCompoundDrawablePadding(dp(10));
+            queueBar.setOnClickListener(v->openQueue());
+            PhoneMotion.responsive(queueBar);
+            queuePane.setOrientation(VERTICAL);
+            queuePane.setGravity(Gravity.BOTTOM);
+            queuePane.setVisibility(GONE);
+            recommendations.setOrientation(VERTICAL);
+            recommendations.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->requestRows());
             root=new LinearLayout(host){
                 @Override protected void onMeasure(int w,int h){
                     int width=MeasureSpec.getSize(w)-getPaddingLeft()-getPaddingRight();
@@ -5952,7 +6744,7 @@ public final class PhoneScreen extends LinearLayout {
                     boolean narrow=compact && !singleRow;
                     int controlGravity=(narrow?Gravity.BOTTOM:Gravity.TOP)|Gravity.START;
                     if(compactPlay.gravity!=controlGravity || compact!=(toggle.getLayoutParams()==compactPlay)){
-                        heading.setVisibility(singleRow?INVISIBLE:VISIBLE);
+                        status.setVisibility(singleRow?INVISIBLE:VISIBLE);
                         compactPlay.gravity=compactNext.gravity=controlGravity;
                         compactPlay.setMarginStart(narrow?0:dp(48));
                         compactNext.setMarginStart(narrow?dp(48):dp(96));
@@ -5967,7 +6759,12 @@ public final class PhoneScreen extends LinearLayout {
                     if(compact)picture.height=dp(96);
                     else picture.height=split?-2:Math.min(Math.max(dp(160),width*9/16),Math.max(dp(152),height/2));
                     picture.gravity=Gravity.CENTER_VERTICAL;
-                    LayoutParams details=(LayoutParams)content.getLayoutParams();
+                    boolean inQueue=queuePane.getVisibility()==VISIBLE;
+                    // In a very shallow window give the rows the full height until the queue closes.
+                    player.setVisibility(inQueue && !split && height-picture.height<dp(162)?GONE:VISIBLE);
+                    if(inQueue && split)picture.width=Math.min(picture.width,width-dp(288));
+                    if(inQueue)sizeQueue(split?width-picture.width:width);
+                    LayoutParams details=(LayoutParams)(inQueue?queuePane:content).getLayoutParams();
                     details.width=split?0:-1;
                     details.height=split?-1:0;
                     super.onMeasure(w,h);
@@ -5977,26 +6774,15 @@ public final class PhoneScreen extends LinearLayout {
             root.setFitsSystemWindows(true);
             root.addView(player,new LayoutParams(-1,-2));
             root.addView(content,new LayoutParams(-1,0,1));
+            root.addView(queuePane,new LayoutParams(-1,0,1));
             player.onPull(new PhoneVideoFrame.Pull(){
-                private boolean moving,animate;
-                private float origin;
                 public boolean enabled(){return !collapsing && isShowing();}
                 public void drag(float distance){
-                    if(!moving){
-                        moving=true;
-                        animate=YourTubeMotion.enabled(root);
-                        origin=PhoneMotion.grab(root);
-                    }
-                    // Keep the artwork, controls and details together under the finger.
-                    if(animate)root.setTranslationY(Math.min(origin+distance,root.getHeight()));
+                    if(enabled())prepareCastCollapse().drag(distance);
                 }
                 public void finish(boolean minimize){
-                    moving=false;
-                    if(!minimize){
-                        PhoneMotion.settle(root,0,150,null);
-                        return;
-                    }
-                    collapseToMini();
+                    if(minimize)collapseToMini();
+                    else if(castCollapse!=null)castCollapse.finish(false);
                 }
             });
             setContentView(root);
@@ -6008,11 +6794,17 @@ public final class PhoneScreen extends LinearLayout {
         }
         // Buttons and the accessible timeline receive touches first. A pull cancels this detector.
         @android.annotation.SuppressLint("ClickableViewAccessibility")
-        private void attachSeeks(PhoneVideoFrame player){
+        private void attachSeeks(PhonePlayerOverlay player){
             GestureDetector taps=new GestureDetector(host,new PlayerTaps(player){
                 JSONObject start;
                 CastTransport source;
-                @Override void firstTap(){start=displayed;source=castTransport;}
+                Video tapped;
+                @Override void firstTap(){start=displayed;source=castTransport;tapped=video;}
+                @Override public boolean onSingleTapConfirmed(MotionEvent event){
+                    return !collapsing && current(tapped) && start!=null && displayed!=null &&
+                            start.optInt("queuePosition",-1)==displayed.optInt("queuePosition",-1) &&
+                            player.isShown() && player.performClick();
+                }
                 @Override boolean sameVideo(){
                     return !collapsing && current(video) && start!=null && NearbyLink.online()
                             && source!=null && source==castTransport && NearbyQueue.sameOccurrence(start,NearbyLink.state());
@@ -6020,12 +6812,16 @@ public final class PhoneScreen extends LinearLayout {
                 @Override boolean jump(int seconds,boolean repeating){
                     JSONObject state=NearbyLink.state();
                     long duration=state.optLong("duration");
-                    if(!sameVideo() || duration<=0 || repeating && video.isLive)return false;
+                    if(!sameVideo() || duration<=0)return false;
+                    // The receiver can discover a live stream before the phone gets metadata.
+                    if(repeating && (video.isLive || NearbyLink.isLive(state)))return false;
                     long from=NearbyLink.seekOrigin(state);
                     // Wait for the TV to acknowledge the last seek instead of building a backlog.
                     if(repeating && from!=state.optLong("position"))return true;
                     long target=Math.max(0,Math.min(duration,from+seconds*1000L));
-                    return target!=from && source.send("seek",target) && feedback(from,target,duration);
+                    if(target==from || !source.send("seek",target))return false;
+                    if(!repeating)player.reveal(true);
+                    return feedback(from,target,duration);
                 }
             });
             player.setOnTouchListener((view,event)->taps.onTouchEvent(event));
@@ -6050,29 +6846,52 @@ public final class PhoneScreen extends LinearLayout {
         void refresh(JSONObject state){
             JSONObject item=state.optJSONObject("current");
             if(!valid() || item==null || item.optString("id").isEmpty()){dismiss();return;}
-            if(video==null || !video.videoId.equals(item.optString("id")))bind(unpack(item));
+            boolean newVideo=video==null || !video.videoId.equals(item.optString("id"));
+            if(newVideo)bind(unpack(item));
+            else if(castHeading!=null){
+                String receiver=item.optString("title");
+                JSONObject previous=displayed==null?null:displayed.optJSONObject("current");
+                if(!TextUtils.isEmpty(receiver) && (previous==null || !receiver.equals(previous.optString("title")))){
+                    String title=castTitle(video.videoId,receiver,video.title);
+                    if(!TextUtils.equals(title,video.title)){
+                        video.title=title;
+                        castHeading.setText(title);
+                    }
+                }
+            }
             updateCastButton(sessionIcon,true);
+            updateQueueBar();
             updatePreview();
             skip.setEnabled(PhoneCastBar.canSkip(state));
             skip.setAlpha(skip.isEnabled()?1f:.38f);
             shownPlaying=NearbyLink.displayedPlaying(state);
+            boolean loading=state.optBoolean("buffering");
+            tvBufferPercent=loading ? state.optInt("bufferPercent",0) : state.optBoolean("moving") ? 100 : 0;
+            tvLoading.setVisibility(loading && shownPlaying ? VISIBLE : GONE);
+            player.playing(shownPlaying && !loading);
             String label=playbackAction(shownPlaying);
             if(!TextUtils.equals(toggle.getContentDescription(),label)){
                 toggle.setImageResource(shownPlaying?R.drawable.yt_pause:R.drawable.yt_play);
                 toggle.setContentDescription(label);
             }
             long pos=Math.max(0,state.optLong("position")),total=state.optLong("duration");
-            String stamp=total>0?clock(pos)+" / "+clock(total):clock(pos);
+            String stamp=total>0?PlaybackTime.compact(pos)+" / "+PlaybackTime.compact(total):PlaybackTime.compact(pos);
             if(!TextUtils.equals(stamp,elapsed.getText()))elapsed.setText(stamp);
             if(displayed!=null && !NearbyQueue.sameOccurrence(displayed,state))player.clearSeek();
+            // Queue revisions can change without changing the playing item.
+            if(newVideo || displayed!=null && displayed.optInt("queuePosition",-1)!=state.optInt("queuePosition",-1))
+                player.reveal(true);
             displayed=state;
             if(dragging && (total<=0 || dragStart==null || !NearbyQueue.sameOccurrence(dragStart,state))){
                 // A disabled SeekBar need not deliver onStopTrackingTouch.
                 dragging=false;
                 dragStart=null;
                 dragTransport=null;
-                cancelSeek=true;
+                progress.cancelled=true;
             }
+            NearbyTimeline timeline=NearbyTimeline.from(state);
+            progress.setMarks(options.markers && total>0?timeline.marks:Collections.emptyList(),0);
+            chapterButton.setVisibility(total>0 && !timeline.chapters.isEmpty()?VISIBLE:GONE);
             progress.setEnabled(total>0);
             if(!dragging)progress.setProgress(total<=0?0:(int)(10000L*Math.min(pos,total)/total));
         }
@@ -6082,15 +6901,22 @@ public final class PhoneScreen extends LinearLayout {
             if(discussion!=null){discussion.onFinish();discussion=null;}
             Glide.with(host.getApplicationContext()).clear(artwork);
             requests.clear();
+            content.removeCallbacks(appendRows);
+            related.clear();
+            recommendations.removeAllViews();
             threads=discussionCard=votes=null;
+            castHeading=null;
             metadataKnown=false;
-            descriptionToggle=null;
-            summary=null;
             body.removeAllViews();
             video=null;
         }
         @Override public void dismiss(){
-            root.animate().cancel();
+            if(castCollapse!=null)castCollapse.reset();
+            if(dock.getParent()==queuePane){
+                // A disconnect can close the dialog partway through a pull gesture.
+                if(dock.natural!=null)dock.finish(false);
+                else expandQueue(false);
+            }
             if(castPage==this)castPage=null;
             clearVideo();
             super.dismiss();
@@ -6104,49 +6930,48 @@ public final class PhoneScreen extends LinearLayout {
             String base="https://i.ytimg.com/vi/"+target.videoId+"/";
             Glide.with(host).load(base+"hq720.jpg").fitCenter()
                     .error(Glide.with(host).load(base+"mqdefault.jpg").fitCenter()).into(artwork);
-            TextView heading=label(target.getTitle(),18,Color.WHITE);
-            heading.setTypeface(Typeface.DEFAULT_BOLD);
-            heading.setPadding(dp(14),dp(12),dp(14),dp(2));
-            heading.setMaxLines(2);
-            body.addView(heading,-1,-2);
-            summary=label(new CardMetadata(target).stats,13,INK);
-            summary.setPadding(dp(14),0,dp(14),dp(4));
-            summary.setSingleLine(true);
-            body.addView(summary,-1,-2);
-            LinearLayout creator=row();
-            creator.setPadding(dp(14),dp(8),dp(12),dp(8));
+            Runnable openChannel=()->{
+                if(current(target)){dismiss();showChannel(target);}
+            };
+            WatchInfo info=new WatchInfo(body,target,openChannel);
+            castHeading=info.heading;
+            LinearLayout actions=watchRail(body);
             ChannelPicture avatar=new ChannelPicture(host);
             avatar.bind(target,target.getAuthor());
-            creator.addView(avatar,dp(36),dp(36));
-            TextView channel=label(target.getAuthor(),15,Color.WHITE);
-            channel.setTypeface(Typeface.DEFAULT_BOLD);
-            channel.setMaxLines(2);
-            creator.addView(channel,new LayoutParams(0,-2,1));
-            creator.setVisibility(TextUtils.isEmpty(target.getAuthor())?GONE:VISIBLE);
-            creator.setOnClickListener(v->{
-                if(current(target)){dismiss();showChannel(target);}
-            });
-            PhoneMotion.responsive(creator);
-            body.addView(creator,-1,-2);
-            LinearLayout actions=watchRail(body);
+            avatar.setContentDescription("Open channel "+target.getAuthor());
+            avatar.setOnClickListener(v->openChannel.run());
+            avatar.setVisibility(TextUtils.isEmpty(target.getAuthor())?GONE:VISIBLE);
+            PhoneMotion.responsive(avatar);
+            actions.addView(avatar,dp(36),dp(36));
+            TextView follow=watchChip("",0,()->{});
+            follow.setVisibility(GONE);
+            addFollow(actions,follow);
+            actions.addView(new Space(host),new LayoutParams(dp(6),1,1));
             if(!GeneralData.instance(host).isChildModeEnabled()){
-                votes=ratingPill();
+                votes=transparentRow();
                 for(boolean up:new boolean[]{true,false}){
                     watchAction(votes,up?R.drawable.phone_watch_like:R.drawable.phone_watch_dislike,
                             up?"Like":"Dislike",()->{
-                                if(current(target))queueVote(target,up,votes);
+                                if(current(target))castVote(target,up);
                             });
                 }
                 paintVotes(votes,queueRatings.get(target.videoId));
-                addChip(actions,votes);
+                actions.addView(votes,-2,dp(48));
             }
-            addChip(actions,watchChip("Share",R.drawable.phone_watch_share,()->{
+            watchAction(actions,R.drawable.phone_watch_share,"Share",()->{
                 if(current(target))shareVideo(target);
-            }));
+            });
             if(!GeneralData.instance(host).isChildModeEnabled() && !flag("hide.Save to playlist"))
-                addChip(actions,watchChip("Save",R.drawable.yt_action_save,()->{
+                watchAction(actions,R.drawable.yt_action_save,"Save",()->{
                     if(current(target) && !GeneralData.instance(host).isChildModeEnabled())savePlaylist(target,false);
-                }));
+                });
+            watchAction(actions,R.drawable.yt_action_more,"More options",()->{
+                if(current(target))more(target,"",true);
+            });
+            LayoutParams queueParams=new LayoutParams(-1,-2);
+            queueParams.setMargins(dp(12),dp(8),dp(12),dp(4));
+            body.addView(queueBar,queueParams);
+            updateQueueBar();
             TextView status=label("Loading description and comments…",15,INK);
             body.addView(status,-1,dp(52));
             long initialRating=ratingRevision;
@@ -6163,42 +6988,27 @@ public final class PhoneScreen extends LinearLayout {
                         target.isLive=data.isLive();
                         target.isUpcoming=data.isUpcoming();
                         if(!TextUtils.isEmpty(data.getTitle())){
-                            target.title=data.getTitle();
-                            heading.setText(target.title);
+                            target.title=castTitle(target.videoId,target.title,data.getTitle());
+                            info.heading.setText(target.title);
                         }
                         if(!TextUtils.isEmpty(data.getChannelId()))target.channelId=data.getChannelId();
                         if(!TextUtils.isEmpty(data.getAuthor()))target.author=data.getAuthor();
                         if(!TextUtils.isEmpty(data.getAuthorImageUrl()))target.authorImageUrl=data.getAuthorImageUrl();
                         target.isAuthorVerified|=data.isAuthorVerified();
                         if(!TextUtils.isEmpty(target.getAuthor())){
-                            channel.setText(target.getAuthor());
-                            VerifiedUploader.bind(channel,target.isAuthorVerified);
                             avatar.bind(target,target.getAuthor());
-                            creator.setVisibility(VISIBLE);
+                            avatar.setContentDescription("Open channel "+target.getAuthor());
+                            avatar.setVisibility(VISIBLE);
                             if(!TextUtils.isEmpty(target.channelId) && !GeneralData.instance(host).isChildModeEnabled()
                                     && YouTubeServiceManager.instance().getSignInService().isSigned()){
-                                TextView follow=watchChip("",0,()->{});
                                 bindFollow(follow,target,data.isSubscribed());
-                                creator.addView(follow,-2,-2);
+                                follow.setVisibility(VISIBLE);
                             }
                         }
                         if(votes!=null && ratingRevision==initialRating)showQueueRating(target.videoId,data.getLikeStatus());
-                        String stats=watchStats(target,data);
-                        if(!TextUtils.isEmpty(stats))summary.setText(stats);
-                        if(!TextUtils.isEmpty(data.getDescription())){
-                            summary.append("   …more");
-                            View.OnClickListener open=v->{
-                                if(current(target) && descriptionToggle!=null){
-                                    descriptionToggle.performClick();
-                                    content.post(()->{if(current(target))content.smoothScrollTo(0,descriptionToggle.getTop());});
-                                }
-                            };
-                            heading.setOnClickListener(open);
-                            summary.setOnClickListener(open);
-                            PhoneMotion.responsive(heading);
-                            PhoneMotion.responsive(summary);
-                        }
-                        details(data);
+                        info.update(target,data);
+                        bindHandle(info.creator,target,data,requests);
+                        details(data,info);
                     },error->{if(current(target))retry(status,target);});
         }
         private void bindFollow(TextView button,Video target,boolean subscribed){
@@ -6228,36 +7038,41 @@ public final class PhoneScreen extends LinearLayout {
             status.setOnClickListener(v->{if(current(target))bind(target);});
             PhoneMotion.responsive(status);
         }
-        private void details(MediaItemMetadata data){
-            TextView description=label(data.getDescription(),14,INK);
-            boolean available=!TextUtils.isEmpty(data.getDescription());
-            description.setMaxLines(3);
-            description.setLineSpacing(0,1.12f);
-            if(!available)description.setText(R.string.yt_cast_no_description);
-            TextView expand=label("Description",16,Color.WHITE);
-            expand.setTypeface(Typeface.DEFAULT_BOLD);
-            expand.setMinHeight(dp(48));
-            if(available){
-                expand.setText(R.string.yt_cast_description_more);
-                expand.setOnClickListener(v->{
-                    boolean open=description.getMaxLines()==3;
-                    description.setMaxLines(open?Integer.MAX_VALUE:3);
-                    expand.setText(open?R.string.yt_cast_description_less:R.string.yt_cast_description_more);
+        private void details(MediaItemMetadata data,WatchInfo info){
+            if(!TextUtils.isEmpty(data.getDescription())){
+                LinearLayout panel=transparentRow();
+                panel.setOrientation(VERTICAL);
+                panel.setVisibility(GONE);
+                TextView expand=label(host.getString(R.string.yt_cast_description_less),15,Color.WHITE);
+                expand.setTypeface(Typeface.DEFAULT_BOLD);
+                expand.setMinHeight(dp(48));
+                info.description(v->{
+                    if(panel.getParent()!=body)return;
+                    boolean open=panel.getVisibility()!=VISIBLE;
+                    panel.setVisibility(open?VISIBLE:GONE);
+                    if(open)content.post(()->{if(panel.getParent()==body && panel.isShown())scrollToDetail(panel);});
                 });
+                expand.setOnClickListener(v->panel.setVisibility(GONE));
                 PhoneMotion.responsive(expand);
+                panel.addView(expand,-1,-2);
+                TextView description=label(data.getDescription(),14,INK);
+                description.setMaxLines(Integer.MAX_VALUE);
+                description.setLineSpacing(0,1.12f);
+                description.setPadding(dp(12),0,dp(12),dp(8));
+                panel.addView(description,-1,-2);
+                body.addView(panel,body.indexOfChild(queueBar),new LayoutParams(-1,-2));
             }
-            descriptionToggle=expand;
-            expand.setPadding(dp(14),0,dp(14),0);
-            description.setPadding(dp(14),0,dp(14),dp(8));
-            body.addView(expand,-1,-2);
-            body.addView(description,-1,-2);
+            discussionPreview(data);
+            showRelated(data);
+        }
+        private void discussionPreview(MediaItemMetadata data){
             if(flag("hideChat"))return;
             discussionCard=transparentRow();
             discussionCard.setOrientation(VERTICAL);
             discussionCard.setBackground(pill(0xff242424,14));
             LayoutParams card=new LayoutParams(-1,-2);
             card.setMargins(dp(12),dp(8),dp(12),dp(12));
-            body.addView(discussionCard,card);
+            body.addView(discussionCard,body.indexOfChild(queueBar),card);
             TextView comments=label("Comments",15,Color.WHITE);
             comments.setTypeface(Typeface.DEFAULT_BOLD);
             comments.setMinHeight(dp(48));
@@ -6277,7 +7092,7 @@ public final class PhoneScreen extends LinearLayout {
                     threads=row();
                     threads.setOrientation(VERTICAL);
                     threads.setPadding(dp(12),0,dp(12),dp(20));
-                    body.addView(threads,-1,-2);
+                    body.addView(threads,body.indexOfChild(discussionCard)+1,new LayoutParams(-1,-2));
                     new PhoneThreads(threads,discussion.inlineComments());
                 }
                 if(threads.getVisibility()==VISIBLE && discussionCard.isSelected()){
@@ -6286,41 +7101,129 @@ public final class PhoneScreen extends LinearLayout {
                 }
                 returnScroll=content.getScrollY();
                 threads.setVisibility(VISIBLE);
-                discussionCard.setSelected(true);
+                setDiscussionExpanded(true);
                 content.post(()->{
-                    if(current(target) && discussionCard.isSelected())content.smoothScrollTo(0,discussionCard.getTop());
+                    if(current(target) && discussionCard.isSelected())scrollToDetail(discussionCard);
                 });
             });
             PhoneMotion.responsive(discussionCard);
+        }
+        private void scrollToDetail(View target){
+            if(YourTubeMotion.enabled(content))content.smoothScrollTo(0,target.getTop());
+            else content.scrollTo(0,target.getTop());
+        }
+        private boolean owns(Video item){
+            if(item==video)return true;
+            if(queueOnCastPage() && (queueItems.containsKey(item) || item==playingRow))return true;
+            for(Video suggestion:related)if(item==suggestion)return true;
+            return false;
+        }
+        private boolean currentAction(Video item){
+            return current(video) && owns(item);
+        }
+        private void showRelated(MediaItemMetadata data){
+            if(video==null || GeneralData.instance(host).isChildModeEnabled()
+                    || PlayerTweaksData.instance(host).isSuggestionsDisabled())return;
+            Set<String> seen=new HashSet<>();
+            seen.add(video.videoId);
+            BlockedChannelData blocked=BlockedChannelData.instance(host);
+            List<MediaGroup> groups=data.getSuggestions();
+            if(groups!=null)for(MediaGroup group:groups){
+                if(group==null || (group.getType()!=MediaGroup.TYPE_SUGGESTIONS
+                        && group.getType()!=MediaGroup.TYPE_RECOMMENDED))continue;
+                List<MediaItem> items=group.getMediaItems();
+                if(items==null)continue;
+                for(MediaItem item:items)addRelated(item,seen,blocked);
+            }
+            if(related.isEmpty())addRelated(data.getNextVideo(),seen,blocked);
+            if(related.isEmpty())return;
+            body.addView(recommendations,-1,-2);
+            appendRows.run();
+        }
+        private void addRelated(MediaItem item,Set<String> seen,BlockedChannelData blocked){
+            // A compact Next card may lack the shelf's Shorts or blocked channel metadata.
+            if(item==null || TextUtils.isEmpty(item.getVideoId())
+                    || TextUtils.isEmpty(item.getTitle()) || !TextUtils.isEmpty(item.getPlaylistId())
+                    || (item.getType()!=MediaItem.TYPE_VIDEO && item.getType()!=MediaItem.TYPE_MUSIC)
+                    || !seen.add(item.getVideoId())
+                    || item.isUpcoming() || item.isShorts() && options.player.isSkipShortsEnabled())return;
+            Video next=Video.from(item);
+            if(blocked.containsChannel(next.channelId,next.getAuthor()))return;
+            related.add(next);
+        }
+        private void requestRows(){
+            if(recommendations.getChildCount()>=related.size()
+                    || body.getHeight()>content.getScrollY()+content.getHeight()+dp(200))return;
+            content.removeCallbacks(appendRows);
+            content.post(appendRows);
+        }
+        // Inflate only a few thumbnails ahead of the scroll position.
+        private final Runnable appendRows=()->{
+            int start=recommendations.getChildCount();
+            for(int i=start;i<Math.min(start+5,related.size());i++){
+                Video item=related.get(i);
+                CompactVideoRow line=new CompactVideoRow();
+                line.setTag(item.videoId);
+                bindCompactRow(line,item,null,null);
+                Runnable options=()->{if(currentAction(item))more(item);};
+                ImageView more=icon(R.drawable.phone_card_more,"Options for "+item.title,options);
+                more.setPadding(dp(15),dp(15),dp(15),dp(15));
+                line.addView(more,dp(48),dp(48));
+                PhoneMotion.responsive(line);
+                line.setOnClickListener(v->{if(currentAction(item))NearbyLink.queueVideo("open",item);});
+                line.setOnLongClickListener(v->{options.run();return true;});
+                recommendations.addView(line,-1,-2);
+            }
+        };
+        private void setDiscussionExpanded(boolean expanded){
+            discussionCard.setSelected(expanded);
+            // The preview is the first row of the full thread, not an additional comment.
+            View last=discussionCard.getChildAt(discussionCard.getChildCount()-1);
+            if(last!=null && last.getTag() instanceof String)last.setVisibility(expanded?GONE:VISIBLE);
         }
         private boolean collapseDiscussion(){
             if(threads==null || threads.getVisibility()!=VISIBLE)return false;
             updatePreview();
             threads.setVisibility(GONE);
-            discussionCard.setSelected(false);
+            setDiscussionExpanded(false);
             content.scrollTo(0,returnScroll);
             return true;
         }
         @Override public void onBackPressed(){
-            if(!collapseDiscussion())super.onBackPressed();
+            if(queueOnCastPage())expandQueue(false);
+            else if(!collapseDiscussion())super.onBackPressed();
         }
     }
 
-    private void updateControls(String key,boolean remote,Video current,JSONObject state){
-        if(!signature.equals(key)){
-            signature=key;
+    @androidx.annotation.VisibleForTesting
+    void updateControls(boolean remote, Video current, JSONObject state) {
+        boolean watching=playback!=null && !remote;
+        if(controlsState.bind(current, page, remote, compactTransport(), Playlist.instance().queueSize()>1,
+                watching?watchMetadata(current):null, watching?PhoneThreads.hiddenRevision:0,
+                watching && presenter.getController(PlayerUIController.class).canToggleAutoplay())){
             controls(remote,current);
         }
         if(remote && castTransport!=null){
             // The video can recur with identical metadata. Keep the bar and any in-flight drag.
             castTransport.render(state);
+            seek.setMarks(options.markers && state.optLong("duration")>0
+                    ?NearbyTimeline.from(state).marks:Collections.emptyList(),0);
+        }else if(!remote && playback!=null && seek!=null){
+            seek.setMarks(options.markers?playback.phoneMarks():Collections.emptyList(),
+                    options.markers?playback.phoneMarksRevision():0);
+            if(localChapters!=null){
+                PlaybackView player=presenter.getPlayer();
+                localChapters.setVisibility(player!=null && player.getDurationMs()>0 &&
+                        !chapters(current).isEmpty()?VISIBLE:GONE);
+            }
         }
     }
 
     private void controls(boolean remote,Video current) {
+        autoplayButton=null;
         castTransport=null;
         if(remote && !remotePlayer){
-            if(playback!=null)returnToVideo();
+            if(playback!=null)resetWatchScroll();
             PlaybackView local=presenter.getPlayer();
             presenter.onPauseClicked();
             if(local!=null && local.getPlayWhenReady())local.setPlayWhenReady(false);
@@ -6348,7 +7251,7 @@ public final class PhoneScreen extends LinearLayout {
         if(!remote && playback==null){
             if(!compactTransport() || current==null)return;
             LinearLayout bar=row();
-            TextView restorePlayer=label(current.getTitle(),14,-1);
+            TextView restorePlayer=new QueueTitleView(host,current.getTitle(),largeText?16:14);
             restorePlayer.setContentDescription("Open player: "+current.getTitle());
             restorePlayer.setOnClickListener(v->restoreLocalPlayer());
             PhoneMotion.responsive(restorePlayer);
@@ -6363,7 +7266,7 @@ public final class PhoneScreen extends LinearLayout {
                 PlaybackView active=presenter.getPlayer();
                 if(active!=null){active.setPlayWhenReady(false);active.finishReally();}
                 transport.removeAllViews();
-                signature="";
+                controlsState.invalidate();
             });
             transport.addView(bar,-1,-2);
             return;
@@ -6374,7 +7277,7 @@ public final class PhoneScreen extends LinearLayout {
         }
         if(remote){
             if(spacer!=null)spacer.clearControls();
-            title=label(current.getTitle(),14,-1);
+            title=new QueueTitleView(host,current.getTitle(),largeText?16:14);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setMaxLines(1);
         }else watchDetails(current);
@@ -6385,32 +7288,42 @@ public final class PhoneScreen extends LinearLayout {
             else playback.phoneAction(1);
         });
         time=label("",12,remote?INK:Color.WHITE);
-        markerRevision=Long.MIN_VALUE;
-        markerSource=null;
+        localChapters=null;
         elapsedLabel=null;
-        seek=new androidx.appcompat.widget.AppCompatSeekBar(host,null,android.R.attr.seekBarStyle);
-        seek.setMax(10000);
-        seek.setProgressDrawable(new PhoneTimeline(dp(2),()->remote || playback==null || !options.markers
-                ? java.util.Collections.emptyList() : playback.phoneMarks()));
-        seek.setSplitTrack(false);
-        seek.setContentDescription("Playback position");
+        TimelineSeek timeline=new TimelineSeek(host,dp(2));
+        seek=timeline;
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             private boolean dragging;
             private JSONObject dragStart;
+            private PlaybackView dragPlayer;
+            private Video dragVideo;
+            private int beforeDrag;
             public void onStartTrackingTouch(SeekBar s){
                 dragging=true;
+                beforeDrag=s.getProgress();
                 dragStart=remote?bound.rendered:null;
+                dragPlayer=remote?null:presenter.getPlayer();
+                dragVideo=dragPlayer!=null?dragPlayer.getVideo():null;
             }
             public void onProgressChanged(SeekBar s,int p,boolean user){
-                if(user && !dragging)commit(s);
+                if(user && !dragging && !timeline.touching)commit(s);
             }
-            public void onStopTrackingTouch(SeekBar s){dragging=false;commit(s);dragStart=null;}
+            public void onStopTrackingTouch(SeekBar s){
+                if(dragging && timeline.cancelled)s.setProgress(beforeDrag);
+                if(dragging && !timeline.cancelled && (remote || dragPlayer!=null && dragPlayer==presenter.getPlayer()
+                        && dragVideo==dragPlayer.getVideo()))commit(s);
+                dragging=false;
+                dragStart=null;
+                dragPlayer=null;
+                dragVideo=null;
+            }
             private void commit(SeekBar s){
                 if(s!=seek || remote!=NearbyLink.casting())return;
                 if(remote){
                     JSONObject current=NearbyLink.state();
                     if(dragStart!=null && !NearbyQueue.sameOccurrence(dragStart,current))return;
-                    bound.send("seek",current.optLong("duration")*s.getProgress()/10000);
+                    long duration=current.optLong("duration");
+                    if(duration>0)bound.send("seek",duration*s.getProgress()/10000);
                 }
                 else if(presenter.getPlayer()!=null && presenter.getPlayer().getDurationMs()>0) presenter.getPlayer().setPositionMs(presenter.getPlayer().getDurationMs()*s.getProgress()/10000);
             }
@@ -6429,7 +7342,7 @@ public final class PhoneScreen extends LinearLayout {
             ImageView thumb=new ImageView(host);
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumbnail(thumb,"https://i.ytimg.com/vi/"+current.videoId+"/mqdefault.jpg");
-            SponsorBadge.bind(thumb,current.videoId);
+            SponsorBadge.bind(thumb,current.videoId,current.channelId);
             ImageView next=icon(R.drawable.yt_next,"Next",()->bound.send("next",0));
             castBar=new PhoneCastBar(host,dock,thumb,title,time,pause,next,
                     ()->expandQueue(!expanded),()->castNowPlaying(current));
@@ -6447,7 +7360,8 @@ public final class PhoneScreen extends LinearLayout {
             PlaybackView local=presenter.getPlayer();
             if(local instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)
                 ((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)local).syncPhoneMedia();
-            if(!isShown() && !inPip)return;
+            if(getWindowVisibility()!=VISIBLE || !isShown() && !inPip)return;
+            watchTick(local);
             if(waitingForNetwork && hasWindowFocus() && SystemClock.elapsedRealtime()>=checkConnectionAt){
                 checkConnectionAt=SystemClock.elapsedRealtime()+2000;
                 if(!PhoneOffline.disconnected(host))retryFeed();
@@ -6482,13 +7396,32 @@ public final class PhoneScreen extends LinearLayout {
                 castFallback=true;
             }
             updateCastButton(cast,remote);
-            if(downloadCast!=null)updateCastButton(downloadCast,remote);
-            JSONObject state=NearbyLink.state(), item=state.optJSONObject("current");
-            Video current=remote?(item==null?null:unpack(item)):presenter.getPlayer()!=null && presenter.getPlayer().getVideo()!=null?presenter.getPlayer().getVideo():presenter.getVideo();
-            String key=remote+":"+(current!=null && current.playDownload && Playlist.instance().queueSize()>1)+":"+compactTransport()+":"+page+":"+(current==null?"":current.videoId+current.getTitle()+current.getAuthor()+current.channelId+current.isAuthorVerified+current.authorImageUrl+current.playDownload);
-            if(playback!=null && !remote)key+=":"+System.identityHashCode(watchMetadata(current))+":"+PhoneThreads.hiddenRevision;
+            if(toolbarCast!=null)updateCastButton(toolbarCast,remote);
+            JSONObject state=NearbyLink.state();
+            JSONObject item=state.optJSONObject("current");
+            Video current;
+            if(remote)current=item==null?null:unpack(item);
+            else current=local!=null && local.getVideo()!=null?local.getVideo():presenter.getVideo();
+            if(playback!=null && !remote){
+                // Profile can change autoplay while this singleInstance player is minimized.
+                // Update the switch without rebuilding controls or interrupting a seek.
+                if(autoplayButton!=null){
+                    syncingAutoplay=true;
+                    try{autoplayButton.setChecked(options.player.getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_ALL);}
+                    finally{syncingAutoplay=false;}
+                }
+            }
+            if(playback!=null && !remote && speedButton!=null){
+                float rate=playbackSpeed();
+                if(rate!=displayedSpeed){
+                    displayedSpeed=rate;
+                    speedButton.setText(host.getString(R.string.yt_playback_rate,Float.toString(rate)));
+                    speedButton.setContentDescription("Playback speed "+rate);
+                }
+            }
             queueCurrent=(remote || playback!=null) && current!=null && !TextUtils.isEmpty(current.videoId)?current:null;
-            if(!queueSignature(remote,state).equals(queueKey))queue();
+            PhonePlaybackState.Queue next=queueState(remote?state:null);
+            if(!next.matches(renderedQueue))renderQueue(next);
             else if(remote && refreshPlayingRow!=null && queueCurrent!=null && playingRow!=null &&
                     (queueCurrent.isAuthorVerified!=playingRow.isAuthorVerified ||
                     !TextUtils.isEmpty(queueCurrent.author) && !Objects.equals(playingRow.author,queueCurrent.author) ||
@@ -6496,12 +7429,11 @@ public final class PhoneScreen extends LinearLayout {
                 refreshPlayingRow.run();
             }
             if(mini!=null){
-                PlaybackView active=presenter.getPlayer();
-                if(!remote && !flag("hideMini") && active instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)
-                    mini.sync((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)active,current,getPaddingTop()+dp(52),miniBottomInset());
+                if(!remote && local instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment && !flag("hideMini"))
+                    mini.sync((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)local,current,getPaddingTop()+dp(52),miniBottomInset(),options.markers);
                 else mini.hide();
             }
-            updateControls(key,remote,current,state);
+            updateControls(remote,current,state);
             if(castPage!=null)castPage.refresh(state);
             PlaybackView player=presenter.getPlayer();
             if(compactToggle!=null && player!=null){
@@ -6513,12 +7445,9 @@ public final class PhoneScreen extends LinearLayout {
             }
             visibleDetails();
             if(bars!=null){
-                boolean moving=remote?state.optBoolean("moving",state.optBoolean("playing")):player!=null && player.isPlaying();
+                boolean moving=remote?NearbyLink.displayedPlaying(state) && !state.optBoolean("buffering")
+                        && state.optBoolean("moving",true):player!=null && player.isPlaying();
                 if(moving!=bars.isActivated()){bars.setActivated(moving);bars.invalidate();}
-                if(!remote && player!=null && playingRow!=null && playingVotes!=null){
-                    int rating=player.getButtonState(R.id.action_thumbs_up)==1?1:player.getButtonState(R.id.action_thumbs_down)==1?2:0;
-                    if(!Objects.equals(queueRatings.get(playingRow.videoId),rating))showQueueRating(playingRow.videoId,rating);
-                }
             }
             if(pause==null || !remote && player==null) return;
             boolean playing=remote?castTransport!=null && castTransport.playing:player.getPlayWhenReady();
@@ -6549,19 +7478,11 @@ public final class PhoneScreen extends LinearLayout {
                 elapsedSecond=pos/1000;
                 durationSecond=total/1000;
                 elapsedLabel=label;
-                String clocks=getContext().getString(R.string.yt_ui_times,clock(pos),clock(total));
+                String clocks=getContext().getString(R.string.yt_ui_times,PlaybackTime.compact(pos),PlaybackTime.compact(total));
                 String elapsed=getContext().getString(R.string.yt_ui_segment_times,clocks,label);
                 if(!elapsed.contentEquals(time.getText()))time.setText(elapsed);
             }
-            if(playback!=null && !remote){
-                long revision=options.markers?playback.phoneMarksRevision():-2;
-                Object source=options.markers?playback.phoneMarks():null;
-                if(markerRevision!=revision || markerSource!=source){
-                    markerSource=source;
-                    markerRevision=revision;
-                    seek.invalidate();
-                }
-            }
+            if(remote && !seek.isPressed())seek.setEnabled(total>0);
             if(!seek.isPressed()){
                 int progress=total==0?0:(int)(10000*pos/total);
                 int step=progress-seek.getProgress();
@@ -6602,6 +7523,8 @@ public final class PhoneScreen extends LinearLayout {
         }
     }
     @Override protected void onDetachedFromWindow() {
+        closeWatchTime();
+        if(commenter!=null)commenter.dismiss();
         clearPreview();
         if(chatReceiver!=null){
             chatReceiver.setCallback(null);
@@ -6616,6 +7539,7 @@ public final class PhoneScreen extends LinearLayout {
         if(transition!=null)transition.reset();
         com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().removeAccountListener(accountListener);
         hideChannels();
-        removeCallbacks(checkHomeEnd);removeCallbacks(moreCards);removeCallbacks(tick);if(playlists!=null)playlists.dispose();branding.dispose();if(loading!=null) loading.dispose();super.onDetachedFromWindow();
+        removeCallbacks(updateArtwork);artworkScheduled=false;
+        removeCallbacks(checkFeedEnd);removeCallbacks(earlierRows);removeCallbacks(moreCards);removeCallbacks(tick);if(playlists!=null)playlists.dispose();branding.dispose();if(loading!=null) loading.dispose();super.onDetachedFromWindow();
     }
 }

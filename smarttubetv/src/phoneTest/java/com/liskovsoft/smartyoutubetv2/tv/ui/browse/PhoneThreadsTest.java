@@ -65,10 +65,40 @@ public class PhoneThreadsTest {
             assertEquals(1,list.getChildCount());
             android.widget.TextView item=(android.widget.TextView)list.getChildAt(0);
             assertEquals(labels[i],item.getText().toString());
-            if(i<pages.length-1)assertTrue(item.performClick());
-            else assertFalse(item.isClickable());
+            if(i<pages.length-1){
+                assertTrue(item.performClick());
+                assertFalse("A queued second tap must not request another page",item.performClick());
+            }else assertFalse(item.isClickable());
         }
         assertEquals(java.util.Arrays.asList("A","A","B"),loads);
+    }
+    @Test @Config(qualifiers="w320dp-h640dp-port-mdpi",shadows=PhoneMenuHighlightTest.RealStates.class)
+    public void moreCommentsIsAHighlightedButtonWithALeadingIconInBothDirections(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->null);
+        for(boolean rtl:new boolean[]{false,true}){
+            LinearLayout list=new LinearLayout(host);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setLayoutDirection(rtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+            host.setContentView(list);
+            new PhoneThreads(list,receiver).onCommentGroup(emptyPage("next"));
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            list.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            list.layout(0,0,320,list.getMeasuredHeight());
+            android.widget.Button button=(android.widget.Button)list.getChildAt(0);
+            assertEquals("More comments",button.getText().toString());
+            assertTrue(button.isClickable() && button.isFocusable());
+            assertTrue(button.getWidth()>=280 && button.getHeight()>=48);
+            assertNotNull(button.getCompoundDrawables()[rtl?2:0]);
+            assertTrue(button.getCompoundDrawablePadding()>0);
+            assertNotNull(button.getBackground());
+            android.graphics.drawable.Drawable idle=button.getForeground().getCurrent();
+            button.setPressed(true);
+            assertNotSame(idle,button.getForeground().getCurrent());
+            button.setPressed(false);
+        }
     }
     @Test public void replyVotesWorkWithoutANestedThread(){
         Application app=RuntimeEnvironment.getApplication();
@@ -196,6 +226,42 @@ public class PhoneThreadsTest {
         threads.onSync(reply);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertTrue(like.isSelected());
+    }
+
+    @Test @Config(qualifiers="w360dp-h740dp-port-mdpi")
+    public void commentMenuClearsTextAndVotesOnBothSides(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        CommentsReceiver receiver=(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->null);
+        PhoneThreads threads=new PhoneThreads(new LinearLayout(host),receiver);
+        CommentItem item=(CommentItem)java.lang.reflect.Proxy.newProxyInstance(
+                CommentItem.class.getClassLoader(),new Class<?>[]{CommentItem.class},(p,m,args)->{
+                    if(m.getName().equals("getNestedCommentsKey"))return "thread";
+                    if(m.getName().equals("getMessage"))return "Comment";
+                    if(m.getReturnType()==boolean.class)return m.getName().equals("canVote");
+                    return null;
+                });
+        for(boolean rtl:new boolean[]{false,true}){
+            ViewGroup row=ReflectionHelpers.callInstanceMethod(threads,"comment",from(CommentItem.class,item),from(int.class,0));
+            row.setLayoutDirection(rtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+            host.setContentView(row);
+            row.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            row.layout(0,0,360,row.getMeasuredHeight());
+            ViewGroup block=(ViewGroup)row.getChildAt(1);
+            ViewGroup body=(ViewGroup)block.getChildAt(0);
+            View menu=block.getChildAt(1);
+            assertEquals(rtl?0:block.getWidth()-48,menu.getLeft());
+            for(int i=0;i<2;i++){
+                View section=body.getChildAt(i);
+                if(rtl)assertEquals(menu.getRight(),section.getLeft()+section.getPaddingLeft());
+                else assertEquals(menu.getLeft(),section.getRight()-section.getPaddingRight());
+            }
+            ViewGroup tools=(ViewGroup)body.getChildAt(1);
+            android.widget.TextView toggle=(android.widget.TextView)tools.getChildAt(1);
+            assertEquals("View replies",toggle.getText().toString());
+            assertTrue(toggle.getCompoundDrawables()[rtl?0:2].isAutoMirrored());
+        }
     }
 
     @Test public void reopeningAThreadWithoutAnIdRestoresTheConfirmedVote(){

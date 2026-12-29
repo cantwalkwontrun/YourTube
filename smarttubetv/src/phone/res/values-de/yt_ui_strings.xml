@@ -1,4 +1,27 @@
 <resources>
+    <string name="yt_channel_back">Zurück</string>
+    <string name="yt_channel_search">Suchen</string>
+    <string name="yt_channel_options">Kanaloptionen</string>
+    <string name="yt_author_profile">Profil des Verfassers ansehen</string>
+    <string name="yt_author_named_profile">Profil von %1$s ansehen</string>
+    <string name="yt_author_view">Kanal ansehen</string>
+    <string name="yt_author_view_named">Kanal von %1$s ansehen</string>
+    <string name="yt_author_joined">Seit %1$s dabei</string>
+    <string name="yt_author_video">Zu diesem Video</string>
+    <string name="yt_author_unavailable">Kanal nicht verfügbar</string>
+    <string name="yt_author_loading">Kanal wird geladen…</string>
+    <string name="yt_author_failed">Kanal konnte nicht geladen werden</string>
+    <string name="yt_author_retry">Erneut versuchen</string>
+    <string name="yt_author_opening">Kanal wird geöffnet…</string>
+    <string name="yt_author_unsubscribe_title">Abo von %1$s beenden?</string>
+    <string name="yt_author_unsubscribe">Abo beenden</string>
+    <string name="yt_author_subscription_failed">Abo konnte nicht aktualisiert werden</string>
+    <string name="yt_author_copy">Kanallink kopieren</string>
+    <string name="yt_author_copied">Kanallink kopiert</string>
+    <string name="yt_channel_about">Kanalinfo</string>
+    <string name="yt_channel_share">Kanal teilen</string>
+    <string name="yt_channel_settings">Einstellungen</string>
+    <string name="yt_daily_average">%1$s pro Tag im Durchschnitt</string>
     <string name="yt_offline_refreshing_skips">SponsorBlock wird aktualisiert…</string>
     <string name="yt_offline_repairing">Download wird repariert…</string>
     <string name="yt_offline_deleting">Download wird gelöscht…</string>
@@ -12,7 +35,9 @@
     <string name="yt_channel_subscribing">Wird abonniert…</string>
     <string name="yt_channel_unsubscribing">Abo wird beendet…</string>
     <string name="yt_cast_retry_details">"Details konnten nicht geladen werden. Zum Wiederholen tippen"</string>
-    <string name="yt_cast_no_description">"Keine Beschreibung"</string>
-    <string name="yt_cast_description_more">"Beschreibung  ·  Mehr anzeigen"</string>
+    <string name="yt_watch_more">"mehr"</string>
     <string name="yt_cast_description_less">"Beschreibung  ·  Weniger anzeigen"</string>
+    <string name="yt_cast_queue_count">"TV-Warteschlange  ·  %1$s"</string>
+    <string name="yt_cast_queue_open">TV-Warteschlange öffnen, %1$s</string>
+    <string name="yt_cast_queue_of">" von "</string>
 </resources>

@@ -1,0 +1,55 @@
+package com.liskovsoft.smartyoutubetv2.common.misc;
+
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
+import java.util.concurrent.TimeUnit;
+import io.reactivex.Observable;
+import io.reactivex.Scheduler;
+import io.reactivex.Single;
+import io.reactivex.android.schedulers.AndroidSchedulers;
+import io.reactivex.functions.BooleanSupplier;
+
+/** Confirm membership after a single edit, even if the server accepted it but the reply was lost. */
+public final class WatchLater {
+    private WatchLater() {}
+
+    public static Single<PlaylistInfo> save(MediaItemService api, String videoId, Observable<Void> edit,
+                                            BooleanSupplier active) {
+        return change(api, videoId, edit, active, true, AndroidSchedulers.mainThread());
+    }
+
+    public static Single<PlaylistInfo> remove(MediaItemService api, String videoId, BooleanSupplier active) {
+        return change(api, videoId, api.removeFromPlaylistObserve("WL", videoId), active, false, AndroidSchedulers.mainThread());
+    }
+
+    static Single<PlaylistInfo> change(MediaItemService api, String videoId, Observable<Void> edit,
+                                       BooleanSupplier active, boolean selected, Scheduler scheduler) {
+        return Single.defer(() -> {
+            if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
+            // An edit response alone cannot establish membership. Never retry the mutation.
+            return edit.ignoreElements().onErrorComplete(error ->
+                            !(error instanceof com.liskovsoft.youtubeapi.playlist.PlaylistService.MoveFailed))
+                    .andThen(confirm(api, videoId, active, selected, scheduler, 0));
+        }).subscribeOn(scheduler);
+    }
+
+    private static Single<PlaylistInfo> confirm(MediaItemService api, String videoId, BooleanSupplier active,
+                                                 boolean selected, Scheduler scheduler, int attempt) {
+        return Single.defer(() -> {
+            if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
+            return api.getPlaylistsInfoObserve(videoId).firstOrError().observeOn(scheduler)
+                    .flattenAsObservable(items -> items)
+                    .filter(item -> "WL".equals(item.getPlaylistId()) && item.isSelected() == selected)
+                    .firstOrError()
+                    .onErrorResumeNext(error -> {
+                        if (attempt >= 2 || !active.getAsBoolean()) return Single.error(error);
+                        return Single.timer(attempt == 0 ? 250 : 750, TimeUnit.MILLISECONDS, scheduler)
+                                .flatMap(tick -> confirm(api, videoId, active, selected, scheduler, attempt + 1));
+                    })
+                    .map(item -> {
+                        if (!active.getAsBoolean()) throw new IllegalStateException("Inactive playlist");
+                        return item;
+                    });
+        }).subscribeOn(scheduler);
+    }
+}

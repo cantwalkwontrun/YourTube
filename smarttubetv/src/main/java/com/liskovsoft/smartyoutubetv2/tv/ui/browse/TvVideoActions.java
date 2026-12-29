@@ -21,7 +21,7 @@ public final class TvVideoActions {
     public static final String WATCHED="Mark as watched", BLOCK="Block channel";
     private final Activity host;
     private final Video video;
-    private final Object owner;
+    private final MediaServiceManager.Selection owner;
     private final String password;
     private final FeedOptions options;
     private final Runnable refresh;
@@ -31,22 +31,22 @@ public final class TvVideoActions {
         this.video=video;
         this.options=options;
         this.refresh=refresh;
-        owner=MediaServiceManager.instance().getSelectedAccount();
+        owner=MediaServiceManager.instance().selection();
         password=GeneralData.instance(host).getSettingsPassword();
     }
 
     private boolean valid(){
         return !host.isFinishing() && !host.isDestroyed() && !GeneralData.instance(host).isChildModeEnabled()
                 && AccountsData.instance(host).isPasswordAccepted()
-                && owner==MediaServiceManager.instance().getSelectedAccount()
+                && owner.current()
                 && Objects.equals(password,GeneralData.instance(host).getSettingsPassword());
     }
 
-    private static final String LATER="Add to Watch Later", SAVE="Save to playlist";
+    private static final String SAVE="Save to playlist";
 
     public void appendSaves(List<String> labels){
         if(!valid() || video==null || TextUtils.isEmpty(video.videoId))return;
-        if(!labels.contains(LATER))labels.add(LATER);
+        if(!labels.contains(PlaylistSave.WATCH_LATER))labels.add(PlaylistSave.WATCH_LATER);
         if(!labels.contains(SAVE))labels.add(SAVE);
     }
 
@@ -64,7 +64,7 @@ public final class TvVideoActions {
     }
 
     public boolean handle(String label){
-        if(SAVE.equals(label) || LATER.equals(label)){
+        if(SAVE.equals(label) || PlaylistSave.WATCH_LATER.equals(label)){
             if(valid() && video!=null && !TextUtils.isEmpty(video.videoId)){
                 if(SAVE.equals(label))PlaylistSave.open(host,video,false);
                 else MediaServiceManager.instance().changeWatchLater(video,true,

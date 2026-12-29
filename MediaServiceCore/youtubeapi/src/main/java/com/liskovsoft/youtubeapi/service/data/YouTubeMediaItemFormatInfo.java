@@ -14,8 +14,6 @@ import com.liskovsoft.youtubeapi.common.helpers.AppClient;
 import com.liskovsoft.youtubeapi.formatbuilders.hlsbuilder.YouTubeUrlListBuilder;
 import com.liskovsoft.youtubeapi.formatbuilders.mpdbuilder.YouTubeMPDBuilder;
 import com.liskovsoft.youtubeapi.formatbuilders.storyboard.YouTubeStoryParser;
-import com.liskovsoft.youtubeapi.formatbuilders.storyboard.YouTubeStoryParser.Storyboard;
-import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.youtubeapi.videoinfo.models.CaptionTrack;
 import com.liskovsoft.youtubeapi.videoinfo.models.EndScreenElement;
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoDetails;
@@ -362,26 +360,12 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
 
     @Override
     public MediaItemStoryboard createStoryboard() {
-        if (mStoryboardSpec == null) {
-            return null;
-        }
-
-        YouTubeStoryParser storyParser = YouTubeStoryParser.from(mStoryboardSpec);
-        storyParser.setSegmentDurationUs(getSegmentDurationUs());
-        // TODO: need to calculate real segment shift for 60 hrs streams (e.g. euronews live)
-        storyParser.setStartSegmentNum(getStartSegmentNum());
-        Storyboard storyboard = storyParser.extractStory();
-
-        return YouTubeMediaItemStoryboard.from(storyboard);
+        return YouTubeStoryParser.parse(mStoryboardSpec, getSegmentDurationUs(), getStartSegmentNum());
     }
 
     @Override
     public boolean isUnplayable() {
         return mIsUnplayable;
-    }
-
-    private boolean isLiveBroken() {
-        return isDashLiveBroken() && !MediaServiceData.instance().isSabrLiveEnabled();
     }
 
     private boolean isDashLiveBroken() {
@@ -638,20 +622,5 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
         }
 
         return result;
-    }
-
-    /**
-     * Apply the fix right after creation of a MediaFormat
-     */
-    private void fixOTF(YouTubeMediaFormat mediaItem) {
-        if (mediaItem.isOtf()) {
-            if (mediaItem.getUrl() != null) {
-                // exo: fix 404 code
-                mediaItem.setUrl(mediaItem.getUrl() + "&sq=7");
-                //mediaItem.setInit("0-740");
-                //mediaItem.setIndex("741-2296");
-                //mediaItem.setClen("105557711");
-            }
-        }
     }
 }

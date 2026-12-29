@@ -75,7 +75,7 @@ public class AccountSelectionPresenter extends BasePresenter<Void> {
     }
 
     private void createAndShowDialog(List<Account> accounts, List<Drawable> icons, boolean force) {
-        if (accounts.size() <= 1 && !force) {
+        if (accounts.isEmpty() && !force) {
             return;
         }
 

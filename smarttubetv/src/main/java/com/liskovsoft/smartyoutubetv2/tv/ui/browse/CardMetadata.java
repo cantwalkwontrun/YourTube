@@ -9,7 +9,7 @@ public final class CardMetadata {
     private static final Pattern NUMBER = Pattern.compile("(?i)[0-9][0-9., ]*[KMB]?");
     private static final Pattern VIEW_COUNT = Pattern.compile("(?i)[0-9][0-9, .]* views?");
     private static final Pattern COUNT = Pattern.compile(
-        "(?i)(?:^|[•·∙|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
+        "(?i)(?:^|[•·∙⋅|])\\s*((?:no|[0-9][0-9., ]*[KMB]?)\\s+(?:views?|watching))\\b");
     public final String channel, views, stats, channelId;
     private final String age;
     public final boolean verified;
@@ -69,7 +69,8 @@ public final class CardMetadata {
         String value = clean(count);
         if (m.find()) {
             if (value.isEmpty() || COUNT.matcher(value).find()) value = m.group(1);
-            if (author.isEmpty() || author.equals(details)) author = details.substring(0,m.start()).trim();
+            if (author.isEmpty() || author.equals(details) || COUNT.matcher(author).find())
+                author = details.substring(0,m.start()).trim();
         }
         if (COUNT.matcher(author).find() || author.equals(value)) author = "";
         channel = author;
@@ -78,6 +79,17 @@ public final class CardMetadata {
         views = value;
         this.age=age==null?"":age;
         stats = value.isEmpty() ? this.age : this.age.isEmpty() ? value : value + " ∙ " + this.age;
+    }
+    String watchStats(String likeCount) {
+        String likes=clean(likeCount);
+        if(NUMBER.matcher(likes).matches())likes+=likes.equals("1")?" like":" likes";
+        StringBuilder result=new StringBuilder();
+        for(String part:new String[]{views,likes,age}){
+            if(part.isEmpty())continue;
+            if(result.length()>0)result.append("  ");
+            result.append(part);
+        }
+        return result.toString();
     }
     private static String shortViews(String value){
         if(!VIEW_COUNT.matcher(value).matches())return value;

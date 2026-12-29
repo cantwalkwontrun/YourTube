@@ -32,6 +32,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
     private VideoLoaderController mVideoLoaderController;
     private String mSabrErrorFixVideoId;
     private int mSabrErrorFixAttempts;
+    private static final int MAX_FORMAT_RETRIES = 3;
+    private int mFormatRetries;
+    private Video mFailedFormatVideo;
 
     @Override
     public void onInit() {
@@ -145,6 +148,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
 
     @Override
     public void onFinish() {
+        mFailedFormatVideo = null;
         mBufferingDetector.reset();
     }
 
@@ -377,6 +381,21 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
         return errorTitle;
     }
 
+    @Override
+    public void onVideoLoaded(Video item) {
+        mFailedFormatVideo = null;
+    }
+
+    boolean shouldRetryFormat(Video video) {
+        if (video == null) return false;
+        // Automatic reloads re-open the same object. Repeated playlist entries have their own identity.
+        if (video != mFailedFormatVideo) {
+            mFailedFormatVideo = video;
+            mFormatRetries = 0;
+        }
+        return ++mFormatRetries <= MAX_FORMAT_RETRIES;
+    }
+
     public void runFormatErrorAction(Throwable error) {
         if (getPlayer() == null) {
             return;
@@ -389,17 +408,14 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
 
         String message = error.getMessage();
         String className = error.getClass().getSimpleName();
-        String fullMsg = String.format("loadFormatInfo error: %s: %s", className, Utils.getStackTraceAsString(error));
-        Log.e(TAG, fullMsg);
-
-        if (!Helpers.containsAny(message, "fromNullable result is null")) {
-            MessageHelpers.showLongMessage(getContext(), fullMsg);
-            if (getPlayer() != null) {
-                getPlayer().setTitle(fullMsg);
-            }
-        }
-
-        if (Utils.fixRetrofitErrors(getContext(), error)) {
+        Log.e(TAG, "loadFormatInfo error: %s: %s", className, Utils.getStackTraceAsString(error));
+        if (Utils.fixRetrofitErrors(getContext(), error)) return;
+        if (!shouldRetryFormat(getVideo())) {
+            getPlayer().setPlayWhenReady(false);
+            String title = getContext().getString(R.string.player_unexpected_error);
+            MessageHelpers.showLongMessage(getContext(), title);
+            getPlayer().setTitle(title);
+            getPlayer().showOverlay(true);
             return;
         }
 

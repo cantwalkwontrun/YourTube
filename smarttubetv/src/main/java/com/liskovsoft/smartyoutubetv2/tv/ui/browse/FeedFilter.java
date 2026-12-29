@@ -25,7 +25,7 @@ final class FeedFilter {
     private static final Pattern BRITISH = Pattern.compile("\\d{1,2} [A-Za-z]{3,9} \\d{4}");
     private static final Pattern AMERICAN = Pattern.compile("[A-Za-z]{3,9} \\d{1,2}, \\d{4}");
     private static final Pattern TRAILING_BADGE = Pattern.compile(
-            "(?:\\s*[|\\u2022\\u00b7]\\s*(?:4K|8K|UHD|HD|HDR|CC|Subtitles|Dolby Vision|360°))+$",
+            "(?:\\s*[|•·∙⋅]\\s*(?:4K|8K|UHD|HD|HDR|CC|Subtitles|Dolby Vision|360°))+$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern SEPTEMBER = Pattern.compile("\\bSept\\b",Pattern.CASE_INSENSITIVE);
 
@@ -44,8 +44,8 @@ final class FeedFilter {
     // an age, so never scan arbitrary substrings or the start of a compound title.
     private static String dateField(String subtitle) {
         subtitle = TRAILING_BADGE.matcher(subtitle.trim()).replaceFirst("");
-        int split = Math.max(subtitle.lastIndexOf('|'),
-                Math.max(subtitle.lastIndexOf('\u2022'), subtitle.lastIndexOf('\u00b7')));
+        int split = subtitle.length()-1;
+        while (split>=0 && "|•·∙⋅".indexOf(subtitle.charAt(split))<0) split--;
         String value = SPACES.matcher(subtitle.substring(split+1)).replaceAll(" ").trim();
         return PREFIX.matcher(value).replaceFirst("");
     }

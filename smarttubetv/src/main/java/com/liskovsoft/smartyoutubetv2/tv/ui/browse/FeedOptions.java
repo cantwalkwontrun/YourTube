@@ -10,6 +10,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
+import com.liskovsoft.youtubeapi.next.v2.CardChannels;
 import org.json.*;
 import java.util.*;
 
@@ -135,7 +136,7 @@ public final class FeedOptions {
                 .put("timeoutSeconds",Math.max(0,Math.min(15,player.getUiHideTimeoutSec()))).put("margin",margin)
                 .put("reduceMotion",reduceMotion).put("highContrast",highContrast)
                 .put("showDate",showDate).put("voice",voice).put("knob",knob).put("markers",markers).put("preview",preview)
-                .put("menu",menu).put("menuVersion",3);
+                .put("menu",menu).put("menuVersion",SettingsSchema.menuVersion(menu));
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
     String ageLabel(int hours) {
@@ -208,8 +209,7 @@ public final class FeedOptions {
         if (f.hiddenBySharedProgress(
                 com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().isContentHidden(
                         com.liskovsoft.youtubeapi.service.internal.MediaServiceData.CONTENT_WATCHED_HOME), progress, v.isLive)) return false;
-        String channel=TextUtils.isEmpty(v.channelId)
-                ? com.liskovsoft.youtubeapi.next.v2.CardChannels.cached(v.videoId) : v.channelId;
+        String channel=channelId(v);
         JSONObject rule = TextUtils.isEmpty(channel) ? null : rules.optJSONObject(channel);
         // Keep legacy name-only blocks, but never apply an age limit by display name.
         if (rule==null && rules.length()>0 && !TextUtils.isEmpty(v.getAuthor())) {
@@ -219,14 +219,54 @@ public final class FeedOptions {
         if (rule==null || !rule.optBoolean("enabled",true)) {
             return f.accepts(progress,v.isShorts,v.isLive,v.isUpcoming);
         }
+        return acceptsRule(v,rule,now,progress);
+    }
+
+    private static String channelId(Video v) {
+        if (!TextUtils.isEmpty(v.channelId)) return v.channelId;
+        if (v.mediaItem!=null && !TextUtils.isEmpty(v.videoId) && v.videoId.equals(v.mediaItem.getVideoId())) {
+            String id=v.mediaItem.getChannelId();
+            if (!TextUtils.isEmpty(id)) return id;
+        }
+        return CardChannels.cached(v.videoId);
+    }
+
+    private boolean acceptsRule(Video v,JSONObject rule,long now,float progress) {
         return f.acceptsUpload(uploadText(v),v.mediaItem==null ? -1 : v.mediaItem.getPublishedDate(),now,
                 rule.optInt("age",0),rule.optString("sourceUnit",null),progress,v.isShorts,v.isLive,v.isUpcoming);
+    }
+
+    void verifyHomeCard(Video video,String name,ChannelPicture avatar,Runnable refresh) {
+        if (rules.length()==0 || TextUtils.isEmpty(video.videoId) || !TextUtils.isEmpty(video.channelId)) return;
+        String id=video.videoId;
+        Runnable check=()->{
+            if (!id.equals(video.videoId)) return;
+            String owner=channelId(video);
+            JSONObject rule=owner==null ? null : rules.optJSONObject(owner);
+            if (rule!=null && rule.optBoolean("enabled",true) && !acceptsRule(video,rule,System.currentTimeMillis(),0))
+                refresh.run();
+        };
+        if (channelId(video)!=null) check.run(); // Resolved between filtering and binding.
+        else if (avatar==null || !avatar.awaitOwner(check)) {
+            if (needsChannelCheck(video,name,System.currentTimeMillis())) ChannelPicture.resolveOwner(id,check);
+        }
+    }
+
+    // A name can justify looking up the owner, but never hiding a video on its own.
+    boolean needsChannelCheck(Video v,String name,long now) {
+        if (TextUtils.isEmpty(name) || TextUtils.isEmpty(v.videoId) || !TextUtils.isEmpty(channelId(v))) return false;
+        for (Iterator<String> it=rules.keys();it.hasNext();) {
+            String id=it.next();
+            JSONObject rule=rules.optJSONObject(id);
+            if (rule==null || id.startsWith("name:") || !rule.optBoolean("enabled",true)) continue;
+            if (name.equalsIgnoreCase(rule.optString("name").trim()) && !acceptsRule(v,rule,now,0)) return true;
+        }
+        return false;
     }
     interface Access { boolean allowed(); }
     void editChannel(Context ctx, Video v, Access access, Runnable done) {
         String source=v.videoId;
-        String known=TextUtils.isEmpty(v.channelId)
-                ?com.liskovsoft.youtubeapi.next.v2.CardChannels.cached(source):v.channelId;
+        String known=channelId(v);
         String author=v.getAuthor();
         if(!TextUtils.isEmpty(known)){
             v.channelId=known;

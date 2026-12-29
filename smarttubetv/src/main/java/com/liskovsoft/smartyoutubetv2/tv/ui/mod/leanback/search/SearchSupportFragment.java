@@ -209,7 +209,7 @@ public class SearchSupportFragment extends Fragment {
     };
 
     RowsSupportFragment mRowsSupportFragment;
-    SearchBar mSearchBar;
+    protected SearchBar mSearchBar;
     SearchEditText mSearchTextEditor;
     SpeechOrbView mSpeechOrbView;
     SearchResultProvider mProvider;
@@ -451,13 +451,6 @@ public class SearchSupportFragment extends Fragment {
             onSetSearchResultProvider();
         }
         return root;
-    }
-
-    private void resultsAvailable() {
-        if ((mStatus & QUERY_COMPLETE) != 0) {
-            focusOnResults();
-        }
-        updateSearchBarNextFocusId();
     }
 
     @Override

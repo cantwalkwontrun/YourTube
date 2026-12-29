@@ -37,9 +37,7 @@ public class PhoneCastBarTest {
             void settle(boolean value){finish(value);}
         };
         dock.setVisibility(View.GONE);
-        TextView title=new TextView(host);
-        title.setText("Current video");
-        title.setTextSize(14);
+        TextView title=new QueueTitleView(host,"Current video",14);
         clock=new TextView(host);
         clock.setTextSize(12);
         clock.setText("14:15 / 28:09");

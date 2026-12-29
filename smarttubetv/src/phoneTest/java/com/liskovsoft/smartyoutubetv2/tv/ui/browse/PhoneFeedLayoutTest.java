@@ -55,6 +55,32 @@ public class PhoneFeedLayoutTest {
         return view;
     }
 
+    @Test public void fastScrollReleasesDistantThumbnailsAndReloadsOnlyOnReturn(){
+        PhoneFeedLayout feed=new PhoneFeedLayout(RuntimeEnvironment.getApplication(),true);
+        int[] loads=new int[120], releases=new int[120];
+        for(int i=0;i<loads.length;i++){
+            final int index=i;
+            PhoneFeedLayout.Card params=(PhoneFeedLayout.Card)card(feed,200).getLayoutParams();
+            params.artwork(()->loads[index]++,()->releases[index]++);
+        }
+        layout(feed,360);
+        feed.updateArtwork(0,400);
+        feed.updateArtwork(0,400);
+        for(int i=0;i<loads.length;i++)assertEquals(i<4?1:0,loads[i]);
+        feed.updateArtwork(601,400);
+        feed.updateArtwork(599,400);
+        assertEquals(0,releases[0]);
+        feed.updateArtwork(22000,400);
+        assertEquals(1,releases[0]);
+        assertEquals(0,loads[60]);
+        assertEquals(1,loads[110]);
+        feed.updateArtwork(0,400);
+        assertEquals(1,releases[110]);
+        assertEquals(2,loads[0]);
+        feed.removeViews(0,4);
+        assertEquals(2,releases[0]);
+    }
+
     @Test public void hiddenCardsAndActionsDoNotReserveGridSlots(){
         PhoneFeedLayout feed=new PhoneFeedLayout(RuntimeEnvironment.getApplication());
         View first=card(feed,60);

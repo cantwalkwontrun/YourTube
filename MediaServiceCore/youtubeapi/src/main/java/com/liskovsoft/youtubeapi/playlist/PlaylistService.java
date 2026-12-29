@@ -5,8 +5,14 @@ import com.liskovsoft.youtubeapi.actions.models.ActionResult;
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
 import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
 import com.liskovsoft.youtubeapi.playlist.models.PlaylistsResult;
+import com.liskovsoft.youtubeapi.playlist.models.PlaylistInfoItem;
+import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import okhttp3.ResponseBody;
 
 import java.util.List;
+import java.util.Map;
 
 import retrofit2.Call;
 
@@ -26,6 +32,56 @@ public class PlaylistService {
                 mPlaylistManager.getPlaylistsInfo(PlaylistApiHelper.getPlaylistsInfoQuery(videoId));
 
         return YouTubePlaylistInfo.from(RetrofitHelper.get(wrapper));
+    }
+
+    boolean containsForAccount(Map<String, String> headers, String playlistId, String videoId) {
+        Call<PlaylistsResult> call = mPlaylistManager.playlistsForAccount(headers, PlaylistApiHelper.getPlaylistsInfoQuery(videoId));
+        PlaylistsResult result = RetrofitHelper.get(call, false);
+        if (result != null && result.getPlaylists() != null) {
+            for (PlaylistInfoItem item : result.getPlaylists()) {
+                if (item != null && playlistId.equals(item.getPlaylistId())) {
+                    if (item.isSelected()) return true;
+                    if ("NONE".equals(item.getContainsSelected())) return false;
+                }
+            }
+        }
+        throw new IllegalStateException("Could not verify playlist membership");
+    }
+
+    private JsonObject page(Map<String, String> headers, String playlistId, String continuation) {
+        Call<ResponseBody> call = mPlaylistManager.playlistPage(headers, PlaylistApiHelper.playlistPage(playlistId, continuation));
+        try (ResponseBody body = RetrofitHelper.get(call, false)) {
+            return body == null ? null : new Gson().fromJson(body.charStream(), JsonObject.class);
+        }
+    }
+
+    // Membership cannot confirm a move. Preserve this failure through Watch later's
+    // recovery for saves whose network response was lost.
+    public static final class MoveFailed extends IllegalStateException {
+        public MoveFailed(RuntimeException cause) { super("Could not move the playlist entry", cause); }
+    }
+
+    String findEntryId(Map<String, String> headers, String playlistId, String videoId, Runnable checkAccount) {
+        return PlaylistEntry.find(playlistId, videoId, continuation -> {
+            checkAccount.run();
+            return page(headers, playlistId, continuation);
+        });
+    }
+
+    void moveForAccount(Map<String, String> headers, String playlistId, String videoId, Runnable checkAccount) {
+        try {
+            String entry = findEntryId(headers, playlistId, videoId, checkAccount);
+            checkAccount.run();
+            editForAccount(headers, PostDataHelper.createQueryWeb(PlaylistApiHelper.appendAction(playlistId, videoId, entry)));
+        } catch (RuntimeException error) {
+            throw new MoveFailed(error);
+        }
+    }
+
+    void editForAccount(Map<String, String> headers, String query) {
+        Call<ActionResult> call = mPlaylistManager.editForAccount(headers, query);
+        com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper.addAuthSkip(call.request());
+        ActionResult.confirmed(RetrofitHelper.requireMutation(call));
     }
 
     public void addToPlaylist(String playlistId, String videoId) {

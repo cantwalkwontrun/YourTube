@@ -44,6 +44,9 @@ public class PhoneQueueUndoTest {
         PhoneNotice.removed(activity,()->assertTrue(removal.undo()));
         TextView pill=root.findViewWithTag("phone.notice");
         assertTrue(pill.getText().toString().contains("Undo"));
+        PhoneNotice.show(activity,"Download complete");
+        assertSame(pill,root.findViewWithTag("phone.notice"));
+        assertEquals("Download complete",((TextView)root.findViewWithTag("phone.notice.secondary")).getText().toString());
         pill.performClick();
         assertNull(pill.getParent());
         assertSame(next,queue.getNext());

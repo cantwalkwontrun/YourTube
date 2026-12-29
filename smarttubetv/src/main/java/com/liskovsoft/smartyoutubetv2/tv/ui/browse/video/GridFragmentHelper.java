@@ -10,23 +10,26 @@ import android.view.WindowManager;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
-import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 public class GridFragmentHelper {
-    private static final Map<Integer, Pair<Integer, Integer>> sCardDimensPx = new HashMap<>();
-    private static final Map<Integer, Float> sMaxColsNum = new HashMap<>();
-    private static final Runnable sInvalidate = GridFragmentHelper::invalidate;
     private static final int MIN_ADAPTER_SIZE = 6;
 
-    private static void invalidate() {
-        sCardDimensPx.clear();
-        sMaxColsNum.clear();
+    private GridFragmentHelper() {}
+
+    static void applyPendingUpdates(VideoSection section, List<VideoGroup> pending) {
+        if (pending.isEmpty()) return;
+        // An update can enqueue more work. Process only the original snapshot.
+        List<VideoGroup> snapshot = new ArrayList<>(pending);
+        pending.clear();
+        for (VideoGroup group : snapshot) section.update(group);
     }
 
     /**
@@ -40,26 +43,12 @@ public class GridFragmentHelper {
      * Max number of cards that could fit horizontally
      */
     public static int getMaxColsNum(Context context, int cardWidthResId, float cardScale) {
-        return (int) getMaxColsNumFloat(context, cardWidthResId, cardScale);
+        return Math.max(1, (int) columnsThatFit(context, cardWidthResId, cardScale));
     }
 
-    private static float getMaxColsNumFloat(Context context, int cardWidthResId, float cardScale) {
-        Float maxColsNum = sMaxColsNum.get(cardWidthResId);
-
-        if (maxColsNum != null) {
-            return maxColsNum;
-        }
-
-        ViewManager.instance(context).addOnFinish(sInvalidate);
-
-        maxColsNum = getMaxColsNumFloatInt(context, cardWidthResId, cardScale);
-
-        sMaxColsNum.put(cardWidthResId, maxColsNum);
-
-        return maxColsNum;
-    }
-
-    private static float getMaxColsNumFloatInt(Context context, int cardWidthResId, float cardScale) {
+    // A resource ID alone does not determine a size. Read the current window and scale
+    // when constructing the grid or a card holder, never in the scrolling bind loop.
+    private static float columnsThatFit(Context context, int cardWidthResId, float cardScale) {
         float uiScale = MainUIData.instance(context).getUIScale();
 
         Resources res = context.getResources();
@@ -90,48 +79,26 @@ public class GridFragmentHelper {
     }
 
     public static Pair<Integer, Integer> getCardDimensPx(Context context, int cardWidthResId, int cardHeightResId, float cardScale, boolean isSingleColumn) {
-        Pair<Integer, Integer> cardDimensPx = sCardDimensPx.get(cardWidthResId);
-        if (cardDimensPx != null) {
-            return cardDimensPx;
-        }
-
-        cardDimensPx = getCardDimensPxInt(context, cardWidthResId, cardHeightResId, cardScale, isSingleColumn);
-
-        sCardDimensPx.put(cardWidthResId, cardDimensPx);
-
-        return cardDimensPx;
-    }
-
-    /**
-     * Calculate card dimension depending on card scale param<br/>
-     * Trying to not leave empty space (useful in grids).
-     */
-    private static Pair<Integer, Integer> getCardDimensPxInt(Context context, int cardWidthResId, int cardHeightResId, float cardScale, boolean isSingleColumn) {
         Resources res = context.getResources();
 
         float cardWidthPx = res.getDimensionPixelSize(cardWidthResId) * cardScale;
         float cardHeightPx = res.getDimensionPixelSize(cardHeightResId) * cardScale;
 
-        // Get into consideration the space from the grid sides
-        float colsNum = getMaxColsNumFloat(context, cardWidthResId, cardScale);
-        int colsNumRounded = (int) colsNum;
-        float colsReminder = (colsNum - colsNumRounded) / colsNumRounded;
-
-        float width = cardWidthPx + cardWidthPx * colsReminder;
-        float height = cardHeightPx + cardHeightPx * colsReminder;
-
-        if (isSingleColumn) { // single column grids have a huge margin
-            width -= res.getDimensionPixelSize(R.dimen.grid_horizontal_margin);
-        }
-
-        return new Pair<>((int) width, (int) height);
+        // Distribute spare width evenly. If the viewport fits less than one card,
+        // shrink the single card to fit rather than dividing by zero.
+        float columns = columnsThatFit(context, cardWidthResId, cardScale);
+        float factor = columns / Math.max(1, (int) columns);
+        float width = cardWidthPx * factor;
+        if (isSingleColumn) width -= res.getDimensionPixelSize(R.dimen.grid_horizontal_margin);
+        return new Pair<>(Math.max(1, (int) width), Math.max(1, (int) (cardHeightPx * factor)));
     }
 
     public interface RowFreezer {
         void freeze(boolean freeze);
     }
 
-    public static VideoGroupObjectAdapter findRelatedAdapter(Map<Integer, VideoGroupObjectAdapter> mediaGroupAdapters, VideoGroup group, RowFreezer freezer) {
+    public static VideoGroupObjectAdapter findRelatedAdapter(Context context, Map<Integer, VideoGroupObjectAdapter> mediaGroupAdapters,
+                                                               VideoGroup group, RowFreezer freezer) {
         if (group == null || mediaGroupAdapters == null) {
             return null;
         }
@@ -142,11 +109,14 @@ public class GridFragmentHelper {
 
         // Find out could we continue an existing one (vertical scroll YouTube layout)
         if (existingAdapter == null) {
-            Float value = sMaxColsNum.get(group.isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width);
-            int minAdapterSize = value != null ? value.intValue() : MIN_ADAPTER_SIZE;
-
+            int minAdapterSize = 0;
             for (VideoGroupObjectAdapter adapter : mediaGroupAdapters.values()) {
                 if (canMergeWithGroup(adapter, group)) {
+                    if (minAdapterSize == 0) {
+                        int width = group.isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width;
+                        minAdapterSize = context == null ? MIN_ADAPTER_SIZE :
+                                getMaxColsNum(context, width, MainUIData.instance(context).getVideoGridScale());
+                    }
                     // Remain other rows of the same type untitled (usually the such rows share the same titles)
                     group.setTitle(null);
 
@@ -158,8 +128,11 @@ public class GridFragmentHelper {
                             missingGroup.setId(missingGroup.hashCode());
                             group.removeAllBefore(missingCount);
                             freezer.freeze(true);
-                            adapter.add(missingGroup);
-                            freezer.freeze(false);
+                            try {
+                                adapter.add(missingGroup);
+                            } finally {
+                                freezer.freeze(false);
+                            }
                         } else {
                             existingAdapter = adapter; // continue inside a caller
                         }

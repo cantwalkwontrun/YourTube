@@ -3,10 +3,12 @@ package com.liskovsoft.youtubeapi.browse.v2
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
 import com.liskovsoft.youtubeapi.channelgroups.ChannelGroupServiceImpl
+import com.liskovsoft.youtubeapi.channelgroups.models.ItemGroupImpl
 import com.liskovsoft.youtubeapi.playlistgroups.PlaylistGroupServiceImpl
 import com.liskovsoft.youtubeapi.rss.RssService
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem
+import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs
 
 internal object BrowseService2Wrapper: BrowseService2() {
     override fun getSubscriptions(): MediaGroup? {
@@ -65,37 +67,55 @@ internal object BrowseService2Wrapper: BrowseService2() {
     }
 
     override fun getMyPlaylists(): MediaGroup? {
-        return getCachedPlaylists(super.getMyPlaylists())
+        val owner = MediaServicePrefs.generation
+        val page = super.getMyPlaylists()
+        return synchronized(MediaServicePrefs) {
+            if (owner == MediaServicePrefs.generation) getCachedPlaylists(page) else null
+        }
     }
+
+    private fun MediaItem.libraryId() = playlistId?.takeIf(String::isNotBlank)
+        ?: channelId?.takeIf { it.startsWith("VL") && it.length > 2 }?.removePrefix("VL")
 
     private fun getCachedPlaylists(myPlaylists: MediaGroup?): MediaGroup? {
         val playlistGroups = PlaylistGroupServiceImpl.getPlaylistGroups()
         if (playlistGroups.isNotEmpty()) {
             val result: MutableList<MediaItem> = mutableListOf()
-            // Pin playlists
-            myPlaylists?.mediaItems?.getOrNull(0)?.let { result.add(it) } // WatchLater
-            myPlaylists?.mediaItems?.firstOrNull { it.channelId?.startsWith(BrowseApiHelper.LIKED_CHANNEL_ID) ?: false }?.let { result.add(it) } // Liked
+            val remote = myPlaylists?.mediaItems.orEmpty()
+            val byId = mutableMapOf<String, Int>()
+            val used = mutableSetOf<Int>()
+            remote.forEachIndexed { index, item ->
+                val id = item.libraryId() ?: return@forEachIndexed
+                if (id in byId) used.add(index) else byId[id] = index
+            }
+            // Reload-key-only rows can replace a cached row only if both are unique
+            // among the rows left after all exact ID matches.
+            val byTitle = remote.indices.filter { remote[it].libraryId() == null }.groupBy { remote[it].title }
+            val unmatched = playlistGroups.filter { it.id.length != 12 && it.id !in byId }.groupingBy { it.title }.eachCount()
+
+            // Watch Later can be missing, leaving Liked videos first.
+            fun pin(index: Int?) {
+                if (index != null && index >= 0 && used.add(index)) result.add(remote[index])
+            }
+            pin(byId[BrowseApiHelper.WATCH_LATER_PLAYLIST])
+            pin(byId[BrowseApiHelper.LIKED_PLAYLIST]
+                ?: remote.indexOfFirst { it.channelId?.startsWith(BrowseApiHelper.LIKED_CHANNEL_ID) == true })
 
             var firstIdx: Int = -1
             var firstIdxShift: Int = -1
 
             playlistGroups.forEach { group ->
                 firstIdxShift++
-                // Replace local pl with matched remote one
-                if (myPlaylists?.mediaItems?.isNotEmpty() == true) {
-                    myPlaylists.mediaItems?.firstOrNull {
-                        // Can't match only by playlistId because we have only reloadPageKey
-                        it.title == group.title || it.playlistId == group.id
-                    }?.let {
-                        if (!result.contains(it)) {
-                            result.add(it)
-
-                            if (firstIdx == -1) { // Save idx of the first unpinned playlist (see above)
-                                firstIdx = myPlaylists.mediaItems?.indexOf(it) ?: -1
-                            }
-                        }
-                        return@forEach
+                val exact = byId[group.id]
+                val index = exact ?: if (group.id.length != 12 && unmatched[group.title] == 1)
+                    byTitle[group.title]?.singleOrNull() else null
+                if (index != null) {
+                    if (used.add(index)) {
+                        result.add(remote[index])
+                        if (firstIdx == -1) firstIdx = index
                     }
+                    if (exact != null) PlaylistGroupServiceImpl.checkPlaylistSize(group, remote[index])
+                    return@forEach
                 }
 
                 // Add remained local playlists
@@ -104,14 +124,16 @@ internal object BrowseService2Wrapper: BrowseService2() {
                     cardImageUrl = group.items?.firstOrNull()?.iconUrl ?: group.iconUrl
                     playlistId = group.id
                     channelId = group.id
-                    //reloadPageKey = group.id
-                    badgeText = group.badge ?: "${group.items.size} videos"
+                    badgeText = when {
+                        group.id.length == 12 || (group as? ItemGroupImpl)?.completePlaylist == true -> "${group.items.size} videos"
+                        else -> group.badge
+                    }
                 })
             }
 
             // Add remained remote playlists
-            myPlaylists?.mediaItems?.forEachIndexed { idx, item ->
-                if (!result.contains(item)) {
+            remote.forEachIndexed { idx, item ->
+                if (idx !in used) {
                     // Move newer playlists before
                     if (idx < firstIdx && result.size > (idx + firstIdxShift)) {
                         result.add(idx + firstIdxShift, item)

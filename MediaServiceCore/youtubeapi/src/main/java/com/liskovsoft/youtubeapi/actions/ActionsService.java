@@ -1,10 +1,7 @@
 package com.liskovsoft.youtubeapi.actions;
 
-import androidx.annotation.NonNull;
 
-import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.youtubeapi.actions.models.ActionResult;
-import com.liskovsoft.youtubeapi.browse.v1.BrowseService;
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
 
 import retrofit2.Call;
@@ -91,10 +88,5 @@ public class ActionsService {
         Call<Void> wrapper = mActionsApi.clearSearchHistory(headers, ActionsApiHelper.getEmptyQuery());
         com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper.addAuthSkip(wrapper.request());
         RetrofitHelper.requireMutation(wrapper);
-    }
-
-    @NonNull
-    private static BrowseService getBrowseService() {
-        return BrowseService.instance();
     }
 }

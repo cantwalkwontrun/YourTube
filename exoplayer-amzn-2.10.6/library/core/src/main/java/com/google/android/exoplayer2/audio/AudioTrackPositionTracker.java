@@ -169,6 +169,7 @@ import java.lang.reflect.Method;
   private long pcmClockOffsetUs = C.TIME_UNSET;
   private boolean pcmClockAligned;
   private boolean pcmClockConfirmed;
+  private long provisionalLatencySampleUs = C.TIME_UNSET;
   private long pendingOffsetUs = C.TIME_UNSET;
   private long pendingHeadUs;
   private long sampledHeadUs;
@@ -532,10 +533,10 @@ import java.lang.reflect.Method;
       return;
     }
 
+    maybeUpdateLatency(systemTimeUs);
     if (shouldUseAudioTimestamp()) {
       maybePollAndCheckTimestamp(systemTimeUs, playbackPositionUs);
     }
-    maybeUpdateLatency(systemTimeUs);
   }
 
   private void maybePollAndCheckTimestamp(long systemTimeUs, long playbackPositionUs) {
@@ -579,10 +580,20 @@ import java.lang.reflect.Method;
       pcmClockOffsetUs = offsetUs;
     }
     pcmClockAligned = Math.abs(offsetUs - pcmClockOffsetUs) <= MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US;
-    // A stalled clock may restart at the correct rate, still hundreds of milliseconds late.
-    // Keep the confirmed route delay until a pause, underrun or a new AudioTrack.
     if (pcmClockConfirmed) {
-      return;
+      // Two very early timestamps can agree before the speaker pipeline fills. Only
+      // reconsider that initial estimate if each advancing sample is corroborated by
+      // a new positive driver measurement. A stalled clock can resume at the right
+      // rate but still be late, so never recalibrate on timestamps alone.
+      if (provisionalLatencySampleUs == C.TIME_UNSET || pcmClockAligned || !advancing
+          || headUs > 2 * C.MICROS_PER_SECOND || getLatencyMethod == null || invalidDriverLatency
+          || lastLatencySampleTimeUs <= provisionalLatencySampleUs || latencyUs <= 0
+          || Math.abs(offsetUs + latencyUs) > MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US) {
+        provisionalLatencySampleUs = C.TIME_UNSET;
+        pendingOffsetUs = C.TIME_UNSET;
+        return;
+      }
+      provisionalLatencySampleUs = lastLatencySampleTimeUs;
     }
     if (!pcmClockAligned && advancing) {
       // The first startup reading may precede the real speaker delay. Require a stable
@@ -609,6 +620,9 @@ import java.lang.reflect.Method;
     }
     pendingOffsetUs = C.TIME_UNSET;
     if (pcmClockAligned && advancing) {
+      provisionalLatencySampleUs = !pcmClockConfirmed && headUs <= MAX_PCM_DRIFT_US
+          && Math.abs(offsetUs) <= MIN_PLAYHEAD_OFFSET_SAMPLE_INTERVAL_US
+          ? lastLatencySampleTimeUs : C.TIME_UNSET;
       pcmClockConfirmed = true;
       pcmClockOffsetUs = offsetUs;
       verifiedPcmLatencyUs = offsetUs < 0 && offsetUs >= -MAX_LATENCY_US ? -offsetUs : 0;
@@ -657,6 +671,7 @@ import java.lang.reflect.Method;
       canExtendLatencyGrace = true;
     }
     pcmClockOffsetUs = C.TIME_UNSET;
+    provisionalLatencySampleUs = C.TIME_UNSET;
     pendingOffsetUs = C.TIME_UNSET;
     pcmClockAligned = false;
     pcmClockConfirmed = false;

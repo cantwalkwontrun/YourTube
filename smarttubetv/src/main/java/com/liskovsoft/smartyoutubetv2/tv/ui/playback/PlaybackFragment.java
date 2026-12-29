@@ -54,6 +54,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.controller.ExoPlayerController;
@@ -93,9 +94,12 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time.EndingTimeView;
 import com.liskovsoft.googlecommon.common.helpers.YouTubeHelper;
 
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Plays selected video, loads playlist and related videos, and delegates playback to
@@ -107,9 +111,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private static final int UPDATE_DELAY_MS = 100;
     private static final int SUGGESTIONS_START_INDEX = 1;
     private VideoPlayerGlue mPlayerGlue;
-    final List<SeekBarSegment> marks=new java.util.ArrayList<>();
-    private final List<SeekBarSegment> chapterMarks = new java.util.ArrayList<>();
-    private final List<SeekBarSegment> sponsorMarks = new java.util.ArrayList<>();
+    // A replacement fragment can serve a controller still holding the previous timeline.
+    private static final AtomicLong TIMELINE_REVISIONS = new AtomicLong();
+    long marksRevision = TIMELINE_REVISIONS.incrementAndGet();
+    List<SeekBarSegment> marks = Collections.emptyList();
+    private final List<SeekBarSegment> chapterMarks = new ArrayList<>();
+    private final List<SeekBarSegment> sponsorMarks = new ArrayList<>();
     androidx.leanback.widget.PlaybackSeekDataProvider previews() {
         return mPlayerGlue==null?null:mPlayerGlue.getSeekProvider();
     }
@@ -201,7 +208,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         // We should use internal progress manager because it's used in many places like Exo engine etc.
         // ProgressBar.setRootView already called at this moment.
-        ProgressBarManager.setup(getProgressBarManager(), (ViewGroup) root);
+        ProgressBarManager.setup(getProgressBarManager(), (ViewGroup) root, this::bufferPercent);
         // Expose the hidden transport without synthesising OK, which can be mapped to pause or speed.
         root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         root.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -457,6 +464,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (mPlayer != null) {
             Log.d(TAG, "releasePlayer: Start releasing player engine...");
             mPlaybackPresenter.onEngineReleased();
+            setSeekBarSegments(null);
             destroyPlayerObjects();
         }
     }
@@ -1075,15 +1083,23 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         refreshMarks();
     }
 
-    long marksRevision;
+    public List<SeekBarSegment> timelineMarks() {
+        return marks;
+    }
+
+    public long timelineRevision() {
+        return marksRevision;
+    }
+
     private void refreshMarks() {
-        marksRevision++;
-        marks.clear();
-        marks.addAll(sponsorMarks);
-        marks.addAll(chapterMarks);
+        List<SeekBarSegment> combined = new ArrayList<>(sponsorMarks.size() + chapterMarks.size());
+        combined.addAll(sponsorMarks);
+        combined.addAll(chapterMarks);
+        marks = combined.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(combined);
+        marksRevision = TIMELINE_REVISIONS.incrementAndGet();
         if (mPlayerGlue != null) {
             mPlayerGlue.setSeekBarSegments(null);
-            if (!marks.isEmpty()) mPlayerGlue.setSeekBarSegments(new java.util.ArrayList<>(marks));
+            if (!marks.isEmpty()) mPlayerGlue.setSeekBarSegments(new ArrayList<>(marks));
         }
     }
 
@@ -1179,9 +1195,22 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return transportRevision;
     }
 
+    public int bufferPercent() {
+        if (mPlayer != null && mPlayer.getPlaybackState() == Player.STATE_READY) return 100;
+        return mExoPlayerController == null ? -1 : mExoPlayerController.bufferPercent();
+    }
+
+    boolean playRequested() {
+        boolean engine = getPlayWhenReady();
+        if (mPlaybackPresenter == null || mPlaybackPresenter.getPlayer() != this ||
+                getVideo() != mPlaybackPresenter.getVideo()) return engine;
+        VideoStateController state = mPlaybackPresenter.getController(VideoStateController.class);
+        return state == null ? engine : state.requestedPlayback(engine);
+    }
+
     @Override
     public void togglePlaybackFromUser() {
-        setPlaybackFromUser(!getPlayWhenReady());
+        setPlaybackFromUser(!playRequested());
     }
 
     void setPlaybackFromUser(boolean play) {
@@ -1617,7 +1646,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             }
         }
 
-        VideoGroupObjectAdapter existingAdapter = GridFragmentHelper.findRelatedAdapter(mVideoGroupAdapters, group, this::freeze);
+        VideoGroupObjectAdapter existingAdapter = GridFragmentHelper.findRelatedAdapter(getContext(), mVideoGroupAdapters, group, this::freeze);
 
         if (existingAdapter == null) {
             HeaderItem rowHeader = new HeaderItem(group.getTitle());

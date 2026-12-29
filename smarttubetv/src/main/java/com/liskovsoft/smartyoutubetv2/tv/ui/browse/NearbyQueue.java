@@ -30,7 +30,7 @@ final class NearbyQueue {
     // of old button taps after it recovers, or navigate on the way to disconnecting.
     static JSONObject nextPending(java.util.Queue<JSONObject> commands,long now,boolean remoteAllowed){
         JSONObject cmd;
-        while((cmd=commands.peek())!=null && "remote".equals(cmd.optString("action"))){
+        while((cmd=commands.peek())!=null && (cmd.has("queuedAt") || "remote".equals(cmd.optString("action")))){
             if(remoteAllowed && NearbyVolume.fresh(now,cmd.optLong("queuedAt",-1)))break;
             commands.remove();
         }

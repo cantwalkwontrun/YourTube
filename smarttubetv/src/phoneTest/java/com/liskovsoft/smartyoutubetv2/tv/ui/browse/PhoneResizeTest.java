@@ -1,5 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.*;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import android.view.*;
@@ -98,7 +101,7 @@ public class PhoneResizeTest {
             Shadows.shadowOf(guard).setKeyguardLocked(false);
         }
     }
-    @Test public void emptyLibraryShowsAvailableStorageBeforeFirstDownload(){
+    @Test public void emptyLibraryShowsAvailableStorageBeforeFirstDownload()throws Exception{
         java.io.File volume=host.getNoBackupFilesDir();
         org.robolectric.shadows.ShadowStatFs.registerStats(volume,100,27,27);
         PhoneDownloads.Page page=PhoneDownloads.page(host,PhoneDownloads.Order.MANUAL);
@@ -116,6 +119,13 @@ public class PhoneResizeTest {
         Method toolbar=PhoneScreen.class.getDeclaredMethod("downloadsToolbar");
         toolbar.setAccessible(true);
         toolbar.invoke(screen);
+        ViewGroup header=(ViewGroup)field("header");
+        header.getChildAt(header.getChildCount()-1).performClick();
+        android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        java.util.ArrayList<View> options=new java.util.ArrayList<>();
+        menu.getWindow().getDecorView().findViewsWithText(options,"Settings",View.FIND_VIEWS_WITH_TEXT);
+        assertFalse(options.isEmpty());
+        menu.dismiss();
         assertFalse(PhoneScreen.back(host));
         ((ViewGroup)field("header")).getChildAt(0).performClick();
         assertSame(origin,pages.current);
@@ -527,6 +537,78 @@ public class PhoneResizeTest {
         assertNull(field("searchInput"));
     }
 
+    private MediaItem libraryItem(String id,String browse,String title,String badge,String subtitle){
+        Video item=sample(0);
+        item.playlistId=id;
+        item.channelId=browse;
+        item.title=title;
+        item.badge=badge;
+        item.secondTitle=subtitle;
+        return SimpleMediaItem.from(item);
+    }
+
+    @Test public void playlistCoversUseLibraryIdsAndNeverGuessTotalsFromDatesOrViews(){
+        assertEquals(R.drawable.phone_watch_like,PhonePlaylistBadge.icon(libraryItem("LL",null,"Likes",null,null)));
+        assertEquals(R.drawable.yt_action_later,PhonePlaylistBadge.icon(libraryItem(null,"VLWL","Later",null,null)));
+        assertEquals(R.drawable.yt_action_next,PhonePlaylistBadge.icon(libraryItem("PLcustom",null,"Watch Later","76",null)));
+        assertEquals(R.drawable.phone_playlist_podcast,PhonePlaylistBadge.icon(libraryItem("PLshow",null,"Show","432 episodes",null)));
+        assertEquals(R.drawable.yt_action_next,PhonePlaylistBadge.icon(libraryItem("PLclips",null,"Podcast clips","76 videos",null)));
+        assertEquals("1,234",PhonePlaylistBadge.count(libraryItem("LL",null,"Likes","1,234 videos",null)));
+        assertEquals("76",PhonePlaylistBadge.count(libraryItem("PL",null,"Sleep",null,"Private \u00b7 76 videos")));
+        assertEquals("",PhonePlaylistBadge.count(libraryItem("PL",null,"2025 Mix","4:01","2025 \u00b7 432 views")));
+    }
+
+    @Test public void localizedPlaylistTotalsRequireVideoUnitsOutsideTheNumericBadge(){
+        assertEquals("42",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","42\u00a0vidéos",null)));
+        assertEquals("٣٢",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","\u200f٣٢ فيديو",null)));
+        assertEquals("٢٣",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","\u200f٢٣\u200f",null)));
+        MediaItem episodes=libraryItem("PL",null,"Mix","12 Folgen",null);
+        assertEquals("12",PhonePlaylistBadge.count(episodes));
+        assertEquals(R.drawable.phone_playlist_podcast,PhonePlaylistBadge.icon(episodes));
+        assertEquals("1.245",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix",null,"Privado · 1.245 vídeos")));
+        assertEquals("17",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","17 本の動画",null)));
+        assertEquals("",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","1:42","2025 · 42 vues")));
+        assertEquals("",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","٢٣ مشاهدة","٣٢")));
+        assertEquals("",PhonePlaylistBadge.count(libraryItem("PL",null,"Mix","15:42 vidéos","42 views")));
+    }
+
+    @Test public void profileAndAllPlaylistsShareCentredAndCornerCounts()throws Exception{
+        PhonePages pages=(PhonePages)field("pages");
+        PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"");
+        LinearLayout cards=new LinearLayout(host);
+        new HorizontalScrollView(host).addView(cards);
+        List<MediaItem> items=Arrays.asList(libraryItem(null,"VLLL","Liked videos","257",null),
+                libraryItem("WL",null,"Watch Later",null,"116 videos"),
+                libraryItem("PL1",null,"Sleep","76",null),
+                libraryItem("PL2",null,"History Podcast","432 episodes",null));
+        Method show=PhoneScreen.class.getDeclaredMethod("profileCards",PhonePages.Page.class,LinearLayout.class,List.class,boolean.class);
+        show.setAccessible(true);
+        show.invoke(screen,profile,cards,items,true);
+        Method row=PhoneScreen.class.getDeclaredMethod("playlistRow",MediaItem.class);
+        row.setAccessible(true);
+        for(MediaItem item:items)row.invoke(screen,item);
+        assertEquals(4,cards.getChildCount());
+        String[] counts={"257","116","76","432"};
+        for(ViewGroup list:new ViewGroup[]{cards,feed}){
+            for(int i=0;i<4;i++){
+                ViewGroup tile=(ViewGroup)list.getChildAt(i);
+                measure(tile,list==cards?168:360);
+                ViewGroup cover=(ViewGroup)tile.getChildAt(0);
+                TextView badge=(TextView)cover.getChildAt(cover.getChildCount()-1);
+                assertEquals(counts[i],badge.getText().toString());
+                assertNotNull(badge.getCompoundDrawablesRelative()[i<2?1:0]);
+                assertTrue(badge.getWidth()>0 && badge.getHeight()<=cover.getHeight());
+                if(i<2){
+                    assertEquals(cover.getWidth()/2,badge.getLeft()+badge.getWidth()/2,1);
+                    assertEquals(cover.getHeight()/2,badge.getTop()+badge.getHeight()/2,1);
+                }else{
+                    assertEquals(6,cover.getWidth()-badge.getRight());
+                    assertEquals(6,cover.getHeight()-badge.getBottom());
+                }
+            }
+        }
+    }
+
     @Test public void sameTitlePlaylistsKeepTheirOwnHeaderOnBack() throws Exception {
         Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
         PhonePages pages=(PhonePages)field("pages");
@@ -555,6 +637,35 @@ public class PhoneResizeTest {
         assertTrue(panel.getChildAt(0).performClick());
         assertSame(one,pages.current);
         assertSame(results,pages.back(2));
+    }
+
+    @Test public void earlyUnsubscribeIsNotCancelledWhenFirstUploadsArrive() throws Exception {
+        PhonePages.Page page=((PhonePages)field("pages")).visit(PhonePages.UPLOADS,"cursor");
+        page.channel=new PhoneChannelHeader.Data("UCoriginal","Creator",null,false);
+        page.channel.fromSubscriptions=true;
+        PhoneChannelHeader header=new PhoneChannelHeader(host,false,false);
+        header.subscription(true,v->{});
+        header.getChildAt(3).setEnabled(false);
+        org.robolectric.util.ReflectionHelpers.setField(screen,"channelHeader",header);
+        io.reactivex.disposables.Disposable pending=io.reactivex.disposables.Disposables.empty();
+        org.robolectric.util.ReflectionHelpers.setField(screen,"channelStatus",pending);
+        Video item=sample(5);
+        item.channelId="UCoriginal";
+        item.author="Creator";
+        ((List<Video>)field("videos")).add(item);
+        Method resolve=PhoneScreen.class.getDeclaredMethod("resolveSubscriptionChannel",PhonePages.Page.class);
+        resolve.setAccessible(true);
+        resolve.invoke(screen,page);
+        assertFalse(pending.isDisposed());
+        assertNull(page.channel.videoId);
+        assertEquals("UCoriginal",page.channel.id);
+        assertTrue(header.changingSubscription());
+        pending.dispose();
+        header.getChildAt(3).setEnabled(true);
+        item.channelId="UCdifferent";
+        resolve.invoke(screen,page);
+        assertEquals("UCoriginal",page.channel.id);
+        assertNull(page.channel.videoId);
     }
 
     @Test public void restoringVideoResolvedChannelRefreshesSubscriptionWithoutReloadingCards() throws Exception {
@@ -637,6 +748,14 @@ public class PhoneResizeTest {
                 assertTrue(rows.canScrollVertically(1));
                 assertTrue(nav.getBottom()<=h && nav.getHeight()>=48);
             }
+            for(int h:new int[]{240,800}){
+                screen.measure(View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+                screen.layout(0,0,800,h);
+                assertEquals(View.VISIBLE,rows.getVisibility());
+                assertTrue(rows.getHeight()>=48);
+                assertEquals(h==240?0:82,transport.getHeight());
+            }
         } finally {queue.clear();}
     }
 
@@ -711,23 +830,21 @@ public class PhoneResizeTest {
             expand.invoke(screen,true);
             ViewGroup rows=(ViewGroup)field("queueRows");
             ScrollView scroll=(ScrollView)field("queueScroll");
-            boolean initial=true;
+            int initialHeight=0;
             for(int width:new int[]{800,360,800,800}){
                 screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(740,View.MeasureSpec.EXACTLY));
                 screen.layout(0,0,width,740);
                 int rowHeight=rows.getChildAt(0).getHeight();
                 assertTrue(rowHeight>0);
-                if(initial){
+                if(initialHeight==0){
                     scroll.scrollTo(0,20*rowHeight+8);
-                    initial=false;
+                    initialHeight=rowHeight;
                     Method refresh=PhoneScreen.class.getDeclaredMethod("queue");
                     refresh.setAccessible(true);
                     refresh.invoke(screen);
-                    screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
-                            View.MeasureSpec.makeMeasureSpec(740,View.MeasureSpec.EXACTLY));
-                    screen.layout(0,0,width,740);
                 }
+                if(width==360)assertEquals(20*rowHeight+Math.round(8f*rowHeight/initialHeight),scroll.getScrollY());
                 assertEquals(20,scroll.getScrollY()/rowHeight);
             }
         }finally{queue.clear();}
@@ -741,5 +858,13 @@ public class PhoneResizeTest {
         search.setAccessible(true);
         search.invoke(screen);
         assertEquals("Search YouTube",((EditText)field("searchInput")).getHint().toString());
+        host.setContentView(screen);
+        assertTrue(PhoneScreen.back(host));
+        assertNull(field("searchInput"));
+        assertEquals(3,field("page"));
+        search.invoke(screen);
+        ((EditText)field("searchInput")).onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        assertNull(field("searchInput"));
+        assertEquals(3,field("page"));
     }
 }

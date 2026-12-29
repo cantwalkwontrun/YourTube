@@ -1,4 +1,27 @@
 <resources>
+    <string name="yt_channel_back">رجوع</string>
+    <string name="yt_channel_search">بحث</string>
+    <string name="yt_channel_options">خيارات القناة</string>
+    <string name="yt_author_profile">عرض الملف الشخصي لصاحب التعليق</string>
+    <string name="yt_author_named_profile">عرض الملف الشخصي للمستخدم %1$s</string>
+    <string name="yt_author_view">عرض القناة</string>
+    <string name="yt_author_view_named">عرض قناة %1$s</string>
+    <string name="yt_author_joined">تاريخ الانضمام %1$s</string>
+    <string name="yt_author_video">على هذا الفيديو</string>
+    <string name="yt_author_unavailable">القناة غير متاحة</string>
+    <string name="yt_author_loading">جارٍ تحميل القناة…</string>
+    <string name="yt_author_failed">تعذّر تحميل هذه القناة</string>
+    <string name="yt_author_retry">إعادة المحاولة</string>
+    <string name="yt_author_opening">جارٍ فتح القناة…</string>
+    <string name="yt_author_unsubscribe_title">هل تريد إلغاء الاشتراك في قناة %1$s؟</string>
+    <string name="yt_author_unsubscribe">إلغاء الاشتراك</string>
+    <string name="yt_author_subscription_failed">تعذّر تحديث الاشتراك</string>
+    <string name="yt_author_copy">نسخ رابط القناة</string>
+    <string name="yt_author_copied">تم نسخ رابط القناة</string>
+    <string name="yt_channel_about">لمحة عن القناة</string>
+    <string name="yt_channel_share">مشاركة القناة</string>
+    <string name="yt_channel_settings">الإعدادات</string>
+    <string name="yt_daily_average">المتوسط اليومي %1$s</string>
     <string name="yt_offline_refreshing_skips">جارٍ تحديث SponsorBlock…</string>
     <string name="yt_offline_repairing">جارٍ إصلاح التنزيل…</string>
     <string name="yt_offline_deleting">جارٍ حذف التنزيل…</string>
@@ -12,7 +35,9 @@
     <string name="yt_channel_subscribing">جارٍ الاشتراك…</string>
     <string name="yt_channel_unsubscribing">جارٍ إلغاء الاشتراك…</string>
     <string name="yt_cast_retry_details">"تعذّر تحميل التفاصيل. انقر لإعادة المحاولة"</string>
-    <string name="yt_cast_no_description">"لا يوجد وصف"</string>
-    <string name="yt_cast_description_more">"الوصف  ·  عرض المزيد"</string>
+    <string name="yt_watch_more">"المزيد"</string>
     <string name="yt_cast_description_less">"الوصف  ·  عرض أقل"</string>
+    <string name="yt_cast_queue_count">"قائمة انتظار التلفزيون  ·  %1$s"</string>
+    <string name="yt_cast_queue_open">عرض قائمة انتظار التلفزيون, %1$s</string>
+    <string name="yt_cast_queue_of">" من "</string>
 </resources>

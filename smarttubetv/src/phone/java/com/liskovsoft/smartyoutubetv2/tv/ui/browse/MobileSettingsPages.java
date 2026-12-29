@@ -1,10 +1,15 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 
 import android.app.*;
 import com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons;
 import android.graphics.*;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.*;
@@ -38,7 +43,11 @@ final class MobileSettingsPages extends Dialog {
     private final Map<String,String> descriptions=new HashMap<>();
     private final FrameLayout container;
     private final Deque<View> stack=new ArrayDeque<>();
+    private final Map<View,View> parentFocus=new IdentityHashMap<>();
+    private boolean large,contrast,rootLarge,rootContrast;
+    private View root;
     private ScrollView current;
+    EditText searchField;
 
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
@@ -56,8 +65,41 @@ final class MobileSettingsPages extends Dialog {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     void root(View view){
+        root=view;
+        readAppearance();
+        rootLarge=large;
+        rootContrast=contrast;
+        styleSearch();
         focusControls(view);
-        stack.push(view);container.addView(view);show();YourTubeMotion.enter(view,dp(12));
+        stack.push(view);container.addView(view);show();YourTubeMotion.page(view,dp(32));
+    }
+    private void readAppearance(){
+        large="1".equals(AppPrefs.instance(getContext()).getProfileData("mobile.v1.large"));
+        contrast=YourTubeAppearance.get(getContext()).highContrast;
+    }
+    private void styleSearch(){
+        if(searchField==null)return;
+        searchField.setTextSize(large?18:16);
+        searchField.setHintTextColor(contrast?Color.WHITE:0xffb7bcc8);
+    }
+    // Keep the filtered list, scroll position and focus targets when returning from Appearance.
+    private void refreshRoot(View view){
+        if(view==searchField)styleSearch();
+        else if(view instanceof TextView){
+            TextView label=(TextView)view;
+            if(large!=rootLarge){
+                DisplayMetrics metrics=label.getResources().getDisplayMetrics();
+                float sp=android.os.Build.VERSION.SDK_INT>=34
+                        ?TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP,label.getTextSize(),metrics)
+                        :label.getTextSize()/metrics.scaledDensity;
+                label.setTextSize(Math.round(sp)+(large?2:-2));
+            }
+            if("No matching settings".contentEquals(label.getText()))
+                label.setTextColor(contrast?Color.WHITE:0xffdedfe4);
+        }else if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)refreshRoot(group.getChildAt(i));
+        }
     }
     // Include clickable controls supplied by individual settings pages.
     private void focusControls(View view){
@@ -74,17 +116,30 @@ final class MobileSettingsPages extends Dialog {
     private int dp(int value){return Math.round(value*getContext().getResources().getDisplayMetrics().density);}
     @Override public void onBackPressed(){
         if(stack.size()<2){dismiss();return;}
-        stack.pop();container.removeAllViews();container.addView(stack.peek());
+        stack.pop();
+        if(stack.peek()==root){
+            readAppearance();
+            if(rootLarge!=large || rootContrast!=contrast)refreshRoot(root);
+            rootLarge=large;
+            rootContrast=contrast;
+        }
+        container.removeAllViews();container.addView(stack.peek());
         current=stack.peek().findViewWithTag("settings-scroll");
-        YourTubeMotion.enter(stack.peek(),-dp(8));
+        View target=parentFocus.remove(stack.peek());
+        if(target!=null && !target.isInTouchMode())target.requestFocus();
+        YourTubeMotion.page(stack.peek(),-dp(28));
     }
     private TextView text(String value,int size,int colour){
-        TextView v=new TextView(getContext());v.setText(value);v.setTextSize(size);v.setTextColor(colour);
+        TextView v=new TextView(getContext());v.setText(value);v.setTextSize(size+(large?2:0));
+        v.setTextColor(contrast && colour!=0xffff7770?Color.WHITE:colour);
         v.setGravity(Gravity.CENTER_VERTICAL);return v;
     }
     void page(String key,View content){
         String name=title(key);
         boolean replace=!stack.isEmpty() && name.equals(stack.peek().getTag());
+        View focused=container.findFocus();
+        if(!replace && !stack.isEmpty() && focused!=null && !focused.isInTouchMode())parentFocus.put(stack.peek(),focused);
+        Object focusKey=replace && focused!=null && !focused.isInTouchMode()?focused.getTag():null;
         int y=replace && current!=null?current.getScrollY():0;
         if(replace)stack.pop();
         LinearLayout page=new LinearLayout(getContext());page.setTag(name);page.setOrientation(LinearLayout.VERTICAL);
@@ -95,7 +150,8 @@ final class MobileSettingsPages extends Dialog {
         back.setOnClickListener(v->onBackPressed());PhoneMotion.responsive(back);bar.addView(back,dp(52),dp(52));
         TextView heading=text(name,21,Color.WHITE);heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setPadding(dp(6),dp(10),dp(16),dp(10));bar.addView(heading,-1,-2);page.addView(bar);
-        ScrollView scroll=current=new ScrollView(getContext());scroll.setTag("settings-scroll");
+        ScrollView scroll=current=new MenuScrollView(getContext());scroll.setTag("settings-scroll");
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout wrap=new LinearLayout(getContext());wrap.setOrientation(LinearLayout.VERTICAL);
         if(descriptions.containsKey(name)){
             TextView hint=text(descriptions.get(name),14,0xffbebec6);
@@ -113,8 +169,12 @@ final class MobileSettingsPages extends Dialog {
         scroll.addView(wrap,-1,-2);page.addView(scroll,-1,-1);
         focusControls(page);
         stack.push(page);container.removeAllViews();container.addView(page);
-        if(!replace)YourTubeMotion.enter(page,dp(12));
-        else scroll.post(()->scroll.scrollTo(0,y));
+        if(!replace)YourTubeMotion.page(page,dp(32));
+        else {
+            View replacement=focusKey==null?null:page.findViewWithTag(focusKey);
+            if(replacement!=null)replacement.requestFocus();
+            scroll.post(()->scroll.scrollTo(0,y));
+        }
     }
     static androidx.appcompat.widget.SwitchCompat newSwitch(android.content.Context context){
         return new androidx.appcompat.widget.SwitchCompat(new androidx.appcompat.view.ContextThemeWrapper(
@@ -128,6 +188,7 @@ final class MobileSettingsPages extends Dialog {
         if(key==null || !isShowing())return false;
         if(!Arrays.asList("Home filters","Appearance","Search","Player controls","Playlist and autoplay",
             "Comments and live chat","SponsorBlock","Video menu","Downloads","Import and export","App updates","Nearby link","Reset settings").contains(key))return false;
+        readAppearance();
         LinearLayout list=new LinearLayout(getContext());list.setOrientation(LinearLayout.VERTICAL);
         for(int j=0;j<choices.length;j++){
             if(sections.containsKey(j)){
@@ -139,7 +200,9 @@ final class MobileSettingsPages extends Dialog {
             String value=choices[j];
             boolean toggle=value.endsWith("  ·  On") || value.endsWith("  ·  Off");
             String[] parts=value.split(toggle?"  ·  ":" · ",2);
+            if("Video menu".equals(key))toggle=false;
             LinearLayout line=new LinearLayout(getContext());line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setTag("setting:"+parts[0]);
             line.setPadding(dp(18),dp(8),dp(16),dp(8));line.setMinimumHeight(dp(56));
             TextView label=text(parts[0],16,Color.WHITE);
             if("Nearby link".equals(key) && ("Pairing options".equals(value) || "Manage TV".equals(value)))

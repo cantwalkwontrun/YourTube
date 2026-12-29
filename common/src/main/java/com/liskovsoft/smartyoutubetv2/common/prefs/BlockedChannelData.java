@@ -5,7 +5,6 @@ import android.content.Context;
 import android.util.Pair;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.ProfileChangeListener;
@@ -14,15 +13,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.TreeSet;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Locale;
 
 public class BlockedChannelData implements ProfileChangeListener {
     private static final String BLOCKED_CHANNEL_DATA = "blocked_channel_data";
     @SuppressLint("StaticFieldLeak")
     private static BlockedChannelData sInstance;
     private final AppPrefs mPrefs;
-    private final TreeSet<Channel> mChannels =
-            new TreeSet<>((channel1, channel2) -> Helpers.compareToIgnoreCase(channel1.channelName, channel2.channelName));
+    // IDs are case sensitive. Older entries may contain only a display name.
+    private final Map<String, Channel> mChannels = new HashMap<>();
     private final PendingProfileSave mSave = new PendingProfileSave(this::persistStateInt);
     private final List<BlockedChannelListener> mListeners = new ArrayList<>();
 
@@ -31,8 +32,8 @@ public class BlockedChannelData implements ProfileChangeListener {
         public String channelName;
 
         public Channel(String channelId, String channelName) {
-            this.channelId = channelId;
-            this.channelName = channelName;
+            this.channelId = channelId == null || channelId.isEmpty() ? null : channelId;
+            this.channelName = channelName == null || channelName.isEmpty() ? null : channelName;
         }
 
         public static Channel fromString(String specs) {
@@ -45,26 +46,8 @@ public class BlockedChannelData implements ProfileChangeListener {
             return new Channel(Helpers.parseStr(split[0]), Helpers.parseStr(split[1]));
         }
 
-        @Override
-        public boolean equals(@Nullable Object obj) {
-            if (obj instanceof Channel) {
-                Channel channel = (Channel) obj;
-
-                if (channelName != null && channel.channelName != null) {
-                    // The possible combinations:
-                    // <author_name1> and <author_name2>
-                    // <author_name1>, <author_name2>
-                    // <author_name1> and more...
-                    //return channelName.contains(channel.channelName) || channel.channelName.contains(channelName);
-                    return Helpers.equals(channelName, channel.channelName);
-                }
-
-                if (channelId != null && channel.channelId != null) {
-                    return Helpers.equals(channel, channel.channelId);
-                }
-            }
-
-            return super.equals(obj);
+        String key() {
+            return channelId != null ? channelId : "name:" + channelName.toLowerCase(Locale.ROOT);
         }
 
         @NonNull
@@ -92,45 +75,57 @@ public class BlockedChannelData implements ProfileChangeListener {
         return sInstance;
     }
 
-    /**
-     * Add a channel to the block list
-     */
+    private void put(Channel channel) {
+        if (channel != null && (channel.channelId != null || channel.channelName != null)) {
+            mChannels.put(channel.key(), channel);
+        }
+    }
+
+    private Channel find(String id, String name) {
+        if (mChannels.isEmpty()) return null;
+        boolean hasId = id != null && !id.isEmpty();
+        if (hasId && mChannels.containsKey(id)) return mChannels.get(id);
+        if (name == null || name.isEmpty()) return null;
+        Channel legacy = mChannels.get("name:" + name.toLowerCase(Locale.ROOT));
+        if (legacy != null || hasId) return legacy;
+        // Some cards have no channel ID. Never choose between two accounts with the same name.
+        Channel match = null;
+        for (Channel channel : mChannels.values()) {
+            if (name.equalsIgnoreCase(channel.channelName)) {
+                if (match != null) return null;
+                match = channel;
+            }
+        }
+        return match;
+    }
+
     public void addChannel(String channelId, String channelName) {
-        if (Helpers.allNulls(channelId, channelName)) {
-            return;
-        }
-
         Channel channel = new Channel(channelId, channelName);
-        mChannels.remove(channel);
-        mChannels.add(channel);
-
+        if (channel.channelId == null && channel.channelName == null) return;
+        put(channel);
         persistState();
         notifyListeners();
     }
 
-    /**
-     * Remove a channel from the list
-     */
     public void removeChannel(String channelId, String channelName) {
-        if (Helpers.allNulls(channelId, channelName) || mChannels.isEmpty()) {
-            return;
-        }
-
-        mChannels.remove(new Channel(channelId, channelName));
-
+        Channel channel = find(channelId, channelName);
+        if (channel == null) return;
+        mChannels.remove(channel.key());
         persistState();
         notifyListeners();
     }
 
-    /**
-     * Check if a channel is blocked
-     */
     public boolean containsChannel(String channelId, String channelName) {
-        if (Helpers.allNulls(channelId, channelName) || mChannels.isEmpty()) {
-            return false;
-        }
+        return find(channelId, channelName) != null;
+    }
 
-        return mChannels.contains(new Channel(channelId, channelName));
+    private List<Channel> sortedChannels() {
+        List<Channel> entries = new ArrayList<>(mChannels.values());
+        Collections.sort(entries, (a, b) -> {
+            int byName = Helpers.compareToIgnoreCase(a.channelName, b.channelName);
+            return byName != 0 ? byName : a.key().compareTo(b.key());
+        });
+        return entries;
     }
 
     /**
@@ -141,7 +136,7 @@ public class BlockedChannelData implements ProfileChangeListener {
     public List<Pair<String, String>> getChannelIdsWithNames() {
         List<Pair<String, String>> result = new ArrayList<>();
 
-        for (Channel item : mChannels) {
+        for (Channel item : sortedChannels()) {
             result.add(new Pair<>(item.channelId, item.channelName));
         }
 
@@ -173,7 +168,7 @@ public class BlockedChannelData implements ProfileChangeListener {
     public void replaceChannels(List<Pair<String, String>> channels) {
         mChannels.clear();
         for (Pair<String, String> item : channels) {
-            mChannels.add(new Channel(item.first, item.second));
+            put(new Channel(item.first, item.second));
         }
         persistNow();
         notifyListeners();
@@ -185,10 +180,8 @@ public class BlockedChannelData implements ProfileChangeListener {
         String[] split = Helpers.splitData(data);
 
         mChannels.clear();
-        mChannels.addAll(Helpers.parseList(split, 0, Channel::fromString));
-        // null
-
         restoreOldData(split);
+        for (Channel channel : Helpers.parseList(split, 0, Channel::fromString)) put(channel);
     }
 
     private void restoreOldData(String[] split) {
@@ -196,10 +189,7 @@ public class BlockedChannelData implements ProfileChangeListener {
 
         if (!channelIdsWithNames.isEmpty()) {
             for (Entry<String, String> entry : channelIdsWithNames.entrySet()) {
-                Channel channel = new Channel(entry.getKey(), entry.getValue());
-                if (!mChannels.contains(channel)) {
-                    mChannels.add(channel);
-                }
+                put(new Channel(entry.getKey(), entry.getValue()));
             }
         }
     }
@@ -213,9 +203,7 @@ public class BlockedChannelData implements ProfileChangeListener {
     }
 
     private void persistStateInt() {
-        // Convert Set to List for persistence
-        mPrefs.setProfileData(BLOCKED_CHANNEL_DATA, Helpers.mergeData(
-                mChannels, null));
+        mPrefs.setProfileData(BLOCKED_CHANNEL_DATA, Helpers.mergeData(sortedChannels(), null));
     }
 
     public void addListener(BlockedChannelListener listener) {

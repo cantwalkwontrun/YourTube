@@ -26,9 +26,10 @@ final class SyncPreferences {
             if("sponsor".equals(category)){
                 DeArrowData da=DeArrowData.instance(c);
                 MainUIData ui=MainUIData.instance(c);
+                boolean original=ui.isUnlocalizedTitlesEnabled() && !(da.isDeArrowEnabled() && da.isReplaceTitlesEnabled());
                 return new JSONObject().put("sponsorBlock",BackupSettings.captureSync(c))
-                        .put("deArrow",da.isDeArrowEnabled()).put("titles",da.isReplaceTitlesEnabled())
-                        .put("thumbnails",da.isReplaceThumbnailsEnabled()).put("originalLanguage",ui.isUnlocalizedTitlesEnabled())
+                        .put("deArrow",da.isDeArrowEnabled()).put("titles",da.isReplaceTitlesEnabled() && !original)
+                        .put("thumbnails",da.isReplaceThumbnailsEnabled()).put("originalLanguage",original)
                         .put("thumbQuality",ui.getThumbQuality());
             }
             FeedOptions options=new FeedOptions(c);

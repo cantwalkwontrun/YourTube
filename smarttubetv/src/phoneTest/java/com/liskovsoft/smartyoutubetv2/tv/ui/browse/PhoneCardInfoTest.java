@@ -4,6 +4,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PhoneCardInfoTest {
+    @Test public void watchStatsKeepCountsInOrderWithoutEmptySeparators(){
+        CardMetadata card=new CardMetadata("Name","4.3k views",null,"55 minutes ago");
+        assertEquals("4.3k views  3.3k likes  55 minutes ago",card.watchStats("3.3k"));
+        assertEquals("4.3k views  55 minutes ago",card.watchStats(null));
+        assertEquals("1 like",new CardMetadata("Name","",null).watchStats("1"));
+        assertEquals("23 likes",new CardMetadata("Name","",null).watchStats("23 likes"));
+    }
     @Test public void uploaded(){
         long now=1738756800000L;
         assertEquals("2 days ago",CardMetadata.upload(-1,"2025-02-03T12:00:00Z",now));

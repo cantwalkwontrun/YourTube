@@ -13,7 +13,6 @@ import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
-import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
@@ -46,7 +45,12 @@ public class VideoLoaderController extends BasePlayerController {
             getPlayer().restartEngine(); // properly save position of the current track
         }
     };
-    private Runnable mOnApplyPlaybackMode;
+    private Runnable mPendingDialogEnd;
+    private final Runnable mOnApplyPlaybackMode = () -> {
+        Runnable completion = mPendingDialogEnd;
+        mPendingDialogEnd = null;
+        if (completion != null) completion.run();
+    };
     private final Runnable mShowProgressBar = () -> {
         if (getPlayer() != null) {
             getPlayer().showProgressBar(true);
@@ -145,7 +149,11 @@ public class VideoLoaderController extends BasePlayerController {
             return;
         }
 
-        Video previous = mSuggestionsController.getPrevious();
+        openPrevious(mSuggestionsController.getPrevious());
+    }
+
+    private void openPrevious(Video previous) {
+        if (previous == null) return;
         mPlaylist.selectPrevious(previous);
         openVideoInt(previous);
 
@@ -173,7 +181,7 @@ public class VideoLoaderController extends BasePlayerController {
             } else if (mMetadataSync == null || pendingEndRevision != getPlayer().transportRevision()) {
                 Utils.removeCallbacks(mMetadataSync);
                 pendingEndRevision = -1;
-                mMetadataSync = nextCallback();
+                mMetadataSync = transportCallback(this::loadNext);
                 Utils.postDelayed(mMetadataSync, 100);
             }
             return;
@@ -205,12 +213,18 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         if (getVideo()!=null && (getVideo().playDownload || mPlaylist.inDownloads())) {
-            if (getPlayerTweaksData().isQueueRespectsPlaybackMode() &&
-                    (getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_ONE || getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_PAUSE || getPlaybackMode()==PlayerConstants.PLAYBACK_MODE_CLOSE)) {
-                applyPlaybackMode(getPlaybackMode());
+            Video next = mSuggestionsController.getNext();
+            int mode = getPlaybackMode();
+            if (next == null && mode == PlayerConstants.PLAYBACK_MODE_PAUSE) {
+                stopPlayback();
                 return;
             }
-            Video next = mSuggestionsController.getNext();
+            boolean repeatLast = next == null && mode == PlayerConstants.PLAYBACK_MODE_ONE;
+            if (repeatLast || (getPlayerTweaksData().isQueueRespectsPlaybackMode() &&
+                    (mode == PlayerConstants.PLAYBACK_MODE_ONE || mode == PlayerConstants.PLAYBACK_MODE_PAUSE || mode == PlayerConstants.PLAYBACK_MODE_CLOSE))) {
+                applyPlaybackMode(mode);
+                return;
+            }
             if (next != null) {
                 openVideoInt(next);
                 return;
@@ -230,10 +244,7 @@ public class VideoLoaderController extends BasePlayerController {
         int playbackMode = getPlaybackMode();
         if (getAppDialogPresenter().isDialogShown() && !getAppDialogPresenter().isOverlay() && playbackMode != PlayerConstants.PLAYBACK_MODE_ONE) {
             // Dialog callbacks are stored separately from the Handler and can outlive a load.
-            if (mOnApplyPlaybackMode == null) {
-                mOnApplyPlaybackMode = endCallback(getVideo(), endTolerance(getVideo()), true);
-            }
-            getAppDialogPresenter().setOnFinish(mOnApplyPlaybackMode);
+            getAppDialogPresenter().setOnFinish(deferDialogEnd());
         } else {
             applyPlaybackMode(playbackMode);
         }
@@ -267,29 +278,20 @@ public class VideoLoaderController extends BasePlayerController {
         }
     }
 
-    /**
-     * Force load suggestions.
-     */
-    private void loadSuggestions(Video item) {
-        if (getPlayer() == null) {
-            return;
-        }
-
-        if (item != null) {
-            mPlaylist.setCurrent(item);
-            getPlayer().setVideo(item);
-            mSuggestionsController.loadSuggestions(item);
-        }
+    // Keep one listener per dialog, but use the latest end position and transport revision.
+    Runnable deferDialogEnd() {
+        mPendingDialogEnd = endCallback(getVideo(), endTolerance(getVideo()), true);
+        return mOnApplyPlaybackMode;
     }
 
-    private Runnable nextCallback() {
+    private Runnable transportCallback(Runnable action) {
         long generation = mLoadGeneration;
         Video current = getVideo();
         PlaybackView player = getPlayer();
         long revision = player.transportRevision();
         return () -> {
             if (generation == mLoadGeneration && current == getVideo() && player == getPlayer() &&
-                    revision == player.transportRevision()) loadNext();
+                    revision == player.transportRevision()) action.run();
         };
     }
 
@@ -481,9 +483,39 @@ public class VideoLoaderController extends BasePlayerController {
         if (getPlayer().isEngineInitialized()) {
             Log.d(TAG, "Starting the next video...");
             Utils.removeCallbacks(mLoadNext);
-            mLoadNext = nextCallback();
+            mLoadNext = transportCallback(this::advancePastUnplayable);
             Utils.postDelayed(mLoadNext, delayMs);
         }
+    }
+
+    private void advancePastUnplayable() {
+        Video current = getVideo();
+        if (current == null) return;
+        int mode = getPlaybackMode();
+        boolean queued = mPlaylist.getNext() != null;
+        // Going backwards may leave the video we just finished in the queue's next slot.
+        if (mode == PlayerConstants.PLAYBACK_MODE_REVERSE_LIST && isReverseList(current)) {
+            advanceReverse(current);
+        } else if (queued && !getPlayerTweaksData().isQueueRespectsPlaybackMode()) {
+            loadNext();
+        } else if (mode == PlayerConstants.PLAYBACK_MODE_PAUSE || mode == PlayerConstants.PLAYBACK_MODE_CLOSE ||
+                mode == PlayerConstants.PLAYBACK_MODE_ONE ||
+                (mode == PlayerConstants.PLAYBACK_MODE_LIST && !queued && !current.hasNextPlaylist())) {
+            // There is no playable source to repeat or seek to the end.
+            getPlayer().setPlayWhenReady(false);
+        } else {
+            loadNext();
+        }
+    }
+
+    private boolean isReverseList(Video video) {
+        return video.hasPlaylist() || video.belongsToChannelUploads() || video.belongsToChannel();
+    }
+
+    private void advanceReverse(Video video) {
+        Video previous = mSuggestionsController.getPreviousFromGroup(video);
+        if (previous != null) openPrevious(previous);
+        else getPlayer().setPlayWhenReady(false);
     }
 
     private void restartEngine(int delayMs) {
@@ -522,7 +554,7 @@ public class VideoLoaderController extends BasePlayerController {
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync, mShowProgressBar);
         mLoadNext = null;
         mMetadataSync = null;
-        mOnApplyPlaybackMode = null;
+        mPendingDialogEnd = null;
     }
 
     public void restartEngine() {
@@ -554,11 +586,9 @@ public class VideoLoaderController extends BasePlayerController {
 
         switch (playbackMode) {
             case PlayerConstants.PLAYBACK_MODE_REVERSE_LIST:
-                if (video.hasPlaylist() || video.belongsToChannelUploads() || video.belongsToChannel()) {
-                    VideoGroup group = video.getGroup();
-                    if (group != null && group.indexOf(video) != 0) { // stop after first
-                        onPreviousClicked();
-                    }
+                if (isReverseList(video)) {
+                    // Stop at the first occurrence. Manual Previous may also use history.
+                    advanceReverse(video);
                     break;
                 }
             case PlayerConstants.PLAYBACK_MODE_ALL:
@@ -600,7 +630,6 @@ public class VideoLoaderController extends BasePlayerController {
                 if (video.hasNextPlaylist() || mPlaylist.getNext() != null) {
                     loadNext(true);
                 } else {
-                    //restartPlaylistIfNeeded();
                     stopPlayback();
                 }
                 break;
@@ -620,21 +649,6 @@ public class VideoLoaderController extends BasePlayerController {
         getPlayer().showSuggestions(true);
     }
 
-    private void restartPlaylistIfNeeded() {
-        if (getPlayer() == null || getVideo() == null) {
-            return;
-        }
-        
-        VideoGroup group = getVideo().getGroup(); // Get the VideoGroup (playlist)
-
-        if (group != null && !group.isEmpty() && getVideo().belongsToSamePlaylistGroup()) {
-            openVideoInt(group.get(0));
-        } else {
-            Log.e(TAG, "VideoGroup is null or empty. Can't restart playlist.");
-            stopPlayback();
-        }
-    }
-
     private boolean acceptAdaptiveFormats(MediaItemFormatInfo formatInfo) {
         if (getPlayerData().isLegacyCodecsForced() && formatInfo.containsUrlFormats()) {
             return false;
@@ -649,10 +663,6 @@ public class VideoLoaderController extends BasePlayerController {
         }
 
         return true;
-    }
-
-    private boolean preferSabrLive(MediaItemFormatInfo formatInfo) {
-        return getMediaServiceData().isSabrLiveEnabled() && formatInfo.isLive() && formatInfo.containsSabrFormats();
     }
 
     private boolean acceptDashLive(MediaItemFormatInfo formatInfo) {
@@ -696,16 +706,6 @@ public class VideoLoaderController extends BasePlayerController {
             } else {
                 getPlayer().setAspectRatio(getPlayerData().getAspectRatio());
             }
-        }
-    }
-
-    private void preloadNextVideoIfNeeded() {
-        if (isEmbedPlayer() || getPlayer() == null || getVideo() == null || getVideo().isLive) {
-            return;
-        }
-
-        if (getPlayer().getDurationMs() - getPlayer().getPositionMs() < 50_000) {
-            MediaServiceManager.instance().loadFormatInfo(mSuggestionsController.getNext(), formatInfo -> {});
         }
     }
 }

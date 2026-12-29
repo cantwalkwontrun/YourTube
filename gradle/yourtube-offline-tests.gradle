@@ -7,5 +7,9 @@ allprojects {
         systemProperty 'robolectric.dependency.dir', System.getProperty('yourtube.test.android')
         maxParallelForks = 1
         maxHeapSize = '1024m'
+        // Release Robolectric's cached Android resources between groups of mobile test classes.
+        if (project.name == 'smarttubetv' && project.hasProperty('yourtubeMobile')) {
+            forkEvery = 50
+        }
     }
 }

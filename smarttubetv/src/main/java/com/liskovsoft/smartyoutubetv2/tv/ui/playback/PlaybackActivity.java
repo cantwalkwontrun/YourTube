@@ -147,6 +147,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     protected void onResume() {
+        pendingSplitAudio = false;
         super.onResume();
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink.start(this);
         if (cinema!=null && cinema.needsRefresh()) {
@@ -363,18 +364,41 @@ public class PlaybackActivity extends LeanbackActivity {
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen.pip(this,isInPictureInPictureMode);
     }
 
-    /**
-     * HOME or BACK pressed
-     */
+    private boolean pendingSplitAudio;
+
+    @Override
+    protected void onStop() {
+        // Changing split-screen focus can pause a visible activity. Switch to audio
+        // only when Android actually hides it, before the fragment releases the engine.
+        if (pendingSplitAudio && !isBackPressed() && !isFinishing() && !isChangingConfigurations() &&
+                getPlayerData().getBackgroundMode() == PlayerData.BACKGROUND_MODE_SOUND &&
+                !leavingForAnotherView()) {
+            keepBackgroundAudio();
+        }
+        pendingSplitAudio = false;
+        super.onStop();
+    }
+
+    private void keepBackgroundAudio() {
+        if (mPlaybackFragment != null && doNotDestroy()) {
+            if (cinema == null) mPlaybackFragment.soundOnly(true);
+            mPlaybackFragment.blockEngine(true);
+            getViewManager().blockTop(this);
+        }
+    }
+
+    private boolean leavingForAnotherView() {
+        return getViewManager().isNewViewPending() &&
+                (cinema != null || !getViewManager().isViewPending(PlaybackView.class));
+    }
+
     @Override
     public void onUserLeaveHint() {
         // Check that user not open dialog/search activity instead of really leaving the activity
         // Activity may be overlapped by the dialog, back is pressed or new view started
         // The pending marker lasts one second, even after the player itself has opened.
         // Only a different destination should suppress mobile PiP on a quick app switch.
-        boolean navigating = getViewManager().isNewViewPending() &&
-                (cinema != null || !getViewManager().isViewPending(PlaybackView.class));
-        if (isBackPressed() || isFinishing() || navigating || getPlayerData().effectiveShortcut(getGeneralData()) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK) {
+        if (isBackPressed() || isFinishing() || leavingForAnotherView() || getPlayerData().effectiveShortcut(getGeneralData()) == GeneralData.BACKGROUND_PLAYBACK_SHORTCUT_BACK) {
             return;
         }
 
@@ -398,15 +422,8 @@ public class PlaybackActivity extends LeanbackActivity {
                 }
                 break;
             case PlayerData.BACKGROUND_MODE_SOUND:
-                if (doNotDestroy()) {
-                    if (cinema == null) {
-                        mPlaybackFragment.soundOnly(true);
-                    }
-                    // Ensure to continue a playback
-                    mPlaybackFragment.blockEngine(true);
-                    getViewManager().blockTop(this);
-                    //getViewManager().enableMoveToBack(true);
-                }
+                pendingSplitAudio = cinema == null && Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode() && !isInPipMode();
+                if (!pendingSplitAudio) keepBackgroundAudio();
                 break;
         }
     }

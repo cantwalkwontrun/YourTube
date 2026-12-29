@@ -1,9 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.vineyard;
 
-import android.app.Activity;
 import android.content.ActivityNotFoundException;
-import android.content.Intent;
-import com.liskovsoft.smartyoutubetv2.tv.ui.search.VoiceSearch;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -29,8 +26,10 @@ import com.liskovsoft.smartyoutubetv2.tv.adapter.vineyard.TagAdapter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.vineyard.TagPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.misc.ProgressBarManager;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.search.SearchSupportFragment;
+import com.liskovsoft.smartyoutubetv2.tv.ui.search.VoiceSearch;
 
 import net.gotev.speech.GoogleVoiceTypingDisabledException;
 import net.gotev.speech.Speech;
@@ -43,7 +42,6 @@ import java.util.List;
 public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         implements SearchSupportFragment.SearchResultProvider, SearchView {
     private static final String TAG = SearchTagsFragmentBase.class.getSimpleName();
-    private static final int REQUEST_SPEECH = 0x00000010;
 
     private TagAdapter mSearchTagsAdapter;
     //private ObjectAdapter mItemResultsAdapter;
@@ -89,22 +87,6 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     public void onStop() {
         super.onStop();
         mIsStopping = true;
-    }
-
-    @Override
-    public void onActivityResult(int requestCode, int resultCode, Intent data) {
-        switch (requestCode) {
-            case REQUEST_SPEECH:
-                switch (resultCode) {
-                    case Activity.RESULT_OK:
-                        if (data != null && VoiceSearch.enabled(getContext())) setSearchQuery(data, true);
-                        break;
-                    case Activity.RESULT_CANCELED:
-                        Log.i(TAG, "Recognizer canceled");
-                        break;
-                }
-                break;
-        }
     }
 
     @Override
@@ -327,10 +309,11 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
 
     @SuppressWarnings("deprecation")
     private final SpeechRecognitionCallback mDefaultCallback = () -> {
-        if (isAdded() && VoiceSearch.enabled(getContext())) {
-
+        if (isAdded() && getActivity() instanceof LeanbackActivity && VoiceSearch.enabled(getContext())) {
             try {
-                startActivityForResult(getRecognizerIntent(), REQUEST_SPEECH);
+                ((LeanbackActivity) getActivity()).startVoiceSearch(getRecognizerIntent(), mSearchBar, data -> {
+                    if (isAdded() && VoiceSearch.enabled(getContext())) setSearchQuery(data, true);
+                });
                 return;
             } catch (ActivityNotFoundException | SecurityException | IllegalStateException e) {
                 Log.e(TAG, "Cannot find activity for speech recognizer", e);

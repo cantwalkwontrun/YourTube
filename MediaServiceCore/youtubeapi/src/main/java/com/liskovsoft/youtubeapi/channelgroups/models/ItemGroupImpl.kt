@@ -19,6 +19,7 @@ internal data class ItemGroupImpl(
     private val iconUrl: String? = null,
     private val items: MutableList<Item>,
     private val badge: String? = null,
+    @Volatile var completePlaylist: Boolean = false,
     var onChange: (ItemGroup) -> Unit = { ChannelGroupServiceImpl.persistData() }
 ): ItemGroup {
     override fun getId(): String {
@@ -73,7 +74,8 @@ internal data class ItemGroupImpl(
     }
 
     override fun toString(): String {
-        return Helpers.merge(ITEM_DELIM, id, title, iconUrl, Helpers.mergeList(LIST_DELIM, items), badge)
+        val record = Helpers.merge(ITEM_DELIM, id, title, iconUrl, Helpers.mergeList(LIST_DELIM, items), badge)
+        return if (completePlaylist) record + ITEM_DELIM + "complete" else record
     }
 
     override fun equals(other: Any?): Boolean {
@@ -102,7 +104,7 @@ internal data class ItemGroupImpl(
             val items: MutableList<Item> = Helpers.parseList(split, 3, LIST_DELIM, ItemImpl::fromString)
             val badge = Helpers.parseStr(split, 4)
 
-            return ItemGroupImpl(id, title, groupIconUrl, items, badge)
+            return ItemGroupImpl(id, title, groupIconUrl, items, badge, split.getOrNull(5) == "complete")
         }
 
         @JvmStatic

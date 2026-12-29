@@ -317,6 +317,7 @@ public class CommentsController extends BasePlayerController {
         @Override public boolean isDisliked(){return mDisliked;}
         @Override public boolean canVote(){return source.canVote();}
         @Override public boolean isChannelOwner(){return source.isChannelOwner();}
+        @Override public String getAuthorChannelId(){return source.getAuthorChannelId();}
         @Override public String voteParams(boolean dislike,boolean remove){return source.voteParams(dislike,remove);}
         private String mLikeCount;
         private final String mReplyCount;

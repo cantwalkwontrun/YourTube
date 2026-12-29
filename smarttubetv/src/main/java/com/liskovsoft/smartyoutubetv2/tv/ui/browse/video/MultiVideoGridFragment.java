@@ -2,15 +2,9 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.leanback.widget.ClassPresenterSelector;
-import androidx.leanback.widget.OnItemViewClickedListener;
-import androidx.leanback.widget.OnItemViewSelectedListener;
-import androidx.leanback.widget.Presenter;
-import androidx.leanback.widget.Row;
-import androidx.leanback.widget.RowPresenter;
 import androidx.leanback.widget.VerticalGridPresenter;
 import androidx.leanback.widget.VerticalGridView;
 
@@ -29,7 +23,6 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.SearchFieldPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.SearchFieldPresenter.SearchFieldCallback;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.LongClickPresenter;
-import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
@@ -50,7 +43,6 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
     private LongClickPresenter mCardPresenter1;
     private LongClickPresenter mCardPresenter2;
     private int mSelectedItemIndex1 = -1;
-    private int mSelectedItemIndex2 = -1;
     private Video mSelectedItem1;
     private float mVideoGridScale;
     private final Runnable mRestore1Task = this::restorePosition1;
@@ -67,7 +59,8 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
 
         setupAdapter();
         setupEventListeners();
-        applyPendingUpdates();
+        GridFragmentHelper.applyPendingUpdates(this, mPendingUpdates1);
+        GridFragmentHelper.applyPendingUpdates(this, mPendingUpdates2);
 
         if (getMainFragmentAdapter().getFragmentHost() != null) {
             getMainFragmentAdapter().getFragmentHost().notifyDataReady(getMainFragmentAdapter());
@@ -176,40 +169,24 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
     }
 
     private void setupEventListeners() {
-        // We'll use attribute on Video item to differentiate between grids
-        setOnItemViewClickedListener1(new ItemViewClickedListener1());
-        setOnItemViewSelectedListener1(new ItemViewSelectedListener1());
-        setOnItemViewClickedListener2(new ItemViewClickedListener2());
-        setOnItemViewSelectedListener2(new ItemViewSelectedListener2());
-        mCardPresenter1.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
-        mCardPresenter2.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
-    }
-
-    private void applyPendingUpdates() {
-        applyPendingUpdates1();
-        applyPendingUpdates2();
-    }
-
-    private void applyPendingUpdates1() {
-        // prevent modification within update method
-        List<VideoGroup> copyArray = new ArrayList<>(mPendingUpdates1);
-
-        mPendingUpdates1.clear();
-
-        for (VideoGroup group : copyArray) {
-            update(group);
-        }
-    }
-
-    private void applyPendingUpdates2() {
-        // prevent modification within update method
-        List<VideoGroup> copyArray = new ArrayList<>(mPendingUpdates2);
-
-        mPendingUpdates2.clear();
-
-        for (VideoGroup group : copyArray) {
-            update(group);
-        }
+        VideoGridActions actions = new VideoGridActions(mMainPresenter);
+        // Only the channel column changes the active channel. The content grid
+        // updates the background and pagination without reloading that channel.
+        setOnItemViewClickedListener1((holder, item, rowHolder, row) -> {
+            if (item instanceof Video) mMainPresenter.onVideoItemClicked((Video) item);
+        });
+        setOnItemViewSelectedListener1((holder, item, rowHolder, row) -> {
+            if (item instanceof Video) mMainPresenter.onVideoItemSelected((Video) item);
+        });
+        setOnItemViewClickedListener2(actions);
+        setOnItemViewSelectedListener2((holder, item, rowHolder, row) -> {
+            if (!(item instanceof Video)) return;
+            Video video = (Video) item;
+            mBackgroundManager.setBackgroundFrom(video);
+            actions.checkScrollEnd(mGridAdapter2, video, ViewUtil.GRID_SCROLL_CONTINUE_NUM);
+        });
+        mCardPresenter1.setOnItemViewLongPressedListener(actions);
+        mCardPresenter2.setOnItemViewLongPressedListener(actions);
     }
 
     private void setupAdapter() {
@@ -222,7 +199,7 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
         VerticalGridPresenter presenter2 = new CustomVerticalGridPresenter(getContext(), R.layout.lb_vertical_grid2, R.id.browse_grid2);
         presenter2.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         int maxColsNum = GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.card_width, mVideoGridScale);
-        presenter2.setNumberOfColumns(Math.max(maxColsNum, 1) - 1);
+        presenter2.setNumberOfColumns(Math.max(1, maxColsNum - 1));
 
         setGridPresenter1(presenter1);
         setGridPresenter2(presenter2);
@@ -294,9 +271,6 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
         }
 
         mGridAdapter2.add(group);
-
-        // TODO: Do we need to restore position on second group?
-        //restorePosition2();
     }
 
     private void restorePosition1() {
@@ -308,7 +282,7 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
             if (mMainPresenter.hasPendingActions()) {
                 TickleManager.instance().runTask(mRestore1Task, 500);
             } else {
-                mMainPresenter.onScrollEnd((Video) mGridAdapter1.get(mGridAdapter1.size() - 1));
+                VideoGridActions.requestNextPage(mMainPresenter, mGridAdapter1);
             }
         }
     }
@@ -391,78 +365,5 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
 
     private MainUIData getMainUIData() {
         return MainUIData.instance(getContext());
-    }
-
-    private final class ItemViewLongPressedListener implements OnItemLongPressedListener {
-        @Override
-        public void onItemLongPressed(Presenter.ViewHolder itemViewHolder, Object item) {
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemLongClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewClickedListener2 implements androidx.leanback.widget.OnItemViewClickedListener {
-        @Override
-        public void onItemClicked(Presenter.ViewHolder itemViewHolder, Object item,
-                                  RowPresenter.ViewHolder rowViewHolder, Row row) {
-
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewClickedListener1 implements OnItemViewClickedListener {
-        @Override
-        public void onItemClicked(Presenter.ViewHolder itemViewHolder, Object item,
-                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemClicked((Video) item);
-            }
-        }
-    }
-
-    private final class ItemViewSelectedListener1 implements OnItemViewSelectedListener {
-        @Override
-        public void onItemSelected(Presenter.ViewHolder itemViewHolder, Object item,
-                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemSelected((Video) item);
-
-                // Not working: Exception: Cannot call this method while RecyclerView is computing a layout
-                // Change unwatched state (remove red mark).
-                // Possible this isn't what you want. Red mark improve navigation inside the channel list.
-                //((Video) item).hasNewContent = false;
-                //mGridAdapter1.notifyItemRangeChanged(mGridAdapter1.indexOf((Video) item), 1);
-            }
-        }
-    }
-
-    private final class ItemViewSelectedListener2 implements OnItemViewSelectedListener {
-        @Override
-        public void onItemSelected(Presenter.ViewHolder itemViewHolder, Object item,
-                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
-            if (item instanceof Video) {
-                mBackgroundManager.setBackgroundFrom((Video) item);
-
-                checkScrollEnd((Video) item);
-            }
-        }
-
-        private void checkScrollEnd(Video item) {
-            VideoGroupObjectAdapter adapter = mGridAdapter2;
-
-            int size = adapter.size();
-            int index = adapter.indexOf(item);
-
-            if (index > (size - ViewUtil.GRID_SCROLL_CONTINUE_NUM)) {
-                mMainPresenter.onScrollEnd((Video) adapter.get(size - 1));
-            }
-        }
     }
 }

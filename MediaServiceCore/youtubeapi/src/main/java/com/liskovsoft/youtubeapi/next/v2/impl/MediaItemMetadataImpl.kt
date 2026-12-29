@@ -55,7 +55,11 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
         videoOwner?.getNotificationPreference()
     }
     private val videoDetails by lazy {
-        watchNextResult.getVideoDetails()
+        val mainId = videoMetadata?.videoId
+        watchNextResult.getVideoDetails()?.takeIf { replay ->
+            val id = replay.videoId?.takeIf { it.isNotBlank() } ?: replay.navigationEndpoint?.getVideoId()
+            mainId.isNullOrBlank() || id.isNullOrBlank() || id == mainId
+        }
     }
     private val nextMediaItem by lazy {
         // Some responses supply only the autoplay endpoint, or an empty Next card.
@@ -84,7 +88,10 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
         watchNextResult.getButtonStateItem()
     }
     private val videoTitle by lazy {
-        videoDetails?.getTitle() ?: videoMetadata?.getTitle()
+        // The autoplay replay card can carry a partial label or refer to another item.
+        videoMetadata?.getTitle()?.takeIf { it.isNotBlank() }
+            ?: descriptionPanel?.getTitle()?.takeIf { it.isNotBlank() }
+            ?: videoDetails?.getTitle()?.takeIf { it.isNotBlank() }
     }
     private val isUpcomingItem by lazy {
         videoMetadata?.isUpcoming() ?: false
@@ -161,7 +168,9 @@ internal data class MediaItemMetadataImpl(private val watchNextResult: WatchNext
     }
 
     private val videoIdItem by lazy {
-        videoMetadata?.videoId ?: videoDetails?.videoId
+        videoMetadata?.videoId?.takeIf { it.isNotBlank() }
+            ?: videoDetails?.videoId?.takeIf { it.isNotBlank() }
+            ?: videoDetails?.navigationEndpoint?.getVideoId()
     }
 
     private val isLiveStream by lazy {

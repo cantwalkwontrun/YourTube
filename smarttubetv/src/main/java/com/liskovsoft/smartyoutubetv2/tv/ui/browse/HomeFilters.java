@@ -30,7 +30,8 @@ final class HomeFilters {
     static final String[] FILMS={"All films","Free films only","Paid films only","Hide all films"};
     static final String[] VIEWS={"Off","100","500","1,000","5,000","10,000","50,000","100,000"};
     private static final int[] COUNTS={0,100,500,1000,5000,10000,50000,100000};
-    private static final Pattern VIEWS_TEXT=Pattern.compile("^(no|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+(?:\\.[0-9]+)?)([kmb]?) views?$");
+    private static final Pattern VIEWS_TEXT=Pattern.compile("^(no|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+(?:\\.[0-9]+)?)([kmb]?) views?(?: +(.+))?$");
+    private static final Pattern BIDI=Pattern.compile("[\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]");
     private static final Pattern PRICE=Pattern.compile("^(?:rent|buy|rent or buy|buy or rent|from)(?: from)? [£€$][0-9].*$");
     private static final Pattern SPLIT=Pattern.compile("[•·\\n]");
     private final java.util.EnumSet<Rule> hidden=java.util.EnumSet.noneOf(Rule.class);
@@ -55,7 +56,7 @@ final class HomeFilters {
     }
 
     private static String clean(String value) {
-        return value==null ? "" : value.replace('\u00a0',' ').trim().toLowerCase(Locale.ROOT);
+        return value==null ? "" : BIDI.matcher(value).replaceAll("").replace('\u00a0',' ').trim().toLowerCase(Locale.ROOT);
     }
     boolean accepts(String labels,String badge,String shelf,String author,CharSequence subtitle,
                     String playlist,boolean collection,boolean movie,boolean replay) {
@@ -103,7 +104,7 @@ final class HomeFilters {
                 default:
                     if (hides(Rule.REPLAYS) && s.startsWith("streamed ") && s.endsWith(" ago")) return false;
                     if (PRICE.matcher(s).matches()) paid=true;
-                    if (views>0 && belowMinimum(s)) return false;
+                    if ((views>0 || hides(Rule.REPLAYS)) && hideViewLine(s)) return false;
             }
         }
         if (mix ? hides(Rule.MIXES) : collection && hides(Rule.PLAYLISTS)) return false;
@@ -112,9 +113,14 @@ final class HomeFilters {
         if (paid==free) return true;
         return !(films==1 && paid || films==2 && free);
     }
-    private boolean belowMinimum(String value) {
+    private boolean hideViewLine(String value) {
         Matcher match=VIEWS_TEXT.matcher(value);
         if (!match.matches()) return false;
+        // A tile can place the broadcast date on the same line as the view count.
+        String date=match.group(3);
+        if (date!=null && FeedFilter.ageText(date)==null) return false;
+        if (hides(Rule.REPLAYS) && date!=null && date.startsWith("streamed ") && date.endsWith(" ago")) return true;
+        if (views==0) return false;
         if ("no".equals(match.group(1))) return true;
         String suffix=match.group(2);
         double scale="k".equals(suffix)?1000 : "m".equals(suffix)?1000000 : "b".equals(suffix)?1000000000 : 1;

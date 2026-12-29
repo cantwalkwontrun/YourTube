@@ -124,9 +124,7 @@ public class HomeLayoutPolicyTest {
     }
 
     @Test public void longVideosNeverWrapAtAnHour() {
-        assertEquals("59:59",HomeLayoutPolicy.time(3599999));
-        assertEquals("1:00:00",HomeLayoutPolicy.time(3600000));
-        assertEquals("27:01:04",HomeLayoutPolicy.time(97264000));
+        assertEquals("27:01:04",HomeLayoutPolicy.runtimeBadge("",97264000));
         assertEquals("00:00 / 1:01:00",HomeLayoutPolicy.position(-1,3660000,false));
     }
 

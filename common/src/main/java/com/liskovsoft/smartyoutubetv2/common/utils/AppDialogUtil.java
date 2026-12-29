@@ -45,6 +45,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.youtubeapi.service.YouTubeMediaItemService;
+import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
 
 import java.io.File;
@@ -60,7 +61,6 @@ import arte.programar.materialfile.MaterialFilePicker;
 import arte.programar.materialfile.ui.FilePickerActivity;
 import arte.programar.materialfile.utils.FileUtils;
 import io.reactivex.Observable;
-import io.reactivex.disposables.Disposable;
 
 public class AppDialogUtil {
     private static final String TAG = AppDialogUtil.class.getSimpleName();
@@ -316,6 +316,7 @@ public class AppDialogUtil {
         if (playerData.isLegacyCodecsForced()) {
             playerData.setLegacyCodecsForced(false);
         }
+        playerData.setTempVideoFormat(null);
         playerData.setFormat(formatItem);
         onFormatSelected.run();
     }
@@ -815,13 +816,13 @@ public class AppDialogUtil {
         PlayerTweaksData playerTweaksData = PlayerTweaksData.instance(context);
         List<OptionItem> options = new ArrayList<>();
 
-        options.add(UiOptionItem.from(context.getString(R.string.player_long_speed_list),
+        options.add(UiOptionItem.confirmedSwitch(context.getString(R.string.player_long_speed_list), null,
                 option -> playerTweaksData.setLongSpeedListEnabled(option.isSelected()),
-                playerTweaksData.isLongSpeedListEnabled()));
+                playerTweaksData::isLongSpeedListEnabled));
 
-        options.add(UiOptionItem.from(context.getString(R.string.player_extra_long_speed_list),
+        options.add(UiOptionItem.confirmedSwitch(context.getString(R.string.player_extra_long_speed_list), null,
                 option -> playerTweaksData.setExtraLongSpeedListEnabled(option.isSelected()),
-                playerTweaksData.isExtraLongSpeedListEnabled()));
+                playerTweaksData::isExtraLongSpeedListEnabled));
 
         String title = context.getString(R.string.player_other);
 
@@ -1062,21 +1063,19 @@ public class AppDialogUtil {
     }
 
     public static void showAddToPlaylistDialog(Context context, Video video, VideoMenuCallback callback) {
-        if (video == null) {
-            return;
-        }
-
-        MediaItemService itemManager = YouTubeMediaItemService.instance();
-
-        Disposable playlistsInfoAction = itemManager.getPlaylistsInfoObserve(video.videoId)
-                .subscribe(
-                        videoPlaylistInfos -> showAddToPlaylistDialog(context, video, callback, videoPlaylistInfos, null),
-                        error -> {
-                            // Fallback to something on error
-                            Log.e(TAG, "Get playlists error: %s", error.getMessage());
-                            MessageHelpers.showMessage(context, R.string.section_is_empty);
-                        }
-                );
+        if (Video.isEmpty(video)) return;
+        String videoId = video.videoId;
+        MediaServiceManager.Selection owner = MediaServiceManager.instance().selection();
+        long generation = MediaServicePrefs.INSTANCE.getGeneration();
+        YouTubeMediaItemService.instance().getPlaylistsInfoObserve(videoId).firstOrError()
+                .subscribe(items -> {
+                    if (owner.current() && generation == MediaServicePrefs.INSTANCE.getGeneration() && videoId.equals(video.videoId))
+                        showAddToPlaylistDialog(context, video, callback, items, null);
+                }, error -> {
+                    if (!owner.current() || generation != MediaServicePrefs.INSTANCE.getGeneration()) return;
+                    Log.e(TAG, "Get playlists error: %s", error.getMessage());
+                    MessageHelpers.showMessage(context, R.string.section_is_empty);
+                });
     }
 
     public static void showAddToPlaylistDialog(Context context, Video video, VideoMenuCallback callback, List<PlaylistInfo> playlistInfos, Runnable onFinish) {
@@ -1095,13 +1094,15 @@ public class AppDialogUtil {
             Context context, Video video, VideoMenuCallback callback, AppDialogPresenter dialogPresenter, List<PlaylistInfo> playlistInfos) {
         List<OptionItem> options = new ArrayList<>();
 
+        MediaServiceManager.Selection owner = MediaServiceManager.instance().selection();
+        long generation = MediaServicePrefs.INSTANCE.getGeneration();
         for (PlaylistInfo playlistInfo : playlistInfos) {
             String id = playlistInfo.getPlaylistId();
-            boolean[] selected = {playlistInfo.isSelected() || Helpers.equals(id, video.playlistId)};
+            // The source playlist remains attached to a video even after it has been removed.
+            boolean[] selected = {playlistInfo.isSelected()};
             boolean[] pending = {false};
-            long generation = com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration();
             options.add(UiOptionItem.confirmedSwitch(playlistInfo.getTitle(), null, item -> {
-                if (pending[0] || video == null || generation != com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration()) return;
+                if (pending[0] || video == null || !owner.current() || generation != MediaServicePrefs.INSTANCE.getGeneration()) return;
                 boolean add = item.isSelected();
                 MediaItemService api = YouTubeMediaItemService.instance();
                 Observable<Void> edit = add ? api.addToPlaylistObserve(id,
@@ -1110,10 +1111,11 @@ public class AppDialogUtil {
                 pending[0] = true;
                 RxHelper.execute(edit, error -> {
                     pending[0] = false;
+                    if (!owner.current() || generation != MediaServicePrefs.INSTANCE.getGeneration()) return;
                     MessageHelpers.showLongMessage(context, "Could not confirm playlist change");
                 }, () -> {
                     pending[0] = false;
-                    if (generation != com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs.INSTANCE.getGeneration()) return;
+                    if (!owner.current() || generation != MediaServicePrefs.INSTANCE.getGeneration()) return;
                     selected[0] = add;
                     if (playlistInfo instanceof YouTubePlaylistInfo) ((YouTubePlaylistInfo) playlistInfo).setSelected(add);
                     GeneralData.instance(context).setLastPlaylistId(id);

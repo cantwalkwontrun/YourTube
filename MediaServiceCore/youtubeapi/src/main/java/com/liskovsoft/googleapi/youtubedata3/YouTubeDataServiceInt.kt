@@ -11,6 +11,11 @@ internal object YouTubeDataServiceInt {
     private val mYouTubeDataApi = RetrofitHelper.create(YouTubeDataApi::class.java)
     fun commentTotal(id: String) = RetrofitHelper.get(mYouTubeDataApi.commentTotal(id))?.total
 
+    // Some TV comment renderers omit the author link. Match only the tapped comment.
+    fun getCommentAuthor(id: String): String? =
+        RetrofitHelper.get(mYouTubeDataApi.getCommentAuthor(id))?.items
+            ?.firstOrNull { it?.id == id }?.snippet?.authorChannelId?.value?.takeIf { it.startsWith("UC") }
+
     fun getChannelAvatarUrls(channelId: String): Sequence<String> {
         val response = RetrofitHelper.get(mYouTubeDataApi.getChannelMetadata(channelId))
         return response?.items?.firstOrNull { it?.id == channelId }?.snippet?.thumbnails?.avatarUrls()

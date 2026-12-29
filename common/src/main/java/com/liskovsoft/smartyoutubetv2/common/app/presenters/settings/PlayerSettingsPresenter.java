@@ -11,6 +11,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCatego
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SuggestionsController;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorUtil;
@@ -56,6 +58,12 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     public void show() { show(false); }
 
     public void showMobile() { show(true); }
+
+    public void showPlaybackMode() {
+        AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+        appendPlaybackModeCategory(dialog);
+        dialog.showDialog();
+    }
 
     private void show(boolean mobile) {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
@@ -333,7 +341,13 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     }
 
     private void appendPlaybackModeCategory(AppDialogPresenter settingsPresenter) {
-        OptionCategory category = AppDialogUtil.createPlaybackModeCategory(getContext());
+        OptionCategory category = AppDialogUtil.createPlaybackModeCategory(getContext(), () -> {
+            PlaybackPresenter playback = PlaybackPresenter.instance(getContext());
+            if (playback.getPlayer() == null) return;
+            SuggestionsController suggestions = playback.getController(SuggestionsController.class);
+            if (suggestions != null) suggestions.refreshShuffle();
+            playback.getPlayer().setButtonState(R.id.action_repeat, mPlayerData.getPlaybackMode());
+        });
         settingsPresenter.appendCategory(category);
     }
 

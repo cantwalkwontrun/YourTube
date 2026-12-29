@@ -7,6 +7,10 @@ import io.reactivex.Observable
 
 object YouTubeDataService {
     @JvmStatic
+    fun getCommentAuthor(id: String): Observable<String> =
+        Observable.fromCallable { YouTubeDataServiceInt.getCommentAuthor(id) ?: throw NoSuchElementException("Author unavailable") }
+
+    @JvmStatic
     fun getChannelProfile(id: String): Observable<ItemMetadata> =
         Observable.fromCallable { YouTubeDataServiceInt.getChannelProfile(id) ?: throw NoSuchElementException("Channel unavailable") }
 

@@ -55,10 +55,23 @@ public class VideoDurationTest {
         assertTrue(card.isAuthorVerified);
     }
 
+    @Test public void castChannelUsesOnlyMatchingFormatsAndPreservesKnownCreator() {
+        Video video = Video.from("a");
+        video.sync(response(MediaItemFormatInfo.class, "b", 12000, false));
+        video.sync(response(MediaItemFormatInfo.class, null, 12000, false));
+        assertNull(video.channelId);
+        video.sync(response(MediaItemFormatInfo.class, "a", 12000, false));
+        assertEquals("channel-a", video.channelId);
+        video.channelId = "known";
+        video.sync(response(MediaItemFormatInfo.class, "a", 12000, false));
+        assertEquals("known", video.channelId);
+    }
+
     private static <T> T response(Class<T> type, String id, long duration, boolean live) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (object, method, args) -> {
             switch (method.getName()) {
                 case "getVideoId": return id;
+                case "getChannelId": return type == MediaItemFormatInfo.class ? "channel-" + id : null;
                 case "getAuthor": return "Creator" + id;
                 case "getProductionDate": return "2 weeks ago";
                 case "getPublishedDate": return method.getReturnType() == long.class ? Long.valueOf(1700000000000L) : null;

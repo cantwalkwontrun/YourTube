@@ -172,7 +172,6 @@ public class PlayerKeyTranslator extends GlobalKeyTranslator {
         if (playbackPresenter != null && playbackPresenter.getView() != null) {
             float speed = stepSpeed(speedSteps, playbackPresenter.getView().getSpeed(), up);
 
-            PlayerData.instance(mContext).setSpeed(speed);
             playbackPresenter.getView().setSpeed(speed);
             MessageHelpers.showMessage(mContext, String.format("%sx", speed));
         }

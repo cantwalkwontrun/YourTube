@@ -1,4 +1,7 @@
 <resources>
+    <string name="yt_channel_photo">عرض صورة الملف الشخصي لـ %1$s بالحجم الكامل</string>
+    <string name="yt_channel_photo_close">إغلاق صورة الملف الشخصي</string>
+    <string name="yt_channel_photo_error">تعذّر تحميل صورة الملف الشخصي</string>
     <string name="yt_ui_change">"%1$s     تغيير"</string>
     <string name="yt_ui_queue_undo">"%1$s     تراجع"</string>
     <string name="yt_ui_category">"↑ ↓  الفئة      OK  متابعة      رجوع  الخروج من المحرّر"</string>

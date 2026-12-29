@@ -5,9 +5,12 @@ import android.content.DialogInterface;
 import android.text.InputFilter;
 import android.widget.EditText;
 
+import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -16,7 +19,6 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
 import com.liskovsoft.youtubeapi.playlist.PlaylistService;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
-
 import java.util.List;
 
 import io.reactivex.Completable;
@@ -41,17 +43,54 @@ final class PhonePlaylistEdit {
         owner=MediaServiceManager.instance().getSelectedAccount();
     }
 
-    // Restrict editing to ordinary user playlists. Exclude system, mix and local IDs.
-    static boolean candidate(String id){
-        return id!=null && id.matches("PL[A-Za-z0-9_-]{32}");
+    // Use the opened playlist, never a row's playback context or a display-name match.
+    static String removalId(PhonePages.Page page, Video video, Iterable<Video> rows){
+        if(video==null || video.videoId==null || !video.videoId.matches("[A-Za-z0-9_-]{11}"))return null;
+        String id=playlistId(page);
+        if(!"WL".equals(id) && !"LL".equals(id) && !PlaylistSave.ordinaryPlaylist(id) && !PlaylistSave.localPlaylist(id))return null;
+        for(Video row:rows)if(row==video)return id;
+        return null;
     }
 
-    static PlaylistInfo writable(String id,List<PlaylistInfo> remote){
-        if(!candidate(id) || remote==null)return null;
-        for(PlaylistInfo row:remote){
-            if(row!=null && id.equals(row.getPlaylistId()) && row.isSelected())return row;
+    static String playlistId(PhonePages.Page page){
+        if(page==null || page.number!=6 || page.playlist==null)return null;
+        String id=page.playlist.getPlaylistId();
+        String browse=page.playlist.getChannelId();
+        if(browse!=null && browse.startsWith("VL") && !browse.equals(id)){
+            String fromBrowse=browse.substring(2);
+            if(fromBrowse.startsWith("LL") && "LL".equals(id))return "LL";
+            if(id!=null && !id.isEmpty() && !id.equals(fromBrowse))return null;
+            id=fromBrowse;
+            if(id.matches("LL[A-Za-z0-9_-]{22}"))return "LL";
         }
-        return null;
+        return id;
+    }
+
+    // Liked videos is a rating view. Never send a playlist mutation or toggle
+    // a stale row into a new like.
+    static Completable removeLike(MediaItemService api,MediaItem video,PlaylistSave.Scope active){
+        String id=video.getVideoId();
+        return api.getMetadataObserve(id).firstOrError().flatMapCompletable(meta->{
+            if(!active.valid() || !id.equals(meta.getVideoId()) ||
+                    meta.getLikeStatus()!=MediaItemMetadata.LIKE_STATUS_LIKE)
+                return Completable.error(new IllegalStateException("Like no longer available"));
+            return api.removeLikeObserve(video).ignoreElements();
+        });
+    }
+
+    static String removalTitle(PhonePages.Page page,String id){
+        if("WL".equals(id))return "Watch later";
+        if("LL".equals(id))return "Liked videos";
+        String title=page.playlistTitle!=null?page.playlistTitle:page.playlist.getTitle();
+        return title==null || title.trim().isEmpty()?"this playlist":title.trim();
+    }
+
+    static void moveToEnd(List<Video> rows,String videoId){
+        Video saved=null;
+        for(int i=rows.size()-1;i>=0;i--){
+            if(videoId.equals(rows.get(i).videoId))saved=rows.remove(i);
+        }
+        if(saved!=null)rows.add(saved);
     }
 
     static boolean sameSession(Account owner,Account current,long expected,long actual,boolean child,boolean unlocked){
@@ -71,14 +110,14 @@ final class PhonePlaylistEdit {
     }
 
     static void rename(Activity host,MediaItem playlist,String videoId,TitleChanged refreshed){
-        if(playlist==null || !candidate(playlist.getPlaylistId()) || videoId==null ||
+        if(playlist==null || !PlaylistSave.ordinaryPlaylist(playlist.getPlaylistId()) || videoId==null ||
                 !videoId.matches("[A-Za-z0-9_-]{11}"))return;
         PhonePlaylistEdit edit=new PhonePlaylistEdit(host,playlist.getPlaylistId(),refreshed);
         if(edit.active())edit.check(videoId);
     }
 
     private void check(String videoId){
-        YourTubeDialog wait=new YourTubeDialog.Builder(host).setTitle("Checking playlist")
+        YourTubeDialog wait=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("Checking playlist")
                 .setView(new LoadingLogo(host)).setNegativeButton("Cancel",null).show();
         Disposable request=Single.fromCallable(()->{
             if(!sameSession())throw new IllegalStateException("Account changed");
@@ -89,7 +128,7 @@ final class PhonePlaylistEdit {
             if(!wait.isShowing())return;
             wait.dismiss();
             if(!active())return;
-            PlaylistInfo match=writable(id,rows);
+            PlaylistInfo match=PlaylistSave.writable(id,rows);
             if(match!=null && match.getTitle()!=null)prompt(match.getTitle());
             else PhoneNotice.show(host,"This playlist can’t be renamed here.");
         },error->{
@@ -106,7 +145,7 @@ final class PhonePlaylistEdit {
         input.setText(title);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(150)});
         input.selectAll();
-        YourTubeDialog dialog=new YourTubeDialog.Builder(host).setTitle("Rename playlist").setView(input)
+        YourTubeDialog dialog=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("Rename playlist").setView(input)
                 .setNegativeButton("Cancel",null).setPositiveButton("Rename",null).show();
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(button->{
             if(!active()){dialog.dismiss();return;}

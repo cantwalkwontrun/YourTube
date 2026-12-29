@@ -2,8 +2,10 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Intent;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.view.FocusFinder;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -32,6 +34,54 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28, application=Application.class, qualifiers="w960dp-h540dp-land-mdpi")
 public class TvSearchFieldTest {
+    public static class VoiceHost extends SearchTagsActivity {
+        int request;
+        @Override public void startActivityForResult(Intent intent, int request, Bundle options) {
+            this.request = request;
+        }
+        void deliver(int request, int status, Intent data) {
+            onActivityResult(request, status, data);
+        }
+    }
+
+    @Test @SuppressWarnings("deprecation")
+    public void externalSpeechOnlyCompletesTheCurrentRequestOnce() {
+        VoiceHost host = Robolectric.buildActivity(VoiceHost.class).get();
+        host.setContentView(androidx.leanback.R.layout.lb_search_fragment);
+        SearchBar bar = host.findViewById(R.id.lb_search_bar);
+        SearchEditText input = bar.findViewById(R.id.lb_search_text_editor);
+        bar.setVoiceEnabled(true);
+        java.util.List<Intent> accepted = new java.util.ArrayList<>();
+        bar.setSpeechRecognitionCallback(() -> host.startVoiceSearch(new Intent(), bar, accepted::add));
+
+        bar.startRecognition();
+        bar.setSearchQuery("typed");
+        host.deliver(host.request, Activity.RESULT_OK, new Intent());
+        assertTrue(accepted.isEmpty());
+        assertEquals("typed", input.getText().toString());
+
+        bar.startRecognition();
+        int old = host.request;
+        bar.stopRecognition();
+        bar.startRecognition();
+        int current = host.request;
+        assertNotEquals(old, current);
+        host.deliver(old, Activity.RESULT_OK, new Intent());
+        assertTrue(accepted.isEmpty());
+        assertTrue(bar.isRecognizing());
+        Intent transcript = new Intent();
+        host.deliver(current, Activity.RESULT_OK, transcript);
+        host.deliver(current, Activity.RESULT_OK, new Intent());
+        assertEquals(java.util.Collections.singletonList(transcript), accepted);
+        assertFalse(bar.isRecognizing());
+
+        bar.startRecognition();
+        host.deliver(host.request, Activity.RESULT_CANCELED, null);
+        assertFalse(bar.isRecognizing());
+        assertEquals("typed", input.getText().toString());
+        assertEquals(1, accepted.size());
+    }
+
     @Test public void fullSearchUsesTheWholeFieldForFocus(){
         check(androidx.leanback.R.layout.lb_search_fragment,true);
     }

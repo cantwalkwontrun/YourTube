@@ -70,13 +70,21 @@ public final class PhonePlaybackService extends Service {
 
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         running=this;
-        if(latest!=null)promote();
-        if(owner==null)detach();
+        // Before Android 7 a late start must not take ownership of an already posted paused card.
+        if(latest!=null && (owner!=null || Build.VERSION.SDK_INT>=24))promote();
+        if(running==this && owner==null)detach();
         return START_NOT_STICKY;
     }
 
     private void promote(){
-        startForeground(PhoneMedia.ID,latest);
+        try{
+            startForeground(PhoneMedia.ID,latest);
+        }catch(IllegalStateException | SecurityException denied){
+            // Android can revoke foreground eligibility between the request and delivery.
+            android.util.Log.w("YourTubePlayback","Background playback unavailable",denied);
+            detach();
+            return;
+        }
         if(owner==null || wake!=null)return;
         PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
         wake=power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"YourTube:playback");
@@ -96,8 +104,10 @@ public final class PhonePlaybackService extends Service {
     @SuppressWarnings("deprecation")
     private void detach(){
         release();
-        // Leave the paused notification and its resume action with PhoneMedia.
-        stopForeground(removeOnStop);
+        // Legacy false still cancels the paused card when Android destroys this service.
+        // On older releases PhoneMedia posts the replacement immediately after end().
+        if(Build.VERSION.SDK_INT>=24)stopForeground(removeOnStop?STOP_FOREGROUND_REMOVE:STOP_FOREGROUND_DETACH);
+        else stopForeground(true);
         stopSelf();
     }
     @Override public void onDestroy(){release();super.onDestroy();}

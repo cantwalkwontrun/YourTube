@@ -16,6 +16,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CommentsController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.RemoteController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SuggestionsController;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
@@ -61,7 +62,6 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     private boolean mIsRemoveFromHistoryButtonEnabled;
     private boolean mIsRemoveFromSubscriptionsButtonEnabled;
     private boolean mIsOpenChannelButtonEnabled;
-    private boolean mIsOpenChannelUploadsButtonEnabled;
     private boolean mIsSubscribeButtonEnabled;
     private boolean mIsShareLinkButtonEnabled;
     private boolean mIsShareQRLinkButtonEnabled;
@@ -233,7 +233,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                         getContext().getString(R.string.add_video_to_watch_later),
                         optionItem -> {
                             mServiceManager.changeWatchLater(mVideo, true,
-                                    () -> MessageHelpers.showMessage(getContext(), "Added to Watch Later"),
+                                    () -> MessageHelpers.showMessage(getContext(), "Saved to Watch Later"),
                                     () -> MessageHelpers.showMessage(getContext(), "Could not confirm Watch Later update"));
                             mDialogPresenter.closeDialog();
                         }
@@ -333,15 +333,6 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
                 UiOptionItem.from(getContext().getString(R.string.open_playlist), optionItem -> ChannelUploadsPresenter.instance(getContext()).openChannel(mVideo)));
     }
 
-    private void appendOpenChannelUploadsButton() {
-        if (!mIsOpenChannelUploadsButtonEnabled || mVideo == null) {
-            return;
-        }
-
-        mDialogPresenter.appendSingleButton(
-                UiOptionItem.from(getContext().getString(R.string.open_channel_uploads), optionItem -> ChannelUploadsPresenter.instance(getContext()).openChannel(mVideo)));
-    }
-
     private void appendNotInterestedButton() {
         if (mVideo == null || mVideo.mediaItem == null || (mVideo.mediaItem.getFeedbackToken() == null && mVideo.mediaItem.getFeedbackEndpoint() == null)) {
             return;
@@ -353,55 +344,70 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
 
         RxHelper.disposeActions(mNotInterestedAction);
 
+        Video target = mVideo;
+        MediaServiceManager.Selection owner = mServiceManager.selection();
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(getContext().getString(R.string.not_interested), optionItem -> {
-                    if (mVideo.mediaItem.getFeedbackEndpoint() == null) {
-                        markAsNotInterested(mVideo.mediaItem.getFeedbackToken());
-                    } else {
-                        mNotInterestedAction = mMediaItemService.getFeedbackTokensObserve(mVideo.mediaItem.getFeedbackEndpoint())
-                                .subscribe(
-                                        tokens -> {
-                                            if (tokens.size() == 2) {
-                                                markAsNotInterested(tokens.get(0));
-                                            }
-                                        },
-                                        error -> Log.e(TAG, "Mark as 'not interested' error: %s", error.getMessage())
-                                );
-                    }
+                    if (target != mVideo || !owner.current() || RxHelper.isAnyActionRunning(mNotInterestedAction)) return;
+                    Observable<String> token = target.mediaItem.getFeedbackEndpoint() == null
+                            ? Observable.fromCallable(target.mediaItem::getFeedbackToken)
+                            : mMediaItemService.getFeedbackTokensObserve(target.mediaItem.getFeedbackEndpoint())
+                                    .filter(tokens -> tokens.size() == 2)
+                                    .map(tokens -> tokens.get(0));
+                    markAsNotInterested(token, target, owner);
                 }));
     }
 
-    private void markAsNotInterested(String feedbackToken) {
-        mNotInterestedAction = mMediaItemService.getFeedbackReasonsObserve(feedbackToken)
+    private void markAsNotInterested(Observable<String> token, Video target, MediaServiceManager.Selection owner) {
+        Object dialog = mDialogPresenter.getView();
+        Runnable failed = () -> {
+            if (target == mVideo && owner.current()) {
+                MessageHelpers.showMessage(getContext(), "Could not confirm your feedback. Try again.");
+            }
+        };
+        mNotInterestedAction = token
+                .filter(value -> !value.trim().isEmpty() && target == mVideo && owner.current())
+                .firstOrError()
+                .flatMap(value -> mMediaItemService.getFeedbackReasonsObserve(value).firstOrError())
                 .subscribe(
                         reasons -> {
-                            if (reasons.getItems() != null) {
-                                for (FeedbackItem item : reasons.getItems()) {
-                                    mDialogPresenter.appendSingleButton(
-                                            UiOptionItem.from(item.getTitle(),
-                                                    option -> {
-                                                        RxHelper.execute(mMediaItemService.markAsNotInterestedObserve(item.getToken()));
-                                                        removeSuggestedItemAndClose();
-                                                    }
-                                            )
-                                    );
-                                }
-                                mDialogPresenter.showDialog(reasons.getTitle());
-                            } else {
-                                removeSuggestedItemAndClose();
+                            if (target != mVideo || !owner.current()) return;
+                            if (reasons.getItems() == null || reasons.getItems().isEmpty()) {
+                                removeSuggestedItemAndClose(dialog);
+                                return;
                             }
+                            if (dialog != mDialogPresenter.getView()) return;
+                            for (FeedbackItem item : reasons.getItems()) {
+                                mDialogPresenter.appendSingleButton(UiOptionItem.from(item.getTitle(), option -> {
+                                    if (target != mVideo || !owner.current() || RxHelper.isAnyActionRunning(mNotInterestedAction)) return;
+                                    Object picker = mDialogPresenter.getView();
+                                    mNotInterestedAction = submitFeedbackReason(mMediaItemService, item.getToken(), () -> {
+                                        if (target == mVideo && owner.current()) removeSuggestedItemAndClose(picker);
+                                    }, failed);
+                                }));
+                            }
+                            mDialogPresenter.showDialog(reasons.getTitle());
                         },
-                        error -> Log.e(TAG, "Mark as 'not interested' error: %s", error.getMessage())
+                        error -> failed.run()
                 );
     }
 
-    private void removeSuggestedItemAndClose() {
+    static Disposable submitFeedbackReason(MediaItemService service, String token, Runnable confirmed, Runnable failed) {
+        if (token == null || token.trim().isEmpty()) {
+            failed.run();
+            return io.reactivex.disposables.Disposables.disposed();
+        }
+        return service.markAsNotInterestedObserve(token).ignoreElements()
+                .subscribe(confirmed::run, error -> failed.run());
+    }
+
+    private void removeSuggestedItemAndClose(Object dialog) {
         if (mCallback != null) {
             mCallback.onItemAction(mVideo, VideoMenuCallback.ACTION_REMOVE);
         } else {
             MessageHelpers.showMessage(getContext(), R.string.you_wont_see_this_video);
         }
-        mDialogPresenter.closeDialog();
+        if (dialog == mDialogPresenter.getView()) mDialogPresenter.closeDialog();
     }
 
     private void appendNotRecommendChannelButton() {
@@ -706,9 +712,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(getContext().getString(R.string.play_from_start),
                         optionItem -> {
-                            VideoStateService stateService = VideoStateService.instance(getContext());
-                            stateService.save(new State(mVideo, 0));
-                            PlaybackPresenter.instance(getContext()).openVideo(mVideo);
+                            VideoStateController.openFromStart(PlaybackPresenter.instance(getContext()), mVideo);
                             mDialogPresenter.closeDialog();
                         }
                 ));
@@ -1000,9 +1004,8 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
 
         MainUIData mainUIData = MainUIData.instance(getContext());
 
-        mIsOpenChannelUploadsButtonEnabled = true;
         mIsOpenPlaylistButtonEnabled = true;
-        mIsReturnToBackgroundVideoEnabled = true;
+        mIsReturnToBackgroundVideoEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_EXIT_FROM_PIP);
         mIsOpenChannelButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_OPEN_CHANNEL);
         mIsAddToRecentPlaylistButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_RECENT_PLAYLIST);
         mIsAddToPlaybackQueueButtonEnabled = mainUIData.isMenuItemEnabled(MainUIData.MENU_ITEM_ADD_TO_QUEUE);

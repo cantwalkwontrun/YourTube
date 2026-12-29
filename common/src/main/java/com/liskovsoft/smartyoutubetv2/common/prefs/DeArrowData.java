@@ -9,7 +9,7 @@ public class DeArrowData extends DataSaverBase {
     private final Context app;
 
     private DeArrowData(Context context) {
-        super(context);
+        super(context, true);
         app = context.getApplicationContext();
     }
 

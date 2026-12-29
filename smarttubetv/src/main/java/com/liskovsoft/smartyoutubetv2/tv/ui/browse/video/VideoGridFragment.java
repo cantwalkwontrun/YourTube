@@ -1,12 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
 import android.os.Bundle;
-import android.widget.Toast;
 import androidx.annotation.Nullable;
-import androidx.leanback.widget.OnItemViewSelectedListener;
-import androidx.leanback.widget.Presenter;
-import androidx.leanback.widget.Row;
-import androidx.leanback.widget.RowPresenter;
 import androidx.leanback.widget.VerticalGridPresenter;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
@@ -22,7 +17,6 @@ import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomVerticalGridPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
-import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
@@ -60,7 +54,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
         setupAdapter();
         setupEventListeners();
-        applyPendingUpdates();
+        GridFragmentHelper.applyPendingUpdates(this, mPendingUpdates);
 
         if (getMainFragmentAdapter().getFragmentHost() != null) {
             getMainFragmentAdapter().getFragmentHost().notifyDataReady(getMainFragmentAdapter());
@@ -72,20 +66,17 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
     }
 
     private void setupEventListeners() {
-        setOnItemViewClickedListener(new ItemViewClickedListener());
-        setOnItemViewSelectedListener(new ItemViewSelectedListener());
-        mCardPresenter.setOnItemViewLongPressedListener(new ItemViewLongPressedListener());
-    }
-
-    private void applyPendingUpdates() {
-        // prevent modification within update method
-        List<VideoGroup> copyArray = new ArrayList<>(mPendingUpdates);
-
-        mPendingUpdates.clear();
-
-        for (VideoGroup group : copyArray) {
-            update(group);
-        }
+        VideoGridActions actions = new VideoGridActions(mMainPresenter);
+        setOnItemViewClickedListener(actions);
+        setOnItemViewSelectedListener((holder, item, rowHolder, row) -> {
+            if (!(item instanceof Video)) return;
+            Video video = (Video) item;
+            mBackgroundManager.setBackgroundFrom(video);
+            mMainPresenter.onVideoItemSelected(video);
+            int threshold = ViewUtil.GRID_SCROLL_CONTINUE_NUM * (isShorts() ? 2 : 1);
+            actions.checkScrollEnd(mGridAdapter, video, threshold);
+        });
+        mCardPresenter.setOnItemViewLongPressedListener(actions);
     }
 
     private void setupAdapter() {
@@ -197,7 +188,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         setPosition(mSelectedItemIndex);
         selectItem(mSelectedItem);
 
-        if ((mSelectedItemIndex == -1 && mSelectedItem == null) || mGridAdapter == null || mGridAdapter.size() > RESTORE_MAX_SIZE) {
+        if ((mSelectedItemIndex == -1 && mSelectedItem == null) || mGridAdapter == null || mGridAdapter.isEmpty() || mGridAdapter.size() > RESTORE_MAX_SIZE) {
             LoadingManager.showLoading(getContext(), false);
             return;
         }
@@ -206,7 +197,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         if (mMainPresenter.hasPendingActions()) {
             TickleManager.instance().runTask(mRestoreTask, 500);
         } else {
-            mMainPresenter.onScrollEnd((Video) mGridAdapter.get(mGridAdapter.size() - 1));
+            VideoGridActions.requestNextPage(mMainPresenter, mGridAdapter);
         }
 
         // Run after all rx handlers
@@ -248,52 +239,5 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
     private MainUIData getMainUIData() {
         return MainUIData.instance(getContext());
-    }
-
-    private final class ItemViewLongPressedListener implements OnItemLongPressedListener {
-        @Override
-        public void onItemLongPressed(Presenter.ViewHolder itemViewHolder, Object item) {
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemLongClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewClickedListener implements androidx.leanback.widget.OnItemViewClickedListener {
-        @Override
-        public void onItemClicked(Presenter.ViewHolder itemViewHolder, Object item,
-                                  RowPresenter.ViewHolder rowViewHolder, Row row) {
-
-            if (item instanceof Video) {
-                mMainPresenter.onVideoItemClicked((Video) item);
-            } else {
-                Toast.makeText(getActivity(), item.toString(), Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private final class ItemViewSelectedListener implements OnItemViewSelectedListener {
-        @Override
-        public void onItemSelected(Presenter.ViewHolder itemViewHolder, Object item,
-                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
-            if (item instanceof Video) {
-                mBackgroundManager.setBackgroundFrom((Video) item);
-
-                mMainPresenter.onVideoItemSelected((Video) item);
-
-                checkScrollEnd((Video) item);
-            }
-        }
-
-        private void checkScrollEnd(Video item) {
-            int size = mGridAdapter.size();
-            int index = mGridAdapter.indexOf(item);
-
-            if (index > (size - (isShorts() ? ViewUtil.GRID_SCROLL_CONTINUE_NUM * 2 : ViewUtil.GRID_SCROLL_CONTINUE_NUM))) {
-                mMainPresenter.onScrollEnd((Video) mGridAdapter.get(size - 1));
-            }
-        }
     }
 }

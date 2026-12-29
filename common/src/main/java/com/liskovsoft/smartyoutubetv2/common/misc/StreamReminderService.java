@@ -4,8 +4,8 @@ import android.content.Context;
 import android.util.Pair;
 
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
-import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
+import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.rx.RxHelper;
@@ -31,16 +31,15 @@ public class StreamReminderService implements TickleListener {
     private final GeneralData mGeneralData;
     private Disposable mReminderAction;
 
-    private StreamReminderService(Context context) {
-        ServiceManager service = YouTubeServiceManager.instance();
-        mMediaItemService = service.getMediaItemService();
+    StreamReminderService(Context context, MediaItemService mediaItemService) {
+        mMediaItemService = mediaItemService;
         mContext = context.getApplicationContext();
         mGeneralData = GeneralData.instance(context);
     }
 
     public static StreamReminderService instance(Context context) {
         if (sInstance == null) {
-            sInstance = new StreamReminderService(context);
+            sInstance = new StreamReminderService(context, YouTubeServiceManager.instance().getMediaItemService());
         }
 
         return sInstance;
@@ -58,7 +57,8 @@ public class StreamReminderService implements TickleListener {
         if (mGeneralData.containsPendingStream(video)) {
             mGeneralData.removePendingStream(video);
         } else {
-            mGeneralData.addPendingStream(video);
+            // Re-enabling a reminder from the same card must create a distinct registration.
+            mGeneralData.addPendingStream(Video.from(video));
         }
 
         startStop();
@@ -66,6 +66,8 @@ public class StreamReminderService implements TickleListener {
 
     public void startStop() {
         if (mGeneralData.getPendingStreams().isEmpty()) {
+            RxHelper.disposeActions(mReminderAction);
+            mReminderAction = null;
             TickleManager.instance().removeListener(this);
             sInstance = null;
         } else {
@@ -93,8 +95,12 @@ public class StreamReminderService implements TickleListener {
 
     private void processMetadata(Pair<Video, MediaItemFormatInfo> metadata) {
         Video origin = metadata.first;
+        // Other reminders can keep the poll alive after this registration was removed.
+        if (origin.videoId == null || !Helpers.containsIf(mGeneralData.getPendingStreams(), item -> item == origin)) {
+            return;
+        }
         MediaItemFormatInfo formatInfo = metadata.second;
-        if (formatInfo.containsMedia() && formatInfo.getVideoId() != null) {
+        if (formatInfo.containsMedia() && origin.videoId.equals(formatInfo.getVideoId())) {
             Video video = new Video();
             video.title = formatInfo.getTitle();
             video.videoId = formatInfo.getVideoId();

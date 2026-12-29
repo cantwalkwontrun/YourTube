@@ -9,6 +9,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -76,6 +77,7 @@ final class SettingsPages implements AppDialogView {
         revision++;
         stack.push(new Page(name,groups,id,expanded,panel,match));
         changePage("","");
+        if (panel.active()) YourTubeMotion.page(panel.scroll,panel.ui.px(22));
     }
     private void changePage(String query,String selection) {
         panel.query=query;
@@ -224,6 +226,7 @@ final class SettingsPages implements AppDialogView {
         revision++;
         Page old=stack.pop();
         changePage(old.parentFilter,old.parentRow);
+        if (panel.active()) YourTubeMotion.page(panel.scroll,-panel.ui.px(22));
     }
     @Override public boolean canGoBack() { return stack.size()>1; }
     @Override public void clearBackstack() {

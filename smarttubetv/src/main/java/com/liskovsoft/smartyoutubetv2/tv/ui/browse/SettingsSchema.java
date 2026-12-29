@@ -8,6 +8,9 @@ final class SettingsSchema {
     static final String[] PLAYBACK={"Keep playing · Compact bar","Pause on Home","Pause on clock or screensaver"};
     static final String[] GRIDS={"Automatic","Up to 2 across","Up to 3 across","Up to 4 across","Up to 5 across"};
     static final String MENU="Next,Last,Later,Save,Channel,Queue,Sponsor,Original,Options";
+    private static final String PREVIOUS_MENU="Next,Last,Save,Later,Channel,Queue,Sponsor,Original,Options";
+    // Only an intentional return to the old default needs a new format.
+    static int menuVersion(String order){return PREVIOUS_MENU.equals(order)?4:3;}
     private static final String[] BOOL={"watched","fresh","shorts","live","upcoming","search","subscriptions","voice","markers"};
     private static final String[] DISPLAY={"layout","panel","tile","text","margin"};
     private static final int[] MAX={3,2,2,3,4};
@@ -25,7 +28,7 @@ final class SettingsSchema {
                 && !Arrays.asList(order.split(",")).contains("Save"))
             order=order.replace("Later","Later,Save");
         // Upgrade only the former default. Custom shortcut order belongs to the user.
-        return order.equals("Next,Last,Save,Later,Channel,Queue,Sponsor,Original,Options") ? MENU : order;
+        return value.optInt("menuVersion",0)<4 && order.equals(PREVIOUS_MENU) ? MENU : order;
     }
 
     static boolean validMenu(String order) {
@@ -94,8 +97,9 @@ final class SettingsSchema {
         require(value.get("menu") instanceof String && validMenu(value.getString("menu")));
         require(value.has("menuVersion")==value.has("timeoutSeconds"));
         require(value.has("mini")!=value.has("timeoutSeconds"));
-        if (value.has("menuVersion")) integer(value,"menuVersion",2,3);
-        value.put("menu",menu(value)).put("menuVersion",3);
+        if (value.has("menuVersion")) integer(value,"menuVersion",2,4);
+        String order=menu(value);
+        value.put("menu",order).put("menuVersion",menuVersion(order));
 
         // v1 predates display preferences. Only complete v1 or complete player schemas are valid.
         boolean display=value.has("timeout") || value.has("timeoutSeconds");

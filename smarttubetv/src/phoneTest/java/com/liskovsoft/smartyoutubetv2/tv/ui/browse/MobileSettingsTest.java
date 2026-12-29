@@ -86,14 +86,98 @@ public class MobileSettingsTest {
         }
         assertEquals(12,icons.size());
     }
-    @Test public void groupsSearchAndBack() throws Exception {
+    private MobileSettingsPages openSettings() throws Exception {
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);
         PhoneScreen screen=ctor.newInstance(host);
         Method open=PhoneScreen.class.getDeclaredMethod("settings");
         open.setAccessible(true);open.invoke(screen);
-        MobileSettingsPages pages=(MobileSettingsPages)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        return (MobileSettingsPages)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    }
+    private TextView settingText(View root,String name){
+        java.util.ArrayList<View> matches=new java.util.ArrayList<>();
+        root.findViewsWithText(matches,name,View.FIND_VIEWS_WITH_TEXT);
+        for(View item:matches)if(item instanceof TextView && name.contentEquals(((TextView)item).getText()))
+            return (TextView)item;
+        throw new AssertionError("Missing setting "+name);
+    }
+    @Test public void videoMenuEntryOpensActionsWithoutAnnouncingASwitch() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        try{
+            View root=pages.getWindow().getDecorView();
+            root.findViewWithTag("Video menu").performClick();
+            View row=(View)settingText(root,"Play next").getParent();
+            assertFalse(row.createAccessibilityNodeInfo().isCheckable());
+            assertTrue(row.performClick());
+            Dialog actions=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertNotSame(pages,actions);
+            try{
+                settingText(actions.getWindow().getDecorView(),"Choose submenu");
+            }finally{actions.dismiss();}
+        }finally{pages.dismiss();}
+    }
+    @Test public void appearanceUpdatesSettingsTextAndHintImmediately() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        try{
+            View root=pages.getWindow().getDecorView();
+            TextView launch=root.findViewWithTag("Appearance and accessibility");
+            float rowSize=launch.getTextSize();
+            EditText filter=search(root);
+            int hintColor=filter.getCurrentHintTextColor();
+            filter.setText("appearance");
+            launch.performClick();
+            String hint="Compact feed, text size, contrast and motion";
+            int initialColor=settingText(root,hint).getCurrentTextColor();
+            float initialSize=settingText(root,"Larger text").getTextSize();
+            ((View)settingText(root,"Larger text").getParent()).performClick();
+            assertTrue(settingText(root,"Larger text").getTextSize()>initialSize);
+            assertEquals(initialColor,settingText(root,hint).getCurrentTextColor());
+            ((View)settingText(root,"High contrast").getParent()).performClick();
+            assertNotEquals(initialColor,settingText(root,hint).getCurrentTextColor());
+            assertEquals(android.graphics.Color.WHITE,settingText(root,hint).getCurrentTextColor());
+            assertTrue(settingText(root,"Larger text").getTextSize()>initialSize);
+            pages.onBackPressed();
+            assertSame(launch,root.findViewWithTag("Appearance and accessibility"));
+            assertEquals("appearance",search(root).getText().toString());
+            assertTrue(launch.getTextSize()>rowSize);
+            assertEquals(android.graphics.Color.WHITE,filter.getCurrentHintTextColor());
+            filter.setText("zzzzzz");
+            assertEquals(android.graphics.Color.WHITE,settingText(root,"No matching settings").getCurrentTextColor());
+            filter.setText("");
+            launch.performClick();
+            ((View)settingText(root,"High contrast").getParent()).performClick();
+            ((View)settingText(root,"Larger text").getParent()).performClick();
+            pages.onBackPressed();
+            assertEquals(rowSize,launch.getTextSize(),.01f);
+            assertEquals(hintColor,filter.getCurrentHintTextColor());
+            filter.setText("zzzzzz");
+            assertNotEquals(android.graphics.Color.WHITE,settingText(root,"No matching settings").getCurrentTextColor());
+        }finally{pages.dismiss();}
+    }
+    @Test public void keyboardFocusFollowsToggleAndReturnsToLaunchingRow() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        try{
+            View root=pages.getWindow().getDecorView();
+            View launch=root.findViewWithTag("Appearance and accessibility");
+            assertTrue(launch.requestFocusFromTouch());
+            launch.performClick();
+            View row=(View)settingText(root,"Show watch progress").getParent();
+            assertTrue(row.requestFocusFromTouch());
+            assertTrue(row.createAccessibilityNodeInfo().isCheckable());
+            boolean checked=row.createAccessibilityNodeInfo().isChecked();
+            row.performClick();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            View updated=(View)settingText(root,"Show watch progress").getParent();
+            assertNotEquals(checked,updated.createAccessibilityNodeInfo().isChecked());
+            assertSame(updated,root.findFocus());
+            pages.onBackPressed();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertSame(launch,root.findFocus());
+        }finally{pages.dismiss();}
+    }
+    @Test public void groupsSearchAndBack() throws Exception {
+        MobileSettingsPages pages=openSettings();
         try{
             View root=pages.getWindow().getDecorView();
             for(String[] group:MobileSettingsPages.GROUPS)for(int i=1;i<group.length;i++){

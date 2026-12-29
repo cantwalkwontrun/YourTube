@@ -78,10 +78,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public boolean loadHomePage(VideoGroup group) {
-        if (!isHomeSection() || getView()==null || group==null ||
-                !homePages.reserve(group,group.getNextPageKey())) return false;
-        continueGroup(group,false);
-        return true;
+        return isHomeSection() && continueGroup(group, false);
     }
 
     public void retryHomePage(List<VideoGroup> rows) {
@@ -339,10 +336,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // A previously selected boot destination may have been hidden in Settings.
         mBootSectionIndex = 0;
-        if (getSidebarService().isSectionPinned(MediaGroup.TYPE_MUSIC) &&
-                !getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
-            bootSectionId = MediaGroup.TYPE_MUSIC;
-        }
 
         int index = 0;
 
@@ -374,13 +367,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         initPinnedSections();
         initPinnedCallbacks();
         initPasswordSection();
-    }
-
-    private void sortSections() {
-        // NOTE: Comparator.comparingInt API >= 24
-        Collections.sort(mSections, (o1, o2) -> {
-            return getSidebarService().getSectionIndex(o1.getId()) - getSidebarService().getSectionIndex(o2.getId());
-        });
     }
 
     public void updateChannelSorting() {
@@ -865,24 +851,26 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         continueGroup(group, true);
     }
 
-    private void continueGroup(VideoGroup group, boolean showLoading) {
+    private boolean continueGroup(VideoGroup group, boolean showLoading) {
         if (getView() == null) {
             Log.e(TAG, "Can't continue group. The view is null.");
-            return;
+            return false;
         }
 
         if (group == null) {
             Log.e(TAG, "Can't continue group. The group is null.");
-            return;
+            return false;
         }
 
         if (getCurrentSection() != null && mLocalGridMappings.containsKey(getCurrentSection().getId())) {
             Log.d(TAG, "Local grid section doesn't assume a continuation...");
-            return;
+            return false;
         }
 
+        // Library selection, Down and automatic grid filling can all request the same page.
         long generation = homePages.generation();
-        String page = isHomeSection() ? group.getNextPageKey() : null;
+        String page = group.getNextPageKey();
+        if (!homePages.reserve(group, page)) return false;
         Log.d(TAG, "continueGroup: start continue group: " + group.getTitle());
 
         // Small amount of items == small load time. Loading bar are useless?
@@ -900,7 +888,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         //    continuation = getContentService().continueGroupObserve(mediaGroup);
         //}
 
-        if (page!=null) {
+        if (isHomeSection()) {
             // A repeated cursor ends the feed. Only fetch failures should release a reservation.
             continuation = RxHelper.create(emitter -> {
                 MediaGroup more = getContentService().continueFeed(mediaGroup);
@@ -927,8 +915,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             continueGroupIfNeeded(videoGroup, showLoading);
                         },
                         error -> {
-                            if (!homePages.current(generation)) return;
-                            if (page!=null) homePages.retry(group,page);
+                            if (!homePages.retry(generation, group, page)) return;
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
                             if (getView() != null) {
                                 getView().showProgressBar(false);
@@ -942,6 +929,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 );
 
         mActions.add(continueAction);
+        return true;
     }
 
     private void authCheck(boolean check, Runnable callback) {
@@ -1006,6 +994,18 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private boolean belongsToChannelUploads(Video item) {
         return item.belongsToChannelUploads() && !item.hasVideo();
+    }
+
+    public List<BrowseSection> getBootSections() {
+        List<BrowseSection> visible = new ArrayList<>();
+        for (BrowseSection section : mSections) {
+            // A shortcut can make an unpinned section visible for this visit only.
+            if (section.isEnabled() && getSidebarService().isSectionPinned(section.getId()) &&
+                    section.getTitle() != null && !section.getTitle().trim().isEmpty()) {
+                visible.add(section);
+            }
+        }
+        return visible;
     }
 
     @Nullable
@@ -1086,14 +1086,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         return result != null ? result : previousSection;
-    }
-
-    private int moveToTopIfNeeded(MediaGroup mediaGroup) {
-        if (mediaGroup == null) {
-            return -1;
-        }
-
-        return Helpers.equalsAny(mediaGroup.getTitle(), getContext().getString(R.string.trending_row_name)) ? 0 : -1;
     }
 
     private Observable<MediaGroup> createPinnedGridAction(Video item) {
@@ -1286,7 +1278,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 }
 
-/** Continuations append to the same VideoGroup, so deduplicate by row and token. */
+/** Home and library continuations append to the same VideoGroup, so deduplicate by row and token. */
 final class HomePageRequests {
     private final Map<Object, java.util.Set<String>> seen=new java.util.IdentityHashMap<>();
 
@@ -1308,8 +1300,10 @@ final class HomePageRequests {
         return true;
     }
 
-    void retry(Object row,String token) {
-        if (seen.containsKey(row) && seen.get(row).remove(token)) failed.put(row,token);
+    boolean retry(long request,Object row,String token) {
+        if (!current(request) || !seen.containsKey(row) || !seen.get(row).remove(token)) return false;
+        failed.put(row,token);
+        return true;
     }
 
     private long generation;

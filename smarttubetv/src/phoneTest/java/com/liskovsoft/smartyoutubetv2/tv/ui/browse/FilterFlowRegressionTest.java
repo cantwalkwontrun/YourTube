@@ -19,6 +19,7 @@ public class FilterFlowRegressionTest {
     Activity host;PhoneScreen screen;ViewGroup feed;
     @Before public void init()throws Exception{
         host=Robolectric.buildActivity(Activity.class).get();host.getWindow().setContentView(new FrameLayout(host));
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);screen=ctor.newInstance(host);feed=(ViewGroup)field("feed");
     }
@@ -63,6 +64,70 @@ public class FilterFlowRegressionTest {
     }
 
     @Test @SuppressWarnings("unchecked")
+    public void syncedFilterWhileHomeIsLoadingAppliesToFirstShelf() throws Exception {
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
+        Field page=PhoneScreen.class.getDeclaredField("page");
+        page.setAccessible(true);page.setInt(screen,0);
+        ((PhonePages)field("pages")).visit(0,"");
+        FeedOptions options=(FeedOptions)field("options");
+        options.f.shorts=false;
+        assertTrue(options.save(host));
+        Method poll=PhoneScreen.class.getDeclaredMethod("refreshFiltersIfChanged");
+        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
+        poll.setAccessible(true);render.setAccessible(true);
+        poll.invoke(screen);
+
+        FeedOptions external=new FeedOptions(host);
+        external.f.shorts=true;
+        assertTrue(external.save(host));
+        poll.invoke(screen);
+        Video hidden=sample(1),visible=sample(2);
+        hidden.isShorts=true;
+        ((List<Video>)field("videos")).addAll(Arrays.asList(hidden,visible));
+        render.invoke(screen);
+        assertEquals(Collections.singletonList(visible),field("visibleFeed"));
+        View first=feed.getChildAt(0);
+        poll.invoke(screen);
+        assertSame(first,feed.getChildAt(0));
+        assertEquals(Collections.singletonList(visible),field("visibleFeed"));
+    }
+
+    private MediaGroup shelf(Video video){
+        return (MediaGroup)Proxy.newProxyInstance(MediaGroup.class.getClassLoader(),new Class[]{MediaGroup.class},(o,m,a)->
+                "getMediaItems".equals(m.getName())?Collections.singletonList(
+                    com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(video)):null);
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    public void cachedHomeWaitsForFirstEligibleShelfBeforeReplacingOldResults() throws Exception {
+        org.robolectric.util.ReflectionHelpers.setField(screen,"page",0);
+        ((PhonePages)field("pages")).visit(0,"");
+        ((FeedOptions)field("options")).f.shorts=true;
+        List<Video> raw=(List<Video>)field("videos");
+        raw.add(sample(1));
+        Video hidden=sample(2),visible=sample(3);
+        hidden.isShorts=true;
+        Method load=PhoneScreen.class.getDeclaredMethod("loadFeed",io.reactivex.Observable.class,boolean.class);
+        load.setAccessible(true);
+        io.reactivex.subjects.PublishSubject<List<MediaGroup>> refresh=io.reactivex.subjects.PublishSubject.create();
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
+                io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
+        try{
+            io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->io.reactivex.schedulers.Schedulers.trampoline());
+            load.invoke(screen,refresh,true);
+        }finally{io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);}
+        try{
+            refresh.onNext(Collections.singletonList(shelf(hidden)));
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(sample(1).videoId,raw.get(0).videoId);
+            refresh.onNext(Collections.singletonList(shelf(visible)));
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(visible.videoId,raw.get(0).videoId);
+            assertEquals(1,raw.size());
+        }finally{((io.reactivex.disposables.Disposable)field("loading")).dispose();}
+    }
+
+    @Test @SuppressWarnings("unchecked")
     public void filteredHomeContinuesUntilFirstVisibleCard() throws Exception {
         com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Field page=PhoneScreen.class.getDeclaredField("page");
@@ -75,7 +140,7 @@ public class FilterFlowRegressionTest {
         raw.add(hidden);
         Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
         render.setAccessible(true);render.invoke(screen);
-        Method needsPage=PhoneScreen.class.getDeclaredMethod("needsHomePage");
+        Method needsPage=PhoneScreen.class.getDeclaredMethod("needsNextPage");
         needsPage.setAccessible(true);
         assertEquals(false,needsPage.invoke(screen));
         MediaGroup shelf=(MediaGroup)Proxy.newProxyInstance(MediaGroup.class.getClassLoader(),
@@ -90,12 +155,41 @@ public class FilterFlowRegressionTest {
         match.videoId="fixture-2";
         raw.add(match);
         ((List<Video>)field("visibleFeed")).add(match);
-        Method append=PhoneScreen.class.getDeclaredMethod("appendHomeCards");
+        Method append=PhoneScreen.class.getDeclaredMethod("appendCards");
         append.setAccessible(true);append.invoke(screen);
         assertEquals(false,field("first"));
         assertEquals(1,feed.getChildCount());
         assertEquals(match.videoId,feed.getChildAt(0).getTag());
         assertEquals(2,raw.size());
+    }
+
+    @Test public void repeatedShelfScansOldRowsOnlyOnceAndReplacesOnlyHiddenCopies() throws Exception {
+        class CountingList extends ArrayList<Video>{
+            int reads;
+            @Override public Video get(int index){reads++;return super.get(index);}
+        }
+        CountingList rows=new CountingList();
+        Set<String> ids=new HashSet<>();
+        for(int i=0;i<500;i++){
+            Video video=sample(i);
+            video.isShorts=i==470 || i==490;
+            ids.add(video.videoId);
+            rows.add(video);
+        }
+        FeedOptions options=(FeedOptions)field("options");
+        options.f.shorts=true;
+        PhoneFeed.Merge merge=new PhoneFeed.Merge(rows,ids,options);
+        for(int i=499;i>=460;i--)merge.add(sample(i));
+        Video newShort=sample(500);
+        newShort.isShorts=true;
+        merge.add(newShort);
+        merge.add(sample(500));
+        assertTrue("Single index pass and one lookup per duplicate",rows.reads<=541);
+        assertEquals(Arrays.asList(470,490),new ArrayList<>(merge.replaced.keySet()));
+        assertEquals(501,rows.size());
+        assertFalse(rows.get(470).isShorts);
+        assertFalse(rows.get(500).isShorts);
+        assertEquals(501,ids.size());
     }
 
     @Test public void allFilteredDoesNotDropRawPage() throws Exception {

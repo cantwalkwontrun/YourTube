@@ -31,11 +31,16 @@ public class AudioClockTest {
     public static class Speaker extends ShadowAudioTrack {
         static int head;
         static long timestamp;
+        static boolean timestampAvailable;
+        static boolean staleTimestamp;
+        static int polls;
         @Implementation public int getPlayState() { return AudioTrack.PLAYSTATE_PLAYING; }
         @Implementation public int getPlaybackHeadPosition() { return head; }
         @Implementation public boolean getTimestamp(AudioTimestamp out) {
+            polls++;
+            if (!timestampAvailable) return false;
             out.framePosition = timestamp;
-            out.nanoTime = System.nanoTime();
+            out.nanoTime = System.nanoTime() - (staleTimestamp ? 2_000_000_000L : 0L);
             return true;
         }
     }
@@ -46,6 +51,9 @@ public class AudioClockTest {
     @Before public void setup() throws Exception {
         Speaker.head = 0;
         Speaker.timestamp = 0;
+        Speaker.timestampAvailable = true;
+        Speaker.staleTimestamp = false;
+        Speaker.polls = 0;
         sink = new DefaultAudioSink(null, new AudioProcessor[0]);
         sink.configure(C.ENCODING_PCM_16BIT, 2, 48000, 4096, null, 0, 0);
         sink.handleBuffer(ByteBuffer.allocateDirect(0), 0);
@@ -204,6 +212,100 @@ public class AudioClockTest {
         ReflectionHelpers.setField(poller,"lastTimestampSampleTimeUs",System.nanoTime()/1000 - 350_000L);
         long position=ReflectionHelpers.callInstanceMethod(tracker,"getCurrentPositionUs",from(boolean.class,false));
         assertTrue("Advanced beyond stopped head: "+position,position<=1_040_000);
+    }
+
+    @Test public void lateSpeakerTimestampsRecoverWithoutASeekOrPause() {
+        startWithoutTimestamp();
+        Speaker.timestampAvailable = true;
+        long rendered = sample(1110, 930, 600);
+        rendered = Math.max(rendered, sample(1150, 970, 40));
+        long corrected = sample(1190, 1010, 40);
+        assertEquals(1_010_000, corrected, 10_000);
+        assertTrue(advancing());
+        // The renderer never walks backwards. The picture should catch up after one output delay.
+        rendered = Math.max(rendered, corrected);
+        assertEquals(1_210_000, Math.max(rendered, sample(1390, 1210, 200)), 10_000);
+    }
+
+    @Test public void staleCachedStartupStampAlsoBacksOff() {
+        Speaker.staleTimestamp = true;
+        ReflectionHelpers.setField(poller, "initializeSystemTimeUs", System.nanoTime()/1000 - 600_000L);
+        sample(510, 0, 510);
+        sample(550, 0, 40);
+        assertFalse(advancing());
+        assertEquals(1, Speaker.polls);
+    }
+
+    @Test public void extraStartupPollsDoNotDelayOriginalTenSecondCheck() {
+        startWithoutTimestamp();
+        long start=ReflectionHelpers.getField(poller,"lastTimestampSampleTimeUs");
+        for (int i=1;i<=8;i++) {
+            ReflectionHelpers.callInstanceMethod(poller,"maybePollTimestamp",from(long.class,start+i*550_000L));
+        }
+        int polls=Speaker.polls;
+        Speaker.timestampAvailable=true;
+        ReflectionHelpers.callInstanceMethod(poller,"maybePollTimestamp",from(long.class,start+10_000_000L));
+        assertEquals(polls+1,Speaker.polls);
+    }
+
+    @Test public void unsupportedRoutesReturnToSlowDiscovery() {
+        startWithoutTimestamp();
+        for (int i = 1; i <= 10; i++) sample(510 + i * 600, 0, 600);
+        assertTrue(Speaker.polls > 1 && Speaker.polls <= 10);
+        int polls = Speaker.polls;
+        sample(8_000, 0, 1400);
+        assertEquals(polls, Speaker.polls);
+        sample(17_000, 0, 11_000);
+        assertEquals(polls + 1, Speaker.polls);
+    }
+
+    public static int speakerLatencyMs() { return 201; } // 180 ms plus a 4096 byte audio buffer.
+
+    private long driverSample(int head, int stamp) {
+        ReflectionHelpers.setField(tracker, "lastLatencySampleTimeUs", System.nanoTime() / 1000 - 600_000L);
+        return sample(head, stamp, 600);
+    }
+
+    @Test public void prematureZeroDelayYieldsToTwoHardwareConfirmedStartupSamples() throws Exception {
+        sample(20, 20, 10);
+        sample(60, 60, 40);
+        ReflectionHelpers.setField(tracker, "getLatencyMethod", AudioClockTest.class.getMethod("speakerLatencyMs"));
+        assertEquals(660_000, driverSample(660, 480), 10_000);
+        assertEquals(1_080_000, driverSample(1260, 1080), 10_000);
+        assertEquals(1_680_000, driverSample(1860, 1680), 10_000);
+    }
+
+    @Test public void startupOffsetWithoutIndependentEvidenceCannotMoveAConfirmedClock() {
+        sample(20, 20, 10);
+        sample(60, 60, 40);
+        sample(660, 480, 600);
+        assertEquals(1_260_000, sample(1260, 1080, 600), 10_000);
+    }
+
+    @Test public void isolatedOrLateDriverAgreementCannotOverrideEstablishedClock() throws Exception {
+        sample(20, 20, 10);
+        sample(60, 60, 40);
+        sample(660, 480, 600);
+        ReflectionHelpers.setField(tracker, "getLatencyMethod", AudioClockTest.class.getMethod("speakerLatencyMs"));
+        assertEquals(1_260_000, driverSample(1260, 1080), 10_000);
+        assertEquals(10_000_000, driverSample(10_000, 9820), 10_000);
+        assertEquals(10_600_000, driverSample(10_600, 10420), 10_000);
+    }
+
+    @Test public void unavailableTimestampsDoNotTriggerPerFramePolling() {
+        startWithoutTimestamp();
+        for (int i = 1; i <= 6; i++) {
+            sample(510 + i * 50, 0, i * 50);
+        }
+        assertEquals(1, Speaker.polls);
+        assertFalse(advancing());
+    }
+
+    private void startWithoutTimestamp() {
+        Speaker.timestampAvailable = false;
+        ReflectionHelpers.setField(poller, "initializeSystemTimeUs", System.nanoTime()/1000 - 600_000L);
+        sample(510, 0, 510);
+        assertFalse(advancing());
     }
 
     @Test public void earlyStartupReadingCannotPinTheDelayForTheRestOfTheVideo() {

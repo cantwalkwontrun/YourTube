@@ -23,6 +23,10 @@ public class PhoneDownloadsTest {
         assertTrue(empty.offlineSegments.isEmpty());
         data.remove("duration");
         assertEquals(-1L,PhoneDownloads.restoreVideo("abcdefghijk","test",data).getDurationMs());
+        data.put("badge","1:10:00");
+        assertEquals(4_200_000L,PhoneDownloads.restoreVideo("abcdefghijk","test",data).getDurationMs());
+        data.put("duration",120000L);
+        assertEquals(120000L,PhoneDownloads.restoreVideo("abcdefghijk","test",data).getDurationMs());
     }
 
     @Test public void audioLanguageAndOriginalTakePriorityOverItag(){
@@ -154,6 +158,22 @@ public class PhoneDownloadsTest {
         assertFalse(PhoneDownloads.discoverMore(found,0,360));
         assertFalse(PhoneDownloads.discoverMore(found,0,0));
     }
+    @Test public void fixedQualityKeepsLookingPastTwoHigherResolutions(){
+        HashSet<Integer> found=new HashSet<>(Arrays.asList(1080,720));
+        assertFalse(PhoneDownloads.discoverMore(found,0,0,false));
+        assertTrue(PhoneDownloads.discoverMore(found,0,144,false));
+        assertTrue(PhoneDownloads.discoverMore(found,1080,144,false));
+        found.add(144);
+        assertFalse(PhoneDownloads.discoverMore(found,0,144,false));
+    }
+    @Test public void meteredCapAllowsLowerAutomaticQualityButPausesExactChoice(){
+        HashSet<Integer> found=new HashSet<>(Arrays.asList(1080,720));
+        assertTrue(PhoneDownloads.discoverMore(found,360,720,false));
+        assertFalse(PhoneDownloads.discoverMore(found,360,720,true));
+        assertFalse(PhoneDownloads.discoverMore(found,-1,720,false));
+        found.add(360);
+        assertFalse(PhoneDownloads.discoverMore(found,360,720,false));
+    }
     @Test public void portraitUsesProviderResolutionOrShortSide(){
         assertEquals(720,PhoneDownloads.quality("720p60",720,1280));
         assertEquals(720,PhoneDownloads.quality("720p",1280,720));
@@ -252,6 +272,18 @@ public class PhoneDownloadsTest {
         }
     }
 
+    @Test public void unreadableLibraryIsNotReportedAsEmpty()throws Exception{
+        File dir=temp.newFolder("empty-library");
+        assertTrue(PhoneDownloads.orderedIds(dir).isEmpty());
+        File unavailable=new File(dir.getPath()){
+            @Override public File[] listFiles(java.io.FileFilter filter){return null;}
+        };
+        try{
+            PhoneDownloads.orderedIds(unavailable);
+            fail("The UI needs a failure to offer retry");
+        }catch(java.io.IOException expected){assertNotNull(expected.getMessage());}
+    }
+
     @Test public void sortingCompletedDownloadsPreservesDragOrderAndExcludesPartialFiles()throws Exception{
         File dir=temp.newFolder("download-library");
         Video a=Video.from("aaaaaaaaaaa"),b=Video.from("bbbbbbbbbbb");
@@ -269,6 +301,8 @@ public class PhoneDownloadsTest {
         java.util.List<Video> custom=Arrays.asList(a,b);
         PhoneDownloads.Page page=new PhoneDownloads.Page(dir,custom,PhoneDownloads.Order.MANUAL);
         assertEquals(70L,page.used);
+        assertEquals(new File(dir,a.videoId+".mp4"),page.thumbnailSource(a));
+        assertNull(page.thumbnailSource(Video.from("ccccccccccc")));
         assertEquals(Long.valueOf(20L),page.sizes.get(a.videoId));
         assertEquals(custom,page.rows);
         assertEquals(custom,new PhoneDownloads.Page(dir,Arrays.asList(b,a),PhoneDownloads.Order.OLDEST).rows);

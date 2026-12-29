@@ -182,6 +182,22 @@ public class Playlist {
             clearPosition();
         }
     }
+
+    public interface DownloadUpdate { void apply(Video row); }
+
+    /** Refresh metadata for every copy of a download, including the parked stream queue. */
+    public void forEachDownload(String owner, String id, DownloadUpdate update) {
+        if (owner == null || id == null || update == null) return;
+        updateDownloads(mPlaylist, owner, id, update);
+        if (streaming != null) updateDownloads(streaming, owner, id, update);
+    }
+
+    private static void updateDownloads(List<Video> rows, String owner, String id, DownloadUpdate update) {
+        for (Video row : rows) {
+            if (row.playDownload && owner.equals(row.downloadOwner) && id.equals(row.videoId)) update.apply(row);
+        }
+    }
+
     private interface DeletedRow { boolean matches(Video row); }
 
     /** Apply the file worker's result on the main thread, including a parked queue. */
@@ -339,8 +355,12 @@ public class Playlist {
         if (occurrence >= 0) {
             mPlaylist.remove(start + occurrence);
         } else {
-            for (int i = mPlaylist.size() - 1; i >= start; i--) {
-                if (sameId(video, mPlaylist.get(i))) mPlaylist.remove(i);
+            // Move only the first match for a fresh browse card so later repeats stay queued.
+            for (int i = start; i < mPlaylist.size(); i++) {
+                if (sameId(video, mPlaylist.get(i))) {
+                    mPlaylist.remove(i);
+                    break;
+                }
             }
         }
         // A browse card may still be referenced in history. Keep the newly queued

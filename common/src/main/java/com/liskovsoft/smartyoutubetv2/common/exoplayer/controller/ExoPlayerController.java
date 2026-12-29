@@ -1,7 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.exoplayer.controller;
 
 import android.content.Context;
-import android.os.Build;
 import android.os.Build.VERSION;
 
 import com.google.android.exoplayer2.C;
@@ -25,7 +24,6 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.Player
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.LiveStateProvider;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.ExoMediaSourceFactory;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.TrackErrorFixer;
-import com.liskovsoft.smartyoutubetv2.common.exoplayer.other.VolumeBooster;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.ExoFormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackInfoFormatter2;
@@ -91,7 +89,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         timingHandler.postDelayed(this::clearTimingProbe, 8000);
     }
     private PlayerView mPlayerView;
-    private VolumeBooster mVolumeBooster;
+    private final PlaybackBuffer mPlaybackBuffer = new PlaybackBuffer();
     private boolean mIsEnded;
     private Runnable mOnVideoLoaded;
 
@@ -259,6 +257,12 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     public boolean isBuffering() {
         return ExoUtils.isBuffering(mPlayer);
     }
+
+    public int bufferPercent() {
+        if (!isBuffering()) return -1;
+        return mPlaybackBuffer.percent(mPlayer.getTotalBufferedDuration(), mPlayer.getPlaybackParameters().speed,
+                getDurationMs(), getPositionMs());
+    }
     
     public boolean containsMedia() {
         if (mPlayer == null) {
@@ -279,6 +283,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     
     public void setPlayer(SimpleExoPlayer player) {
         mPlayer = player;
+        mPlaybackBuffer.reset();
         mSegmentVolume.reset(player.getVolume());
         player.addListener(this);
     }
@@ -413,6 +418,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     @Override
     public void onPlayerStateChanged(boolean playWhenReady, int playbackState) {
+        mPlaybackBuffer.stateChanged(playWhenReady, playbackState);
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "onPlayerStateChanged: " + TrackSelectorUtil.stateToString(playbackState));
         }
@@ -445,7 +451,8 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     @Override
     public void onPositionDiscontinuity(int reason) {
-        Log.e(TAG, "onPositionDiscontinuity");
+        // A seek starts a new buffer window, even when it interrupted a stall.
+        mPlaybackBuffer.reset();
 
         // Fix video loop on 480p with legacy codes enabled
         if (reason == Player.DISCONTINUITY_REASON_PERIOD_TRANSITION) {
@@ -546,38 +553,6 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         if (mPlayerView != null && qualityInfoStr != null) {
             mPlayerView.setQualityInfo(qualityInfoStr);
         }
-    }
-
-    private void applyVolumeBoost(float volume) {
-        if (mPlayer == null) {
-            return;
-        }
-
-        if (mVolumeBooster != null) {
-            mPlayer.removeAudioListener(mVolumeBooster);
-            mVolumeBooster = null;
-        }
-
-        // 5.1 audio cannot be boosted (format isn't supported error)
-        // also, other 2.0 tracks in 5.1 group is already too loud. so cancel them too.
-        if (volume > 1f && !contains51Audio() && Build.VERSION.SDK_INT >= 19) {
-            mVolumeBooster = new VolumeBooster(true, volume, null);
-            mPlayer.addAudioListener(mVolumeBooster);
-        }
-    }
-    
-    private boolean contains51Audio() {
-        if (mTrackSelectorManager == null || mTrackSelectorManager.getAudioTracks() == null) {
-            return false;
-        }
-
-        for (MediaTrack track : mTrackSelectorManager.getAudioTracks()) {
-            if (TrackSelectorUtil.is51Audio(track.format)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private void releasePlayer() {

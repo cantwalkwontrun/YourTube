@@ -3,8 +3,6 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu;
 import android.content.Context;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
-import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
-import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
@@ -18,7 +16,6 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.disposables.Disposable;
 
-import java.util.List;
 
 public class ChannelUploadsMenuPresenter extends BaseMenuPresenter {
     private final MediaItemService mItemManager;
@@ -74,22 +71,12 @@ public class ChannelUploadsMenuPresenter extends BaseMenuPresenter {
 
     private void prepareAndShowDialog() {
         // Doesn't need this since this is the main action.
-        //appendOpenChannelUploadsButton();
         appendOpenChannelButton();
         appendUnsubscribeButton();
         appendMarkAsWatched();
         appendTogglePinVideoToSidebarButton();
 
         mDialogPresenter.showDialog(mVideo.getTitle());
-    }
-
-    private void appendOpenChannelUploadsButton() {
-        if (mVideo == null) {
-            return;
-        }
-
-        mDialogPresenter.appendSingleButton(
-                UiOptionItem.from(getContext().getString(R.string.open_channel_uploads), optionItem -> ChannelUploadsPresenter.instance(getContext()).openChannel(mVideo)));
     }
 
     private void appendOpenChannelButton() {

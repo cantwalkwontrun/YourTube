@@ -43,15 +43,22 @@ public final class PhoneCastService extends Service {
         NearbyLink owner=NearbyLink.mediaOwner();
         if(failedOwner!=null && failedOwner==owner)return;
         failedOwner=null;
-        if(route!=null && route.owner!=owner){
+        long grace=owner==null && running!=null && route!=null ? NearbyLink.mediaGraceRemaining(route.owner) : 0;
+        if(route!=null && route.owner!=owner && grace==0){
             MAIN.removeCallbacks(expire);
             route.close();
             route=null;
             requested=false;
             if(running!=null)running.stop();
         }
-        if(owner==null)return;
+        if(owner==null && grace==0)return;
         try{
+            if(grace>0){
+                if(route.suspendControls())running.refresh();
+                MAIN.removeCallbacks(expire);
+                MAIN.postDelayed(expire,grace);
+                return;
+            }
             if(route==null)route=new Route(app,owner);
             if(route.update(NearbyLink.state()) && running!=null)running.refresh();
             if(route.target==null && route.id.matches("[a-zA-Z0-9_-]{11}"))route.loadArt(Glide.with(app));
@@ -114,7 +121,8 @@ public final class PhoneCastService extends Service {
             this.owner=owner;
             session=new MediaSession(app,"YourTube TV");
             // Both the media session card and older notifications enter the same existing task.
-            Intent open=new Intent(app,BrowseActivity.class).setAction(detailsAction);
+            Intent open=new Intent(app,BrowseActivity.class).setAction(detailsAction)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             details=PendingIntent.getActivity(app,ID,open,Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0);
             session.setSessionActivity(details);
             // This handler also delivers remote volume adjustments without a window.
@@ -142,8 +150,19 @@ public final class PhoneCastService extends Service {
             return state==PlaybackState.STATE_PAUSED?2:1;
         }
 
+        private boolean suspendControls(){
+            if(snapshot==null)return false;
+            snapshot=null;
+            updateVolume(null);
+            cancelButton();
+            button=0;
+            playback=new PlaybackState.Builder().setState(PlaybackState.STATE_CONNECTING,playback.getPosition(),0f).build();
+            session.setPlaybackState(playback);
+            return true;
+        }
+
         private void updateVolume(JSONObject reply){
-            if(!NearbyLink.useRemoteVolume(app,reply)){
+            if(reply==null || !NearbyLink.useRemoteVolume(app,reply)){
                 // Sessions default to local media volume. Revoke any prior TV provider.
                 if(provider!=null){
                     provider=null;
@@ -186,8 +205,8 @@ public final class PhoneCastService extends Service {
             if(refresh)publishMetadata();
 
             // Pending pause can be acknowledged before the last decoded frame stops moving.
-            boolean moving=reply.optBoolean("moving");
-            boolean playRequested=reply.optBoolean("playing",moving);
+            boolean moving=reply.optBoolean("moving") && !reply.optBoolean("buffering");
+            boolean playRequested=NearbyLink.displayedPlaying(reply);
             int next=id.isEmpty()?PlaybackState.STATE_NONE:!playRequested?PlaybackState.STATE_PAUSED:
                     moving?PlaybackState.STATE_PLAYING:PlaybackState.STATE_BUFFERING;
             long actions=id.isEmpty()?0:PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;

@@ -34,7 +34,8 @@ final class PhoneRemote extends Dialog {
     private int layoutWidth,layoutHeight,gesture;
     private YourTubeDialog editor;
     private TextView heading;
-    private View close,disconnect;
+    private View close,disconnect,playback,previous,backward,forward,next;
+    private JSONObject renderedVideo,pressedVideo;
     private boolean reconnecting;
 
     PhoneRemote(Activity host,Object session,String name){
@@ -49,6 +50,7 @@ final class PhoneRemote extends Dialog {
         scroll.setClipToOutline(true);
         scroll.setVerticalScrollBarEnabled(false);
         body=line(true);
+        body.setMotionEventSplittingEnabled(false);
         body.setPadding(dp(16),dp(12),dp(16),dp(10));
         scroll.addView(body,MATCH_PARENT,WRAP_CONTENT);
         setContentView(scroll);
@@ -202,6 +204,8 @@ final class PhoneRemote extends Dialog {
     private void pad(){
         if(!current())return;
         remote=true;
+        gesture++;
+        pressedVideo=null;
         disconnect=null;
         body.removeAllViews();
         header();
@@ -210,7 +214,7 @@ final class PhoneRemote extends Dialog {
         boolean wide=h<490 && w>=490;
         // A short split-screen window must fit the 208dp button column, 32dp
         // body padding and 24dp dialog margins beside the entire direction ring.
-        int diameter=dp(Math.max(184,Math.min(278,Math.min(w-(wide?264:78),h-(wide?132:260)))));
+        int diameter=dp(Math.max(184,Math.min(278,Math.min(w-(wide?264:78),h-(wide?132:316)))));
         // Make the entire ring usable, including the spaces between arrow icons.
         FrameLayout circle=new FrameLayout(host){
             private float dx,dy;
@@ -248,9 +252,12 @@ final class PhoneRemote extends Dialog {
         PhoneMotion.responsive(select);
         circle.addView(select,new FrameLayout.LayoutParams(edge,edge,Gravity.CENTER));
         LinearLayout controls=line(!wide);
+        controls.setMotionEventSplittingEnabled(false);
         controls.setPadding(0,dp(12),0,0);
         controls.addView(circle,diameter,diameter);
         LinearLayout bottom=line(true);
+        bottom.setMotionEventSplittingEnabled(false);
+        playbackKeys(bottom);
         FrameLayout buttons=new FrameLayout(host);
         ImageView back=icon(R.drawable.phone_settings_back,"Back on TV",()->press("back"),shape(0xff393939,40));
         boolean voice=FeedOptions.voiceAllowed(host);
@@ -265,11 +272,126 @@ final class PhoneRemote extends Dialog {
             buttons.addView(keyboard,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.CENTER_VERTICAL));
         }
         bottom.setPadding(wide?dp(16):0,wide?0:dp(18),0,0);
-        bottom.addView(buttons,Math.max(dp(188),wide?dp(192):diameter),dp(76));
+        bottom.addView(buttons,wide?dp(192):Math.max(dp(192),diameter),dp(76));
         bottom.addView(text(voice?"Tap mic to speak":"Search on TV",14),MATCH_PARENT,dp(36));
         controls.addView(bottom);
         body.addView(controls,MATCH_PARENT,WRAP_CONTENT);
         resize();
+    }
+    private void playbackKeys(LinearLayout bottom){
+        LinearLayout keys=new LinearLayout(host){
+            @Override public boolean dispatchKeyEvent(KeyEvent event){
+                int code=event.getKeyCode();
+                if(code!=KeyEvent.KEYCODE_DPAD_CENTER && code!=KeyEvent.KEYCODE_ENTER &&
+                        code!=KeyEvent.KEYCODE_NUMPAD_ENTER && code!=KeyEvent.KEYCODE_SPACE)
+                    return super.dispatchKeyEvent(event);
+                if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){
+                    gesture++;
+                    pressedVideo=renderedVideo;
+                }
+                boolean handled=super.dispatchKeyEvent(event);
+                if(event.getAction()==KeyEvent.ACTION_UP){gesture++;pressedVideo=null;}
+                return handled;
+            }
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN){
+                    gesture++;
+                    pressedVideo=renderedVideo;
+                }
+                if(action==MotionEvent.ACTION_POINTER_DOWN){
+                    // Cancel the whole press. Neither finger may inherit an active hold.
+                    gesture++;
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}
+                    pressedVideo=null;
+                    return true;
+                }
+                if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)gesture++;
+                boolean handled=super.dispatchTouchEvent(event);
+                if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL || !handled){
+                    // Android can post performClick after UP. Retain the original occurrence until then.
+                    int ended=gesture;
+                    post(()->{if(gesture==ended)pressedVideo=null;});
+                }
+                return handled;
+            }
+        };
+        keys.setGravity(Gravity.CENTER);
+        keys.setMotionEventSplittingEnabled(false);
+        keys.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        previous=icon(R.drawable.yt_previous,"Previous video",()->{
+            JSONObject state=playbackTarget();
+            if(state!=null)NearbyLink.openPrevious(state);
+        });
+        next=icon(R.drawable.yt_next,"Next video",()->{
+            JSONObject state=playbackTarget();
+            if(state!=null && PhoneCastBar.canSkip(state))NearbyLink.remotePlayback(state,"next",0);
+        });
+        backward=skip(false);
+        forward=skip(true);
+        for(View key:new View[]{previous,backward,forward,next})keys.addView(key,dp(48),dp(48));
+        bottom.addView(keys,MATCH_PARENT,dp(56));
+        playback=keys;
+        syncPlayback();
+    }
+    private JSONObject playbackTarget(){
+        if(!current())return null;
+        JSONObject state=NearbyLink.state();
+        JSONObject target=pressedVideo!=null?pressedVideo:renderedVideo;
+        return target!=null && NearbyQueue.sameOccurrence(target,state)?state:null;
+    }
+    private void syncPlayback(){
+        if(playback==null)return;
+        JSONObject state=NearbyLink.state();
+        renderedVideo=state;
+        boolean active=state.optJSONObject("current")!=null;
+        playback.setVisibility(active?View.VISIBLE:View.GONE);
+        boolean seekable=active && state.optLong("duration")>0 && state.optLong("position",-1)>=0;
+        enableKey(backward,seekable);
+        enableKey(forward,seekable);
+        enableKey(previous,active && NearbyLink.previousRow(state)!=null);
+        enableKey(next,active && PhoneCastBar.canSkip(state));
+    }
+    private void enableKey(View key,boolean ready){
+        key.setEnabled(ready);
+        key.setAlpha(ready?1f:.38f);
+    }
+    private View skip(boolean ahead){
+        TextView key=text("10",12);
+        key.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        key.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,12);
+        key.setPadding(0,dp(4),0,0);
+        key.setBackgroundResource(ahead?R.drawable.phone_mini_forward:R.drawable.phone_mini_rewind);
+        key.setContentDescription(ahead?"Forward 10 seconds":"Back 10 seconds");
+        long delta=ahead?10000L:-10000L;
+        key.setOnClickListener(v->jump(playbackTarget(),delta,false));
+        key.setOnLongClickListener(v->{
+            JSONObject start=playbackTarget();
+            int held=++gesture;
+            if(jump(start,delta,true))v.postDelayed(new Runnable(){
+                @Override public void run(){
+                    if(held!=gesture || !v.isPressed() || !v.isEnabled() || !v.isShown() || !v.hasWindowFocus())return;
+                    if(jump(start,delta,true))v.postDelayed(this,PhoneGestures.HOLD_INTERVAL_MS);
+                }
+            },PhoneGestures.HOLD_INTERVAL_MS);
+            return true;
+        });
+        PhoneMotion.responsive(key);
+        return key;
+    }
+    private boolean jump(JSONObject start,long delta,boolean held){
+        if(start==null || !current())return false;
+        JSONObject state=NearbyLink.state();
+        long duration=state.optLong("duration");
+        if(!NearbyQueue.sameOccurrence(start,state) || duration<=0 || state.optLong("position",-1)<0)return false;
+        if(held && NearbyLink.isLive(state))return false;
+        // Repeated holds wait for acknowledgement. Deliberate rapid taps accumulate.
+        if(held && NearbyLink.pendingChanges())return true;
+        long from=NearbyLink.seekOrigin(state);
+        long target=Math.max(0,Math.min(duration,from+delta));
+        return target!=from && NearbyLink.remotePlayback(state,"seek",target) && target>0 && target<duration;
     }
     static int sector(float x,float y,float radius){
         double distance=Math.hypot(x,y);
@@ -372,7 +494,7 @@ final class PhoneRemote extends Dialog {
                 reconnecting=!ready;
                 gesture++;
                 heading.setText(ready?name:"Reconnecting…");
-                if(!ready){dragging=false;syncAfter=0;}
+                if(!ready){dragging=false;syncAfter=0;pressedVideo=null;}
                 enableOnlineActions(body,ready);
                 searchReady(ready);
             }
@@ -384,6 +506,7 @@ final class PhoneRemote extends Dialog {
                 else resize();
             }
             syncVolume();
+            syncPlayback();
             body.postDelayed(this,500);
         }
     };

@@ -9,6 +9,7 @@ import com.liskovsoft.smartyoutubetv2.common.BuildConfig;
 
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
+import java.util.Arrays;
 
 public class GlideThumbnailTransformation extends BitmapTransformation {
     private static final String TAG = GlideThumbnailTransformation.class.getSimpleName();
@@ -16,7 +17,7 @@ public class GlideThumbnailTransformation extends BitmapTransformation {
     private final int mHeight;
     private final int mMaxLines;
     private final int mMaxColumns;
-    private final int mThumbDurationMS; // duration of each thumbnail in milliseconds
+    private final byte[] mCropKey;
 
     private final int mX;
     private final int mY;
@@ -30,23 +31,16 @@ public class GlideThumbnailTransformation extends BitmapTransformation {
         mHeight = height;
         mMaxLines = rowCount;
         mMaxColumns = colCount;
-        mThumbDurationMS = durationMS;
-
-        int thumbPos = (int) position / mThumbDurationMS;
-        mY = thumbPos / mMaxLines;
+        int thumbPos = (int) (position / durationMS);
+        mY = thumbPos / mMaxColumns;
         mX = thumbPos % mMaxColumns;
+        // Memory and disk caches must agree on the complete geometry of the tile.
+        mCropKey = ByteBuffer.allocate(24).putInt(mX).putInt(mY).putInt(width).putInt(height)
+                .putInt(rowCount).putInt(colCount).array();
 
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "Thumbnail coordinates (%sx%s): pos: %s, line: %s, col: %s", mMaxColumns, mMaxLines, thumbPos + 1, mY + 1, mX + 1);
         }
-    }
-
-    private int getX() {
-        return mX;
-    }
-
-    private int getY() {
-        return mY;
     }
 
     @Override
@@ -59,21 +53,17 @@ public class GlideThumbnailTransformation extends BitmapTransformation {
 
     @Override
     public void updateDiskCacheKey(MessageDigest messageDigest) {
-        byte[] data = ByteBuffer.allocate(8).putInt(mX).putInt(mY).array();
-        messageDigest.update(data);
+        messageDigest.update(mCropKey);
     }
 
     @Override
     public int hashCode() {
-        return (String.valueOf(mX) + String.valueOf(mY)).hashCode();
+        return Arrays.hashCode(mCropKey);
     }
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof GlideThumbnailTransformation)) {
-            return false;
-        }
-        GlideThumbnailTransformation transformation = (GlideThumbnailTransformation) obj;
-        return transformation.getX() == mX && transformation.getY() == mY;
+        return obj instanceof GlideThumbnailTransformation &&
+                Arrays.equals(mCropKey, ((GlideThumbnailTransformation) obj).mCropKey);
     }
 }

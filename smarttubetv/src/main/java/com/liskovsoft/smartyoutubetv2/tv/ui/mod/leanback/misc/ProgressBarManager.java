@@ -10,6 +10,7 @@ import androidx.leanback.app.BrowseFragment;
 import androidx.leanback.app.VerticalGridFragment;
 
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
 
 /**
  * Manager for showing/hiding progress bar widget. This class lets user specify an initial
@@ -59,8 +60,8 @@ public final class ProgressBarManager {
         }
     };
 
-    private static View createProgressBar(ViewGroup rootView, int position) {
-        View progressBarView = new com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo(rootView.getContext());
+    private static LoadingLogo createProgressBar(ViewGroup rootView, int position) {
+        LoadingLogo progressBarView = new LoadingLogo(rootView.getContext());
         FrameLayout.LayoutParams progressBarParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -141,8 +142,18 @@ public final class ProgressBarManager {
     }
 
     public static void setup(androidx.leanback.app.ProgressBarManager manager, ViewGroup rootView) {
-        if (rootView != null) {
-            manager.setProgressBarView(createProgressBar(rootView, Gravity.CENTER));
+        setup(manager, rootView, null);
+    }
+
+    public static void setup(androidx.leanback.app.ProgressBarManager manager, ViewGroup rootView,
+                             LoadingLogo.ProgressSource source) {
+        if (rootView == null) return;
+        LoadingLogo logo = createProgressBar(rootView, Gravity.CENTER);
+        manager.setProgressBarView(logo);
+        if (source != null) {
+            // Also covers precise SponsorBlock seeks. Never flash for an instant, in-buffer jump.
+            manager.setInitialDelay(200);
+            logo.setProgressSource(source);
         }
     }
 }

@@ -50,6 +50,16 @@ public final class SettingsChecks {
         assert shows(h,"1K views",false);
         assert !shows(h,"999 views",false);
         assert shows(h,"Unknown views",false);
+        // TV tiles can join a count and upload age on one line, with bidi formatting per item.
+        for (String details : new String[]{"999 views 2 weeks ago","999 views",
+                "\u200f\u202a999 views\u202c\u200f \u200f\u202a2 weeks ago\u202c\u200f"}) {
+            assert !h.accepts(null,null,null,"Creator","Creator • "+details,null,false,false,false):details;
+        }
+        for (String details : new String[]{"1K views 2 weeks ago","Unknown views 2 weeks ago",
+                "999 views and counting","999 watching now"}) {
+            assert h.accepts(null,null,null,"Creator","Creator • "+details,null,false,false,false):details;
+        }
+        assert h.accepts(null,null,null,"999 views","999 views • 2 weeks ago",null,false,false,false);
         h.set(HomeFilters.Rule.FEATURED,true);
         assert !h.accepts(null,null,"Featured by YouTube",null,null,null,false,false,false);
         h.set(HomeFilters.Rule.MIXES,true);

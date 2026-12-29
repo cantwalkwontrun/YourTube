@@ -20,7 +20,7 @@ final class HomePull extends FrameLayout {
         default boolean handleOfflinePull(){return false;}
         void reload();
         default int tab(){return -1;}
-        default int tabCount(){return 4;}
+        int tabCount();
         default void selectTab(int target){}
     }
 
@@ -97,7 +97,7 @@ final class HomePull extends FrameLayout {
                 x=event.getX();y=event.getY();
                 checkingRail=true;
                 float edge=threshold/4;
-                startTab=x>edge && x<getWidth()-edge && !refreshing?home.tab():-1;
+                startTab=x>edge && x<getWidth()-edge && !refreshing && home.tabCount()>1?home.tab():-1;
                 break;
             case MotionEvent.ACTION_MOVE:
                 float dy=event.getY()-y, dx=Math.abs(event.getX()-x);
@@ -142,8 +142,11 @@ final class HomePull extends FrameLayout {
         if(swiping){
             float dx=e.getX()-x;
             int step=dx<0?1:-1;
-            int target=startTab+(getLayoutDirection()==LAYOUT_DIRECTION_RTL?-step:step);
-            boolean allowed=target>=0 && target<home.tabCount() && home.tab()==startTab;
+            int count=home.tabCount();
+            boolean allowed=count>1 && startTab>=0 && startTab<count && home.tab()==startTab;
+            // Wrap visible positions so hidden and reordered tabs follow the navigation bar.
+            int delta=getLayoutDirection()==LAYOUT_DIRECTION_RTL?-step:step;
+            int target=allowed?(startTab+delta+count)%count:-1;
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE && e.getPointerCount()==1){
                 if(allowed && YourTubeMotion.enabled(this))
                     scroll.setTranslationX(dx*.25f);
@@ -158,8 +161,8 @@ final class HomePull extends FrameLayout {
             scroll.animate().cancel();
             if(YourTubeMotion.enabled(this)){
                 if(change)scroll.setTranslationX(Math.copySign(threshold*.4f,-dx));
-                scroll.animate().translationX(0).setDuration(165)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+                scroll.animate().translationX(0).setDuration(185)
+                    .setInterpolator(YourTubeMotion.SETTLE).start();
             }else scroll.setTranslationX(0);
             return true;
         }

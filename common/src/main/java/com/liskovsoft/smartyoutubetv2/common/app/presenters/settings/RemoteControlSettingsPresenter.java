@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.settings;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.RemoteControlService;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
@@ -65,7 +66,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
     }
 
     private void appendDeviceLinkSwitch(AppDialogPresenter settingsPresenter) {
-        settingsPresenter.appendSingleSwitch(UiOptionItem.from(getContext().getString(R.string.settings_remote_control), optionItem -> {
+        settingsPresenter.appendSingleSwitch(UiOptionItem.confirmedSwitch(getContext().getString(R.string.settings_remote_control), null, optionItem -> {
             // Remote link depends on background service
             mRemoteControlData.enableDeviceLink(optionItem.isSelected());
             Utils.updateRemoteControlService(getContext());
@@ -78,7 +79,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
                         () -> PermissionHelpers.verifyOverlayPermissions(getContext())
                 );
             }
-        }, mRemoteControlData.isDeviceLinkEnabled()));
+        }, mRemoteControlData::isDeviceLinkEnabled));
     }
 
     private void appendDialSwitch(AppDialogPresenter settingsPresenter) {
@@ -128,11 +129,13 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
 
     private void appendRemoveAllDevicesButton(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
+        AppPrefs profiles = AppPrefs.instance(getContext());
+        String viewer = profiles.castScope();
 
         OptionItem confirmItem = UiOptionItem.from(
                 getContext().getString(R.string.btn_confirm), option -> {
                     settingsPresenter.closeDialog();
-                    if (resetAction != null && !resetAction.isDisposed()) return;
+                    if (!viewer.equals(profiles.castScope()) || resetAction != null && !resetAction.isDisposed()) return;
                     boolean wasEnabled = mRemoteControlData.isDeviceLinkEnabled();
                     boolean wasDial = mRemoteControlData.isDialEnabled();
                     mRemoteControlData.enableDial(false);
@@ -144,8 +147,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
                         Utils.updateRemoteControlService(getContext());
                         MessageHelpers.showLongMessage(getContext(), "Could not remove linked devices");
                     }, () -> {
-                        mRemoteControlData.setConnectedBefore(false);
-                        mRemoteControlData.setLastVideo(null);
+                        mRemoteControlData.clearSession(viewer);
                         mRemoteControlData.enableDial(wasDial);
                         Utils.updateRemoteControlService(getContext());
                         MessageHelpers.showMessage(getContext(), R.string.msg_done);
@@ -153,6 +155,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
                 }
         );
 
+        options.add(UiOptionItem.from(getContext().getString(R.string.cancel), option -> settingsPresenter.goBack()));
         options.add(confirmItem);
 
         settingsPresenter.appendStringsCategory(getContext().getString(R.string.dialog_remove_all_devices), options);

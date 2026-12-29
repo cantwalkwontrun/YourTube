@@ -29,7 +29,11 @@ internal data class CommentItemImpl(val commentItemWrapper: CommentItemWrapper):
 
     private val nestedCommentKeyItem by lazy { commentRenderer?.getContinuationKey() }
 
-    private val replyCountItem by lazy { commentRenderer?.getContinuationLabel()?.replace(" ", Helpers.NON_BREAKING_SPACE) }
+    private val replyCountItem by lazy {
+        val label = commentRenderer?.getContinuationLabel()?.takeIf { it.isNotBlank() }
+            ?: commentRenderer?.repliesCount?.getText()?.takeIf { it.isNotBlank() }
+        label?.replace(" ", Helpers.NON_BREAKING_SPACE)
+    }
 
     private val isLikedItem by lazy { commentRenderer?.isLiked ?: false }
 
@@ -44,6 +48,13 @@ internal data class CommentItemImpl(val commentItemWrapper: CommentItemWrapper):
     override fun getAuthorName(): String? = authorNameItem
 
     override fun getAuthorPhoto(): String? = authorPhotoItem
+
+    override fun getAuthorChannelId(): String? = commentRenderer?.run {
+        authorEndpoint?.browseEndpoint?.browseId?.takeIf { it.startsWith("UC") }
+            ?: authorText?.runs?.firstNotNullOfOrNull { run ->
+                run?.navigationEndpoint?.browseEndpoint?.browseId?.takeIf { it.startsWith("UC") }
+            }
+    }
 
     override fun getPublishedDate(): String? = publishedDateItem
 
@@ -67,5 +78,7 @@ internal data class CommentItemImpl(val commentItemWrapper: CommentItemWrapper):
 
     override fun getReplyCount(): String? = replyCountItem
 
-    override fun isEmpty(): Boolean = replyCountItem == null || nestedCommentKeyItem == null // empty replies fix
+    // A detail endpoint alone can be used for voting. A reply count may lack a readable label.
+    override fun isEmpty(): Boolean = nestedCommentKeyItem.isNullOrBlank() || commentRenderer?.repliesCount == null ||
+        replyCountItem?.trim() == "0"
 }

@@ -11,6 +11,8 @@ import android.widget.SeekBar;
 import android.os.Looper;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.util.Queue;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -51,7 +53,177 @@ public class PhoneRemoteTest {
     public void splitScreenRemoteFitsBothColumns() throws Exception { exercise(); }
     @Test @Config(qualifiers="w300dp-h570dp-port-mdpi")
     public void narrowPopupKeepsBothFooterActionsAndEqualTiles() throws Exception { exercise(); }
-    private void exercise() throws Exception {
+    private static void idle(int ms){
+        org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idleFor(ms,java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    private static void touch(View key,int action){
+        long now=android.os.SystemClock.uptimeMillis();
+        MotionEvent event=MotionEvent.obtain(now,now,action,key.getLeft()+20,key.getTop()+20,0);
+        try{((ViewGroup)key.getParent()).dispatchTouchEvent(event);}finally{event.recycle();}
+    }
+    private static void secondFinger(View key,int action){
+        long now=android.os.SystemClock.uptimeMillis();
+        MotionEvent.PointerCoords[] coords={new MotionEvent.PointerCoords(),new MotionEvent.PointerCoords()};
+        coords[0].x=key.getLeft()+20;
+        coords[1].x=key.getLeft()-28;
+        coords[0].y=coords[1].y=key.getTop()+20;
+        MotionEvent event=MotionEvent.obtain(now,now,action,2,new int[]{0,1},coords,0,1,1,0,0,
+                android.view.InputDevice.SOURCE_TOUCHSCREEN,0);
+        try{((ViewGroup)key.getParent()).dispatchTouchEvent(event);}finally{event.recycle();}
+    }
+    @Test @Config(qualifiers="w490dp-h320dp-land-mdpi")
+    public void playbackRemoteInSplitScreen() throws Exception { exercise(true); }
+    @Test public void playbackRemoteOnPhone() throws Exception { exercise(true); }
+
+    @Test public void receiverIdentifiesLiveStreamsBeforePhoneMetadataArrives() throws Exception {
+        Video stream=Video.from("abcdefghij1");
+        stream.isLive=true;
+        JSONObject item=ReflectionHelpers.callStaticMethod(NearbyLink.class,"card",
+                ReflectionHelpers.ClassParameter.from(Video.class,stream));
+        JSONObject snapshot=new JSONObject().put("current",item).put("duration",60000);
+        assertTrue(NearbyLink.isLive(snapshot));
+        assertTrue(PhoneScreen.unpack(item).isLive);
+        item.remove("live"); // Older receivers omit this flag.
+        assertFalse(NearbyLink.isLive(snapshot));
+        assertFalse(PhoneScreen.unpack(item).isLive);
+    }
+
+    @Test public void previousSelectionExpiresWhenTvAdvances(){
+        Playlist queue=ReflectionHelpers.callConstructor(Playlist.class);
+        queue.setCurrent(Video.from("first"));
+        queue.setCurrent(Video.from("second"));
+        queue.add(Video.from("third"));
+        long revision=queue.orderRevision();
+        assertEquals(2,queue.currentPosition());
+        queue.setCurrent(queue.selectNextQueueRow());
+        assertEquals(3,queue.currentPosition());
+        assertNull(queue.selectQueueRow(revision,0,"first"));
+    }
+
+    private void playback(PhoneRemote card,NearbyLink phone,JSONObject state,ViewGroup body,Queue<JSONObject> commands) throws Exception {
+        Runnable reply=new Runnable(){
+            @Override public void run(){
+                if(card.isShowing()){
+                    ReflectionHelpers.setField(phone,"lastReply",android.os.SystemClock.elapsedRealtime());
+                    body.postDelayed(this,500);
+                }
+            }
+        };
+        reply.run();
+        View back=find(body,"Back 10 seconds"),forward=find(body,"Forward 10 seconds");
+        View prev=find(body,"Previous video"),next=find(body,"Next video");
+        assertNotNull(back);
+        assertFalse(back.isShown());
+        org.json.JSONArray rows=new org.json.JSONArray();
+        for(int i=0;i<3;i++)rows.put(new JSONObject().put("id",i==2?"other":"repeat").put("index",i)
+                .put("revision",7).put("absolute",true));
+        state.put("receiver","tv").put("queue",rows).put("current",rows.get(1)).put("fullQueue",true)
+                .put("revision",7).put("queuePosition",2).put("duration",60000).put("position",24000);
+        idle(550);
+        body.measure(View.MeasureSpec.makeMeasureSpec(card.getWindow().getAttributes().width,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        body.layout(0,0,body.getMeasuredWidth(),body.getMeasuredHeight());
+        Object info=ReflectionHelpers.getField(body,"mAttachInfo");
+        ReflectionHelpers.setField(info,"mWindowVisibility",View.VISIBLE);
+        ReflectionHelpers.setField(info,"mHasWindowFocus",true);
+        ReflectionHelpers.setField(info,"mInTouchMode",true);
+        for(View key:new View[]{prev,back,forward,next}){
+            assertTrue(key.isShown() && key.isEnabled());
+            assertTrue(key.getWidth()>=48 && key.getHeight()>=48);
+        }
+        assertTrue(prev.getRight()<=back.getLeft() && back.getRight()<=forward.getLeft() && forward.getRight()<=next.getLeft());
+        prev.performClick();
+        JSONObject row=commands.remove();
+        assertEquals("openRow",row.getString("action"));
+        assertEquals(0,row.getInt("index"));
+        assertEquals(7,row.getInt("revision"));
+        next.performClick();
+        assertEquals("next",commands.remove().getString("action"));
+        // A live DVR can report a duration. A deliberate tap still seeks, a hold must not.
+        state.getJSONObject("current").put("live",true);
+        touch(back,MotionEvent.ACTION_DOWN);
+        idle(android.view.ViewConfiguration.getLongPressTimeout()+PhoneGestures.HOLD_INTERVAL_MS+100);
+        touch(back,MotionEvent.ACTION_UP);
+        idle(100);
+        assertTrue(commands.isEmpty());
+        touch(forward,MotionEvent.ACTION_DOWN);touch(forward,MotionEvent.ACTION_UP);idle(100);
+        assertEquals(1,commands.size());
+        state.getJSONObject("current").remove("live");
+        forward.performClick();
+        assertEquals(34000,commands.remove().getLong("value"));
+        assertEquals(44000,commands.remove().getLong("value"));
+        state.put("position",2000);
+        back.performClick();
+        assertEquals(0,commands.remove().getLong("value"));
+        state.put("position",58000);
+        forward.performClick();
+        assertEquals(60000,commands.remove().getLong("value"));
+        state.put("position",24000);
+        for(int stop:new int[]{MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL}){
+            View key=stop==MotionEvent.ACTION_UP?forward:back;
+            int delta=key==forward?10000:-10000;
+            touch(key,MotionEvent.ACTION_DOWN);
+            idle(android.view.ViewConfiguration.getLongPressTimeout()+1100);
+            assertEquals(1,commands.size()); // still waiting for acknowledgement
+            JSONObject seek=commands.remove();
+            assertEquals("seek",seek.getString("action"));
+            assertEquals(2,seek.getInt("at"));
+            assertEquals(24000+delta,seek.getLong("value"));
+            state.put("position",24000+delta);
+            idle(500);
+            assertEquals(24000+2*delta,commands.remove().getLong("value"));
+            touch(key,stop);
+            idle(600);
+            assertTrue(commands.isEmpty());
+            state.put("position",24000);
+        }
+        touch(forward,MotionEvent.ACTION_DOWN);
+        idle(android.view.ViewConfiguration.getLongPressTimeout()+200);
+        assertEquals(34000,commands.remove().getLong("value"));
+        secondFinger(forward,MotionEvent.ACTION_POINTER_DOWN | (1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT));
+        secondFinger(forward,MotionEvent.ACTION_POINTER_UP);
+        idle(600);
+        touch(back,MotionEvent.ACTION_UP);
+        assertTrue("Repeating after first finger released",commands.isEmpty());
+        touch(forward,MotionEvent.ACTION_DOWN);
+        idle(android.view.ViewConfiguration.getLongPressTimeout()+200);
+        assertEquals(34000,commands.remove().getLong("value"));
+        JSONObject changed=new JSONObject(state.toString()).put("queuePosition",1);
+        ReflectionHelpers.setField(phone,"state",changed);
+        idle(600);
+        touch(forward,MotionEvent.ACTION_UP);
+        idle(100);
+        assertTrue(commands.isEmpty());
+        assertFalse(prev.isEnabled());
+        View keys=(View)forward.getParent();
+        assertTrue(forward.requestFocusFromTouch());
+        keys.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_ENTER));
+        ReflectionHelpers.setField(phone,"state",state);
+        ReflectionHelpers.callInstanceMethod(card,"syncPlayback");
+        keys.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,android.view.KeyEvent.KEYCODE_ENTER));
+        assertTrue(commands.isEmpty());
+        ReflectionHelpers.setField(phone,"state",changed);
+        changed.put("loopQueue",true);
+        idle(550);
+        assertTrue(prev.isEnabled());
+        prev.performClick();
+        assertEquals(2,commands.remove().getInt("index"));
+        ReflectionHelpers.setField(phone,"state",state);
+        // TV advanced between UI refreshes. Avoid seeking the new occurrence.
+        forward.performClick();
+        assertTrue(commands.isEmpty());
+        idle(550);
+        touch(back,MotionEvent.ACTION_DOWN);
+        idle(android.view.ViewConfiguration.getLongPressTimeout()+200);
+        assertEquals(14000,commands.remove().getLong("value"));
+        ReflectionHelpers.setField(phone,"online",false);
+        idle(700);
+        assertFalse(back.isEnabled());
+        touch(back,MotionEvent.ACTION_UP);
+        assertTrue(commands.isEmpty());
+    }
+    private void exercise() throws Exception { exercise(false); }
+    private void exercise(boolean playing) throws Exception {
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         GlobalPreferences.instance(host);
         AppPrefs prefs=AppPrefs.instance(host);
@@ -95,6 +267,7 @@ public class PhoneRemoteTest {
             find(root,"Remote").performClick();
             assertNotNull(find(root,"Voice search"));
             Queue<JSONObject> commands=ReflectionHelpers.getField(phone,"commands");
+            if(playing){playback(card,phone,state,body,commands);return;}
             for(String name:new String[]{"Up","Right","Down","Left","Select","Back on TV"}){
                 find(root,name).performClick();
                 JSONObject cmd=commands.remove();

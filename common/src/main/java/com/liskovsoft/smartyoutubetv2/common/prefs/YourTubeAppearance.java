@@ -8,7 +8,9 @@ import org.json.JSONObject;
 /** Only the small, immutable set of display preferences is kept for repeated view creation. */
 public final class YourTubeAppearance {
     public static final int FOCUS_FILL = 0xff666666;
-    public static final int PRESS_FILL = 0xff484848;
+    public static final int PRESS_FILL = 0xff5c5c5c;
+    public static final int PRESS_OVERLAY = 0x47ffffff;
+    public static final int FOCUSED_PRESS_FILL = 0xff383838;
     public static final String KEY = "yourtube_home_v1";
     public static final int KEEP_PLAYING=0, PAUSE_ON_HOME=1, PAUSE_ON_SAVER=2;
     public final int layout, text, homePlayback;

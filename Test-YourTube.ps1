@@ -221,7 +221,7 @@ class SuiteFiles {
  $codec
 }
 "@ | Set-Content "$out/SuiteFiles.java" -Encoding Ascii
-javac -encoding UTF-8 -cp "$cp" -d "$out" $l "$out/Check.java" "$out/Utils.java" "$out/Video.java" "$out/SuiteFiles.java" "$b/SettingsSearch.java" "$b/HomeFilters.java" "$b/SettingsSchema.java" "$test/SettingsChecks.java"
+javac -encoding UTF-8 -cp "$cp" -d "$out" $l "$out/Check.java" "$out/Utils.java" "$out/Video.java" "$out/SuiteFiles.java" "$b/SettingsSearch.java" "$b/FeedFilter.java" "$b/HomeFilters.java" "$b/SettingsSchema.java" "$test/SettingsChecks.java"
 if($LASTEXITCODE){throw "Settings checks failed to compile"}
 java -ea -cp "$out;$cp" com.liskovsoft.smartyoutubetv2.tv.ui.browse.Check
 if($LASTEXITCODE){throw "Suite tests failed"}

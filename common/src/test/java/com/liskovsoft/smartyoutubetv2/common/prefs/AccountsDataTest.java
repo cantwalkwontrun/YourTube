@@ -263,6 +263,24 @@ public class AccountsDataTest {
         assertNull(states.getByVideoId(card.videoId));
     }
 
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void manualBackupIncludesPendingPlayerEditsAndRestoreHasNoLateOverwrite() {
+        Application app = RuntimeEnvironment.getApplication();
+        AppPrefs prefs = AppPrefs.instance(app);
+        PlayerData player = PlayerData.instance(app);
+        String key = "video_player_data";
+        player.setClockEnabled(false);
+        prefs.flushPendingProfileEdits();
+        String initial = prefs.getProfileData(key);
+        player.setClockEnabled(true);
+        assertEquals(initial, prefs.getProfileData(key));
+        prefs.flushPendingProfileEdits();
+        assertNotEquals(initial, prefs.getProfileData(key));
+        assertTrue(prefs.setProfileData(key, initial));
+        ShadowLooper.shadowMainLooper().idleFor(Duration.ofSeconds(11));
+        assertEquals(initial, prefs.getProfileData(key));
+    }
+
     @Test public void disablingCaptionsClearsRepeatedSelectionsAndLegacyDuplicates() {
         Application app = RuntimeEnvironment.getApplication();
         AppPrefs prefs = AppPrefs.instance(app);

@@ -9,9 +9,11 @@ import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
 
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
+    private LoadingLogo launchLogo;
     private boolean phone, externalLeave;
     static final String CAST_DETAILS="app.yourtube.mobile.CAST_DETAILS.";
     private String castRequest;
@@ -39,6 +41,7 @@ public class BrowseActivity extends LeanbackActivity {
         }
     };
     @Override protected void onPause(){
+        dismissLaunch();
         syncHandler.removeCallbacks(syncTick);
         SyncMenu.pause(this);
         super.onPause();
@@ -120,13 +123,24 @@ public class BrowseActivity extends LeanbackActivity {
         super.onCreate(savedInstanceState);
         if(savedInstanceState==null)rememberCastRequest(getIntent());
         phone = PhoneScreen.open(this);
-        if (phone) return;
         try {
-            setContentView(R.layout.fragment_main);
-            com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo.continueLaunch(findViewById(android.R.id.content));
+            if (!phone) setContentView(R.layout.fragment_main);
+            if (savedInstanceState == null) launchLogo = LoadingLogo.continueLaunch(findViewById(android.R.id.content));
         } catch (NoClassDefFoundError e) {
             // Failed resolution of: Landroidx/lifecycle/ViewTreeLifecycleOwner;
             MessageHelpers.showMessage(this, e.getMessage());
+        }
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        dismissLaunch();
+    }
+
+    private void dismissLaunch() {
+        if (launchLogo != null) {
+            launchLogo.dismissLaunch();
+            launchLogo = null;
         }
     }
 

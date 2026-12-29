@@ -44,7 +44,7 @@ class LockupVideoDurationParserTest {
         val upload = cardWithClock()
         assertFalse(upload.isLive())
         assertFalse(upload.isUpcoming())
-        assertFalse(upload.getType() == MediaItem.TYPE_PLAYLIST)
+        assertEquals(MediaItem.TYPE_VIDEO, upload.getType())
     }
 
     @Test fun clockCanFollowQualityAndEmptyOverlays() {

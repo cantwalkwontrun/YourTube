@@ -26,7 +26,8 @@ import java.util.Set;
 
 public class StoryboardManager {
     private static final String TAG = StoryboardManager.class.getSimpleName();
-    private static final long FRAME_DURATION_MS = 10_000;
+    // Limit the position array to 800 KB even on streams reporting an indefinite duration.
+    private static final int MAX_SEEK_POSITIONS = 100_000;
     private static final int MAX_PRELOADED_IMAGES = 3;
     private static final int DIRECTION_RIGHT = 0;
     private static final int DIRECTION_LEFT = 1;
@@ -76,55 +77,32 @@ public class StoryboardManager {
                 .subscribe(
                         storyboard -> {
                             mStoryboard = storyboard;
-                            initSeekPositions();
+                            mSeekPositions = seekPositions(storyboard, mLengthMs);
                         },
                         error -> Log.e(TAG, "Error obtaining format info: %s", error.getMessage())
                 );
     }
 
-    private void initSeekPositions() {
-        if (mLengthMs <= 0 || mStoryboard == null) {
-            return;
-        }
+    static long[] seekPositions(MediaItemStoryboard storyboard, long lengthMs) {
+        if (lengthMs <= 0 || storyboard == null) return null;
+        Size size = storyboard.getGroupSize();
+        if (size == null || size.getRowCount() <= 0 || size.getColCount() <= 0 ||
+                size.getDurationEachMS() <= 100 || storyboard.getGroupDurationMS() <= 0) return null;
+        int count = (int) Math.min(MAX_SEEK_POSITIONS, lengthMs / size.getDurationEachMS());
+        if (count < 10) return null; // Avoid skipping the entire video on a single seek.
 
-        long frameDurationMS = getFrameDurationMsAlt();
-
-        if (frameDurationMS <= 100) {
-            return;
-        }
-
-        int size = (int) (mLengthMs / frameDurationMS);
-        mSeekPositions = new long[size];
-        for (int i = 0; i < mSeekPositions.length; i++) {
-            mSeekPositions[i] = i * (mLengthMs / mSeekPositions.length);
-        }
-    }
-
-    private long getFrameDurationMs() {
-        return FRAME_DURATION_MS;
-    }
-
-    private long getFrameDurationMsAlt() {
-        if (mStoryboard == null) {
-            return -1;
-        }
-
-        Size groupSize = mStoryboard.getGroupSize();
-
-        return mStoryboard.getGroupDurationMS() / ((long) groupSize.getRowCount() * groupSize.getColCount());
+        long[] positions = new long[count];
+        long interval = lengthMs / count;
+        for (int i = 0; i < count; i++) positions[i] = i * interval;
+        return positions;
     }
 
     public long[] getSeekPositions() {
-        if (mSeekPositions == null || mSeekPositions.length < 10) {
-            // Preventing from video being skipped fully
-            return null;
-        }
-
         return mSeekPositions;
     }
 
     public void getBitmap(int index, Callback callback) {
-        if (mStoryboard == null || mSeekPositions == null || index >= mSeekPositions.length) {
+        if (mStoryboard == null || mSeekPositions == null || index < 0 || index >= mSeekPositions.length) {
             return;
         }
 
@@ -132,17 +110,14 @@ public class StoryboardManager {
     }
 
     private void loadPreview(long currentPosition, Callback callback) {
-        if (mStoryboard == null || mStoryboard.getGroupDurationMS() == 0) {
-            return;
-        }
-
-        int groupNum = (int) currentPosition / mStoryboard.getGroupDurationMS();
-        long realPosMS = currentPosition % mStoryboard.getGroupDurationMS();
+        int groupDuration = mStoryboard.getGroupDurationMS();
+        long groupIndex = currentPosition / groupDuration;
+        if (groupIndex > Integer.MAX_VALUE - MAX_PRELOADED_IMAGES) return;
+        int groupNum = (int) groupIndex;
         Size size = mStoryboard.getGroupSize();
-        GlideThumbnailTransformation transformation =
-                new GlideThumbnailTransformation(realPosMS, size.getWidth(), size.getHeight(), size.getRowCount(), size.getColCount(), size.getDurationEachMS());
-
-        //Log.d(TAG, "Loading preview. Position: %s, groupNum: %s, groupDurationMS: %s, groupSize", currentPosition, groupNum, mStoryboard.getGroupDurationMS(), size);
+        GlideThumbnailTransformation transformation = new GlideThumbnailTransformation(
+                currentPosition % groupDuration, size.getWidth(), size.getHeight(),
+                size.getRowCount(), size.getColCount(), size.getDurationEachMS());
 
         // A thumbnail can finish after the storyboard was cleared or replaced.
         long[] positions = mSeekPositions;
@@ -155,7 +130,6 @@ public class StoryboardManager {
                 .into(new CustomTarget<Bitmap>() {
                     @Override
                     public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
-                        //Log.d(TAG, "onPreviewLoaded: image hashCode: %s", resource.hashCode());
                         if (mSeekPositions == positions) callback.onBitmapLoaded(resource);
                     }
 
@@ -186,13 +160,8 @@ public class StoryboardManager {
     }
 
     private void preloadImage(int imgNum) {
-        if (mCachedImageNums.contains(imgNum) || imgNum < 0) {
-            return;
-        }
-
-        Log.d(TAG, "Oops, image #" + imgNum + " didn't cached yet");
-
-        mCachedImageNums.add(imgNum);
+        if (imgNum < 0 || (long) imgNum * mStoryboard.getGroupDurationMS() >= mLengthMs ||
+                !mCachedImageNums.add(imgNum)) return;
 
         String link = mStoryboard.getGroupUrl(imgNum);
 

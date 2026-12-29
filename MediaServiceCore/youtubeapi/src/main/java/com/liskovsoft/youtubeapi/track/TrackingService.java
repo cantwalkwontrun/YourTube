@@ -3,7 +3,6 @@ package com.liskovsoft.youtubeapi.track;
 import androidx.annotation.NonNull;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
-import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.youtubeapi.app.AppService;
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper;
 import com.liskovsoft.youtubeapi.track.models.WatchTimeEmptyResult;
@@ -137,10 +136,6 @@ public class TrackingService {
 
     private float getOldPositionSec(String videoId, float positionSec) {
         return containsRecord(videoId) ? mPosition.getSecond() : positionSec < START_THRESHOLD_SEC ? 0 : positionSec;
-    }
-
-    private boolean previouslyAlmostWatched(String videoId, float lengthSec) {
-        return containsRecord(videoId) && lengthSec - mPosition.getSecond() < getEndThresholdSec(lengthSec);
     }
 
     private boolean containsRecord(String videoId) {

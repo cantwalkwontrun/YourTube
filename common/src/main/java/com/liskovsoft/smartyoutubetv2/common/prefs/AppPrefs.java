@@ -32,7 +32,6 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
     private static final String STATE_UPDATER_DATA = "state_updater_data";
     private static final String CHANNEL_GROUP_DATA = "channel_group_data";
     private static final String SIDEBAR_DATA = "sidebar_data";
-    private static final String VIEW_MANAGER_DATA = "view_manager_data";
     private static final String WEB_PROXY_URI = "web_proxy_uri";
     private static final String WEB_PROXY_ENABLED = "web_proxy_enabled";
     private static final String LAST_PROFILE_NAME = "last_profile_name";
@@ -63,9 +62,14 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
 
     private boolean profileReady;
 
+    /** Commit delayed edits on the UI thread before a manual backup or restore. */
+    public void flushPendingProfileEdits() {
+        mListeners.forEach(ProfileChangeListener::beforeProfileChange);
+    }
+
     public void reconcileStartupProfile() {
         if (profileReady) return;
-        mListeners.forEach(ProfileChangeListener::beforeProfileChange);
+        flushPendingProfileEdits();
         selectProfile(MediaServiceManager.instance().getSelectedAccount());
         profileReady = true;
         onProfileChanged();
@@ -73,7 +77,7 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
 
     @Override
     public void onAccountChanged(Account account) {
-        mListeners.forEach(ProfileChangeListener::beforeProfileChange);
+        flushPendingProfileEdits();
         selectProfile(account);
         profileReady = true;
         onProfileChanged();
@@ -96,7 +100,7 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
             return;
         }
 
-        mListeners.forEach(ProfileChangeListener::beforeProfileChange);
+        flushPendingProfileEdits();
         putBoolean(MULTI_PROFILES, enabled);
         onProfileChanged();
         //selectAccount(enabled ? MediaServiceManager.instance().getSelectedAccount() : null);

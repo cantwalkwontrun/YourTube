@@ -118,6 +118,24 @@ public class QueueTransitionsTest {
         assertEquals(2, queue.upcomingIndex(middle));
     }
 
+    @Test public void freshBrowseCardMovesOnlyTheFirstUpcomingRepeat() {
+        Video before = Video.from("before");
+        for (boolean playNext : new boolean[]{true, false}) {
+            queue.replaceUpcoming(start, Arrays.asList(before, first, middle, last));
+            Video card = Video.from(first.videoId);
+            long revision = queue.orderRevision();
+            assertTrue(queue.schedule(card, playNext));
+            assertEquals(revision + 1, queue.orderRevision());
+            assertSame(start, queue.getCurrent());
+            assertEquals(4, queue.getAllAfterCurrent().size());
+            assertEquals(-1, queue.upcomingIndex(first));
+            assertEquals(playNext ? 0 : 3, queue.upcomingIndex(card));
+            assertEquals(playNext ? 1 : 0, queue.upcomingIndex(before));
+            assertEquals(playNext ? 2 : 1, queue.upcomingIndex(middle));
+            assertEquals(playNext ? 3 : 2, queue.upcomingIndex(last));
+        }
+    }
+
     @Test public void clonedSelectionDoesNotSkipTheInterveningVideos() {
         Video cloned = Video.from("Aa");
         queue.setCurrent(cloned);

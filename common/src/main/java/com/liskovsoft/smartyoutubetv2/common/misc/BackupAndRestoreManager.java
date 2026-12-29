@@ -14,6 +14,7 @@ import com.liskovsoft.sharedutils.helpers.PermissionHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -132,6 +133,7 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
 
     public synchronized void backupData() {
         if (backupAction != null && !backupAction.isDisposed()) return;
+        AppPrefs.instance(mContext).flushPendingProfileEdits();
         backupAction = io.reactivex.Single.fromCallable(this::backupBlocking)
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io())
                 .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
@@ -180,6 +182,8 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
 
     private void restoreData(String backupName) {
         try {
+            // Cancel delayed writes before replacing the on-disk preferences.
+            AppPrefs.instance(mContext).flushPendingProfileEdits();
             BackupStore.restore(getBackupCheck(backupName), new File(mContext.getApplicationInfo().dataDir), mContext.getPackageName());
         } catch (Exception error) {
             MessageHelpers.showLongMessage(mContext, "Restore failed. Check your backup and available space.");

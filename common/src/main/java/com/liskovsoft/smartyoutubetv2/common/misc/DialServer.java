@@ -87,7 +87,11 @@ public class DialServer {
     private static final Runnable retry = DialServer::startIfRequested;
 
     public static synchronized void startStop(boolean enable, Factory factory) {
+        boolean alreadyEnabled = requested != null;
         requested = enable ? factory : null;
+        // Service starts and wake broadcasts refresh the factory without bypassing backoff
+        // or replenishing exhausted retries. A network change or re-enable starts a new run.
+        if (enable && alreadyEnabled) return;
         handler.removeCallbacks(retry);
         attempts = 0;
         if (!enable && android.os.Build.VERSION.SDK_INT >= 24) Networks.close();

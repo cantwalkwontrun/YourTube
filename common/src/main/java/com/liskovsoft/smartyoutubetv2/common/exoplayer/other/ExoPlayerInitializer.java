@@ -2,8 +2,6 @@ package com.liskovsoft.smartyoutubetv2.common.exoplayer.other;
 
 import android.content.Context;
 import android.os.Build;
-import android.os.Handler;
-import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
@@ -11,21 +9,10 @@ import com.google.android.exoplayer2.ExoPlayerFactory;
 import com.google.android.exoplayer2.SeekParameters;
 import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.audio.AudioAttributes;
-import com.google.android.exoplayer2.drm.DefaultDrmSessionManager;
-import com.google.android.exoplayer2.drm.DrmSessionManager;
-import com.google.android.exoplayer2.drm.ExoMediaDrm.KeyRequest;
-import com.google.android.exoplayer2.drm.ExoMediaDrm.ProvisionRequest;
-import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
-import com.google.android.exoplayer2.drm.MediaDrmCallback;
-import com.google.android.exoplayer2.drm.UnsupportedDrmException;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
-import com.google.android.exoplayer2.upstream.BandwidthMeter;
-import com.google.android.exoplayer2.upstream.TransferListener;
 import com.liskovsoft.sharedutils.helpers.DeviceHelpers;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
-
-import java.util.UUID;
 
 public class ExoPlayerInitializer {
     private final int mMaxBufferBytes;
@@ -51,17 +38,7 @@ public class ExoPlayerInitializer {
     public SimpleExoPlayer createPlayer(Context context, DefaultRenderersFactory renderersFactory, DefaultTrackSelector trackSelector) {
         DefaultLoadControl loadControl = createLoadControl();
 
-        // HDR fix?
-        //trackSelector.setParameters(trackSelector.buildUponParameters().setTunnelingAudioSessionId(C.generateAudioSessionIdV21(context)));
-
-        // Old initializer
         SimpleExoPlayer player = ExoPlayerFactory.newSimpleInstance(context, renderersFactory, trackSelector, loadControl);
-
-        // New initializer
-        //SimpleExoPlayer player = ExoPlayerFactory.newSimpleInstance(
-        //        context, renderersFactory, trackSelector, loadControl,
-        //        null, new DummyBandwidthMeter(), new AnalyticsCollector.Factory(), Util.getLooper()
-        //);
 
         //enableAudioFocus(player);
 
@@ -93,59 +70,28 @@ public class ExoPlayerInitializer {
         return sAudioAttributes;
     }
 
-    /**
-     * Increase player's min/max buffer size to 60 secs
-     * @return load control
-     */
     private DefaultLoadControl createLoadControl() {
-        DefaultLoadControl.Builder baseBuilder = new DefaultLoadControl.Builder();
-
-        // Default values
-        //DefaultLoadControl.DEFAULT_MIN_BUFFER_MS // 15_000
-        //DefaultLoadControl.DEFAULT_MAX_BUFFER_MS // 50_000
-        //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS // 2_500
-        //DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS // 5_000
-
-        // Default values
+        DefaultLoadControl.Builder builder = new DefaultLoadControl.Builder();
         int minBufferMs = 30_000;
         int maxBufferMs = 30_000;
-        int bufferForPlaybackMs = 2_500;
-        int bufferForPlaybackAfterRebufferMs = 5_000;
-
         switch (mPlayerData.getVideoBufferType()) {
             case PlayerData.BUFFER_HIGHEST:
                 minBufferMs = 50_000;
                 maxBufferMs = 100_000;
-                // Infinite buffer works awfully on live streams. Constant stuttering.
-                //maxBufferMs = 36_000_000; // technical infinity, recommended here a very high number, the max will be based on setTargetBufferBytes() value
-                baseBuilder
-                        .setTargetBufferBytes(mMaxBufferBytes);
-                baseBuilder.setBackBuffer(minBufferMs, true);
+                builder.setTargetBufferBytes(mMaxBufferBytes).setBackBuffer(minBufferMs, true);
                 break;
             case PlayerData.BUFFER_HIGH:
-                minBufferMs = 50_000;
-                maxBufferMs = 50_000;
-                baseBuilder.setBackBuffer(minBufferMs, true);
-                break;
-            case PlayerData.BUFFER_MEDIUM:
-                //minBufferMs = 30_000;
-                //maxBufferMs = 30_000;
+                minBufferMs = maxBufferMs = 50_000;
+                builder.setBackBuffer(minBufferMs, true);
                 break;
             case PlayerData.BUFFER_LOW:
-                minBufferMs = 5_000; // LIVE fix
-                maxBufferMs = 5_000; // LIVE fix
-                //bufferForPlaybackMs = 1_000;
-                //bufferForPlaybackAfterRebufferMs = 1_000;
+                minBufferMs = maxBufferMs = 5_000;
                 break;
         }
-
-        baseBuilder
-                .setBufferDurationsMs(minBufferMs, maxBufferMs, bufferForPlaybackMs, bufferForPlaybackAfterRebufferMs);
-
-        // Decrease buffer size?
-        //baseBuilder.setAllocator(new DefaultAllocator(true, 16 * 1024));
-
-        return baseBuilder.createDefaultLoadControl();
+        // PlaybackBuffer displays progress against these same start and rebuffer targets.
+        return builder.setBufferDurationsMs(minBufferMs, maxBufferMs,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS).createDefaultLoadControl();
     }
 
     private void setupVolumeBoost(SimpleExoPlayer player) {
@@ -201,48 +147,5 @@ public class ExoPlayerInitializer {
 
         mVolumeBooster = null;
         mPlayer = null;
-    }
-
-    private DrmSessionManager<FrameworkMediaCrypto> createDrmManager() {
-        try {
-            return DefaultDrmSessionManager.newWidevineInstance(new MediaDrmCallback() {
-                @Override
-                public byte[] executeProvisionRequest(UUID uuid, ProvisionRequest request) {
-                    return new byte[0];
-                }
-
-                @Override
-                public byte[] executeKeyRequest(UUID uuid, KeyRequest request) {
-                    return new byte[0];
-                }
-            }, null);
-        } catch (UnsupportedDrmException e) {
-            e.printStackTrace();
-        }
-
-        return null;
-    }
-
-    private static final class DummyBandwidthMeter implements BandwidthMeter {
-        @Override
-        public long getBitrateEstimate() {
-            return 0;
-        }
-
-        @Nullable
-        @Override
-        public TransferListener getTransferListener() {
-            return null;
-        }
-
-        @Override
-        public void addEventListener(Handler eventHandler, EventListener eventListener) {
-            // Do nothing.
-        }
-
-        @Override
-        public void removeEventListener(EventListener eventListener) {
-            // Do nothing.
-        }
     }
 }

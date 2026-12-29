@@ -10,7 +10,6 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
 import com.liskovsoft.googlecommon.common.models.V2.TextItem;
 import com.liskovsoft.youtubeapi.common.helpers.AppClient;
-import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.youtubeapi.videoinfo.models.formats.AdaptiveVideoFormat;
 import com.liskovsoft.youtubeapi.videoinfo.models.formats.RegularVideoFormat;
 
@@ -565,19 +564,6 @@ public class VideoInfo {
 
     private boolean isAdaptiveFullHD() {
         return getAdaptiveFormats() != null && !getAdaptiveFormats().isEmpty() && "1080p".equals(getAdaptiveFormats().get(0).getQualityLabel());
-    }
-
-    /**
-     * TODO: remove when SABR parser will be fixed
-     */
-    private boolean isAdaptiveFormatsBroken() {
-        // NOTE: live SABR formats are experimental
-        if (mAdaptiveFormats == null || mAdaptiveFormats.isEmpty() || MediaServiceData.instance().isSabrLiveEnabled()) {
-            return false;
-        }
-
-        // Reportedly, live SABR formats do not work on some accounts
-        return mAdaptiveFormats.get(0).isBroken() && isLive();
     }
 
 

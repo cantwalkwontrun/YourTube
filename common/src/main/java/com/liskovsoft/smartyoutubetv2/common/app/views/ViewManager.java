@@ -43,6 +43,7 @@ public class ViewManager {
     private final Map<Class<? extends Activity>, Class<? extends Activity>> mParentMapping;
     private final Stack<Class<? extends Activity>> mActivityStack;
     private Class<? extends Activity> mRootActivity;
+    private java.lang.ref.WeakReference<Activity> mobileWindow = new java.lang.ref.WeakReference<>(null);
     private Class<? extends Activity> mDefaultTop;
     private long mPrevThrottleTimeMS;
     private boolean mIsMoveToBackEnabled;
@@ -151,6 +152,7 @@ public class ViewManager {
                 try {
                     Log.d(TAG, "Launching parent activity: " + parentActivity.getSimpleName());
                     Intent intent = new Intent(activity, parentActivity);
+                    if (usesMobileTask(parentActivity)) intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                     if ("app.yourtube.mobile".equals(activity.getPackageName()) && parentActivity==mRootActivity)
                         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
 
@@ -193,6 +195,16 @@ public class ViewManager {
         startActivity(lastActivity);
     }
 
+    private boolean usesMobileTask(Class<?> target) {
+        return "app.yourtube.mobile".equals(mContext.getPackageName()) &&
+                (target == mRootActivity || target == getActivity(PlaybackView.class) || target == getActivity(SplashView.class));
+    }
+
+    // Reuse the visible pane even during a focus transfer to the adjacent app.
+    public void rememberWindow(Activity activity) {
+        if (usesMobileTask(activity.getClass())) mobileWindow = new java.lang.ref.WeakReference<>(activity);
+    }
+
     private void startActivity(Class<?> activityClass) {
         Log.d(TAG, "Launching activity: " + activityClass.getSimpleName());
 
@@ -201,7 +213,16 @@ public class ViewManager {
 
         Intent intent = new Intent(mContext, activityClass);
 
-        // Fix: Calling startActivity() from outside of an Activity  context requires the FLAG_ACTIVITY_NEW_TASK flag
+        // Bring the retained player or browser to the front without clearing the other.
+        if (usesMobileTask(activityClass)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            Activity window = mobileWindow.get();
+            if (window != null && !window.isFinishing() && !window.isDestroyed()) {
+                safeStartActivity(window, intent);
+                return;
+            }
+        }
+        // A service or cold launch may have no live Activity.
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
         safeStartActivity(mContext, intent);
@@ -217,6 +238,7 @@ public class ViewManager {
     }
 
     public void addTop(Activity activity) {
+        rememberWindow(activity);
         if (checkMoveViewsToBack(activity)) {
             // NOTE: Unknown purpose of commented code!
 

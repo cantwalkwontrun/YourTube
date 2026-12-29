@@ -31,8 +31,11 @@ internal data class SnippetWrapper(
         val publishedAt: String?,
         val categoryId: String?, // type of the content?
         val thumbnails: ThumbnailsHolder?,
-        val localized: Localized?
+        val localized: Localized?,
+        val authorChannelId: AuthorChannel? = null
     ) {
+        data class AuthorChannel(val value: String?)
+
         data class ThumbnailsHolder(
             val default: ThumbnailItem?,
             val medium: ThumbnailItem?,

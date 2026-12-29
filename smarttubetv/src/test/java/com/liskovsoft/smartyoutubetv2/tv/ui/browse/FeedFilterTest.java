@@ -48,6 +48,15 @@ public class FeedFilterTest {
         assertEquals("2 hours ago",FeedFilter.uploadText("2 hours ago","3 weeks ago"));
         assertEquals(3,FeedFilter.hours(FeedFilter.uploadText("",subtitle),-1,0));
     }
+    @Test public void homeBylinesUseTheSameSeparatorsAsCards() {
+        long now=noon(2026,3,31);
+        for (String dot:new String[]{"•","·","∙","⋅","|"}) {
+            String byline="Creator "+dot+" 3.2K views "+dot+" Streamed 9 days ago "+dot+" HD";
+            assertFalse(byline,keep(byline,now,168,"weeks"));
+            assertEquals("9 days ago",FeedFilter.ageText(byline));
+            assertTrue(keep("9 days ago "+dot+" 8 views",now,168,"weeks"));
+        }
+    }
     private static long noon(int year, int month, int day) {
         java.util.Calendar c=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"), java.util.Locale.US);
         c.clear();

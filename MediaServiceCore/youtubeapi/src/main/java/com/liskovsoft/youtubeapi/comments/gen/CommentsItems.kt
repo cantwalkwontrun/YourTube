@@ -29,7 +29,8 @@ internal data class CommentRenderer(
     val isLiked: Boolean?,
     val voteCount: TextItem?,
     val repliesCount: TextItem?,
-    val actionButtons: ActionButtonsWrapper?
+    val actionButtons: ActionButtonsWrapper?,
+    val authorEndpoint: NavigationEndpointItem? = null
 ) {
     data class ActionButtonsWrapper(
         val commentActionButtonsRenderer: CommentActionButtonsRenderer?

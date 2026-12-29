@@ -1,4 +1,5 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.app.Activity;
 import com.liskovsoft.smartyoutubetv2.tv.R;
@@ -97,14 +98,23 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             header.setTypeface(Typeface.DEFAULT_BOLD);header.setPadding(dp(8),dp(12),dp(12),dp(12));
             top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
         }else if(!TextUtils.isEmpty(title)) {TextView t=text(title,21,-1);t.setTypeface(Typeface.DEFAULT_BOLD);sheet.addView(t);}
-        ScrollView scroll=new ScrollView(host);
+        ScrollView scroll=new MenuScrollView(host);
         LinearLayout list=new LinearLayout(host);list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list,-1,-2);sheet.addView(scroll,-1,-2);
         sheet.setLayoutParams(new FrameLayout.LayoutParams(-1,fullPage?-1:-2,Gravity.BOTTOM));
-        pages.push(sheet);display();
+        pages.push(sheet);display(false);
         return list;
     }
-    private void display(){root.removeAllViews();root.addView(pages.peek());YourTubeMotion.enter(pages.peek(),dp(12));}
+    private void display(boolean returning){
+        root.removeAllViews();
+        View page=pages.peek();
+        root.addView(page);
+        if(fullPage || returning || pages.size()>1){
+            page.setTranslationY(0);
+            YourTubeMotion.page(page,returning?-dp(28):dp(32));
+        }
+        else YourTubeMotion.enter(page,dp(12));
+    }
     // Swipe dismissal is also available via the explicit Close button.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public void show(List<OptionCategory> groups,CharSequence title,boolean expand,boolean transparent,boolean overlay,int id){
@@ -274,7 +284,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         if(comments!=null)new PhoneThreads(list,comments);
     }
     public void finish(){if(!host.isFinishing())host.finish();}
-    public void goBack(){if(!canGoBack()){finish();return;}revision++;pages.pop();display();}
+    public void goBack(){if(!canGoBack()){finish();return;}revision++;pages.pop();display(true);}
     public void clearBackstack(){while(canGoBack())pages.removeLast();}
     public boolean canGoBack(){return pages.size()>1;}
     public boolean isShown(){return !host.isFinishing() && !host.isDestroyed();}

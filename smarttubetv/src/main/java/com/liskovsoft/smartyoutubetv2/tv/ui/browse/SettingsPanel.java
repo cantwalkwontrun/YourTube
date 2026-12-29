@@ -1,4 +1,5 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CastJournal;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
@@ -87,7 +88,7 @@ final class SettingsPanel {
         left.addView(toolbar,MATCH_PARENT,ui.px(options.font()>1.1f?74:58));
         currentSection=ui.label("",16,MUTED,true);
         left.addView(currentSection,MATCH_PARENT,ui.px(34));
-        scroll = new ScrollView(ui.host);
+        scroll = new MenuScrollView(ui.host);
         rows = ui.line(true);
         rows.setGravity(Gravity.TOP);
         scroll.addView(rows);
@@ -452,6 +453,7 @@ final class SettingsPanel {
             ui.reflowSettings(this);
             return;
         }
+        ui.updateClockFormat();
         boolean restore=rows.hasFocus();
         helpPanel.setBackground(ui.box(options.highContrast?0xff08090c:PANEL,15,options.highContrast?0xff686d78:0));
         explanation.setTextColor(options.highContrast?WHITE:MUTED);
@@ -551,11 +553,13 @@ final class SettingsPanel {
         switchRow(logging,"Queue logging",CastJournal.status(),"Off by default. Records cast video IDs, queue order, timing and reconnects locally on this TV. Keeps up to 1 MiB, replacing the oldest logs first. Turning it off clears logs for all profiles.",
                 ()->{CastJournal.enable(ui.host,!CastJournal.enabled(ui.host));refresh();},
                 "diagnostics troubleshooting local cast queue log");
+        String viewer=AppPrefs.instance(ui.host).castScope();
         row("Saved cast queue","Clear  ›","This TV remembers your cast queue and position without a time limit. Disconnecting clears them. Edit an active queue on your phone.",
                 ()->new YourTubeDialog.Builder(ui.host).setTitle("Clear saved cast queue?")
                         .setMessage("This removes the saved queue and playback position from this TV. Your phone stays paired.")
                         .setNegativeButton("Cancel",null)
                         .setPositiveButton("Clear",(dialog,which)->{
+                            if(!active() || !viewer.equals(AppPrefs.instance(ui.host).castScope()))return;
                             RemoteController remote=PlaybackPresenter.instance(ui.host).getController(RemoteController.class);
                             boolean cleared=remote!=null && remote.clearInactiveCastQueue();
                             new YourTubeDialog.Builder(ui.host).setTitle("Saved cast queue")
@@ -569,6 +573,10 @@ final class SettingsPanel {
         com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData player=com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData.instance(ui.host);
         row("Playback speed",player.getSpeed()+"×  ›","Set playback speed from 0.25× to 3×. Video and channel overrides can still apply.",()->tools.speed(this::refresh),
             "0.5× 0.75× 1× 1.25× 1.5× 1.75× 2× 2.25× 2.5× 2.75×");
+        boolean skipShorts=player.isSkipShortsEnabled();
+        switchRow(skipShorts,"Skip Shorts during playback",skipShorts?"On":"Off",
+                "Skip Shorts when choosing the next video from a section or recommendations. You can still open a Short manually.",
+                ()->{player.setSkipShortsEnabled(!player.isSkipShortsEnabled());refresh();},"autoplay");
         heading("Captions and markers");
         inherited(drawable.settings_subtitles);
         int[] scales={70,90,100,120,150,180,200};

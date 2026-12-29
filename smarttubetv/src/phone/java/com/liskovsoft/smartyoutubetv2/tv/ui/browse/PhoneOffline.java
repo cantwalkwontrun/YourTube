@@ -108,10 +108,11 @@ final class PhoneOffline {
         v.setPadding(dp(16),dp(10),dp(16),dp(10));
         v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
-        shape.setColor(primary?0xffffffff:0xff292a2e);
+        shape.setColor(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_pressed},{android.R.attr.state_focused},{}},
+                new int[]{primary?0xffcccccc:0xff545559,primary?0xffbcdcff:0xff505864,primary?0xffffffff:0xff292a2e}));
         shape.setCornerRadius(dp(80));
-        v.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(primary?0x33000000:0x33ffffff),shape,null));
+        v.setBackground(shape);
         v.setFocusable(true);
         v.setOnClickListener(view->click.run());
         return v;

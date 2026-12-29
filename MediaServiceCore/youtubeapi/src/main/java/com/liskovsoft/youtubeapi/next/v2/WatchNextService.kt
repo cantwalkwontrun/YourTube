@@ -39,6 +39,13 @@ object CardChannels {
     }
 }
 
+// Validate identity before reconciling any local subscription state.
+internal fun WatchNextResult.metadataFor(requested: String?): MediaItemMetadataImpl? =
+    MediaItemMetadataImpl(this).takeIf {
+        val received = it.getVideoId()
+        requested.isNullOrBlank() || received.isNullOrBlank() || received == requested
+    }
+
 internal open class WatchNextService {
     fun resolveCardChannel(videoId: String): String? {
         CardChannels.cached(videoId)?.let { return it }
@@ -102,7 +109,7 @@ internal open class WatchNextService {
             return null
         }
 
-        return MediaItemMetadataImpl(watchNext).apply {
+        return watchNext.metadataFor(videoId)?.apply {
             channelId?.let {
                 ChannelGroupServiceImpl.cachedChannel = ItemImpl(it, author, authorImageUrl)
                 if (!YouTubeSignInService.instance().isSigned) {

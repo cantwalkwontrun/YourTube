@@ -54,7 +54,7 @@ public class PhoneProfileTest {
         LinearLayout feed=ReflectionHelpers.getField(screen,"feed");
         View original=new View(host);
         feed.addView(original);
-        ReflectionHelpers.setField(screen,"homeEnd",1);
+        ReflectionHelpers.setField(screen,"renderedEnd",1);
         ReflectionHelpers.callInstanceMethod(screen,"appendHomeShelf",from(int.class,1));
         assertSame(original,feed.getChildAt(0));
         java.util.Collection<?> pending=ReflectionHelpers.getField(screen,"pendingCards");

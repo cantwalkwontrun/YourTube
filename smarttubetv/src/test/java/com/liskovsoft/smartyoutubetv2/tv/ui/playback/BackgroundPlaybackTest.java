@@ -11,8 +11,11 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.FeedOptions;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.NearbyLink;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -448,6 +451,96 @@ public class BackgroundPlaybackTest {
         @Override public boolean isPlaying() { return false; }
     }
 
+    @Test public void compactCaptionsUseShortPressForOptionsWhenEitherHoldSettingIsOff() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        class Captions extends ControlPlayer {
+            Boolean options;
+            @Override void captions(boolean held) { options=held; }
+        }
+        GeneralData general=GeneralData.instance(host);
+        PlayerTweaksData tweaks=PlayerTweaksData.instance(host);
+        boolean disabled=general.isOkButtonLongPressDisabled(), enabled=tweaks.isButtonLongClickEnabled();
+        try {
+            for (int mask=0;mask<4;mask++) {
+                general.setOkButtonLongPressDisabled((mask&1)!=0);
+                tweaks.setButtonLongClickEnabled((mask&2)==0);
+                for (int duration:new int[]{50,500}) {
+                    Captions player=new Captions();
+                    CinemaControls controls=new CinemaControls(host,player);
+                    controls.setVisibility(View.VISIBLE);
+                    ReflectionHelpers.setField(controls,"playingId",player.item.videoId);
+                    ReflectionHelpers.setField(controls,"action",3);
+                    tapControl(controls,KeyEvent.KEYCODE_DPAD_RIGHT);
+                    View cc=ReflectionHelpers.<java.util.List<View>>getField(controls,"actionViews").get(4);
+                    assertTrue(cc.isActivated());
+                    assertEquals(mask==0,cc.isLongClickable());
+                    assertTrue(controls.handle(new KeyEvent(1,1,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER,0)));
+                    assertTrue(controls.handle(new KeyEvent(1,1+duration,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_ENTER,0)));
+                    assertEquals(Boolean.valueOf(mask!=0 || duration>=450),player.options);
+                }
+            }
+        } finally {
+            general.setOkButtonLongPressDisabled(disabled);
+            tweaks.setButtonLongClickEnabled(enabled);
+        }
+    }
+
+    @Test public void tabSkipsHiddenButtonsAndEnterConfirmsTheHighlightedSpeed() {
+        PlaybackActivity host=org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        ControlPlayer player=new ControlPlayer();
+        CinemaControls controls=new CinemaControls(host,player);
+        assertFalse(controls.handle(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_TAB)));
+        controls.setVisibility(View.VISIBLE);
+        ReflectionHelpers.setField(controls,"playingId",player.item.videoId);
+        ReflectionHelpers.<boolean[]>getField(controls,"allowed")[2]=false;
+        try {
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            View speed=ReflectionHelpers.<java.util.List<View>>getField(controls,"actionViews").get(3);
+            assertTrue(speed.isActivated());
+            tapControl(controls,KeyEvent.KEYCODE_ENTER);
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            shiftTab(controls);
+            LinearLayout picker=ReflectionHelpers.getField(controls,"picker");
+            assertTrue(picker.getChildAt(4).isActivated());
+            assertEquals(1f,player.speed,0f);
+            tapControl(controls,KeyEvent.KEYCODE_ENTER);
+            assertEquals(1.25f,player.speed,0f);
+            assertTrue(speed.isActivated());
+        } finally {
+            controls.close();
+        }
+    }
+
+    @Test public void tabPassesThroughCastAndTimelineWithoutStartingASeek() {
+        PlaybackActivity host=org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        ControlPlayer player=new ControlPlayer();
+        CinemaControls controls=new CinemaControls(host,player);
+        controls.setVisibility(View.VISIBLE);
+        ReflectionHelpers.setField(controls,"playingId",player.item.videoId);
+        ReflectionHelpers.setField(controls,"action",8);
+        try {
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            assertEquals("CAST",ReflectionHelpers.getField(controls,"mode").toString());
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            assertEquals("TIMELINE",ReflectionHelpers.getField(controls,"mode").toString());
+            tapControl(controls,KeyEvent.KEYCODE_TAB);
+            assertEquals(0,(int)ReflectionHelpers.getField(controls,"action"));
+            shiftTab(controls);
+            shiftTab(controls);
+            shiftTab(controls);
+            assertEquals("MAIN",ReflectionHelpers.getField(controls,"mode").toString());
+            assertEquals(8,(int)ReflectionHelpers.getField(controls,"action"));
+        } finally {
+            controls.close();
+        }
+    }
+
+    private static void shiftTab(CinemaControls controls) {
+        for (int action:new int[]{KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP})
+            assertTrue(controls.handle(new KeyEvent(1,1,action,KeyEvent.KEYCODE_TAB,0,KeyEvent.META_SHIFT_ON)));
+    }
+
     @Test public void repeatedRightStaysOnCastUntilLeftReturnsToQueue() {
         PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
         ControlPlayer player = new ControlPlayer();
@@ -512,6 +605,39 @@ public class BackgroundPlaybackTest {
             assertEquals(2,caption.getMaxLines());
             assertTrue(caption.getHeight()>=caption.getLayout().getHeight());
             assertTrue(caption.getBottom()<=card.getChildAt(2).getTop());
+        }
+    }
+
+    @Test public void nearbyPauseWhileLoadingChangesTheTitleAndTheNextButtonAction() {
+        PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
+        class Waiting extends ControlPlayer {
+            boolean requested = true;
+            @Override boolean playRequested() { return requested; }
+            @Override public void setPlayWhenReady(boolean value) { requested = value; }
+        }
+        Waiting player = new Waiting();
+        player.item.title = "Loading video";
+        CinemaControls controls = new CinemaControls(host, player);
+        NearbyLink previous = ReflectionHelpers.getStaticField(NearbyLink.class, "link");
+        NearbyLink tv = ReflectionHelpers.callConstructor(NearbyLink.class,
+                ReflectionHelpers.ClassParameter.from(android.content.Context.class, host));
+        try {
+            ReflectionHelpers.setField(tv, "casting", true);
+            ReflectionHelpers.setStaticField(NearbyLink.class, "link", tv);
+            controls.setVisibility(View.VISIBLE);
+            Runnable refresh = ReflectionHelpers.getField(controls, "tick");
+            TextView title = ReflectionHelpers.getField(controls, "title");
+            refresh.run();
+            assertFalse(title.getText().toString().startsWith("Paused"));
+            player.togglePlaybackFromUser();
+            refresh.run();
+            assertTrue(title.getText().toString().startsWith("Paused"));
+            player.togglePlaybackFromUser();
+            refresh.run();
+            assertFalse(title.getText().toString().startsWith("Paused"));
+        } finally {
+            controls.close();
+            ReflectionHelpers.setStaticField(NearbyLink.class, "link", previous);
         }
     }
 

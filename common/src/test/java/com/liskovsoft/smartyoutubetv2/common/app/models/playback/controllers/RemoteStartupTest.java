@@ -84,6 +84,7 @@ public class RemoteStartupTest {
         command(Command.TYPE_PAUSE);
         command(Command.TYPE_DISCONNECTED);
         assertTrue(remote.pausePending(first));
+        assertFalse(presenter.getController(VideoStateController.class).requestedPlayback(true));
         presenter.setView(view());
         calls.clear();
         Method restore=VideoStateController.class.getDeclaredMethod("restorePosition");
@@ -98,6 +99,8 @@ public class RemoteStartupTest {
     @Test public void nearbyPauseOnlyAppliesToThePendingOccurrence() throws Exception {
         VideoStateController state=presenter.getController(VideoStateController.class);
         presenter.onNewVideo(Video.from("local"));
+        // The decoder starts paused. The first toggle still needs to offer Pause.
+        assertTrue(state.requestedPlayback(false));
         assertTrue(state.deferNearbyPlay(false));
         assertFalse(state.requestedPlayback(true));
         assertTrue(state.deferNearbyPlay(true));
@@ -111,7 +114,7 @@ public class RemoteStartupTest {
         assertTrue(calls.contains("setPlayWhenReady=false"));
         presenter.setView(null);
         presenter.onNewVideo(Video.from("local"));
-        assertTrue(state.requestedPlayback(true));
+        assertTrue(state.requestedPlayback(false));
         presenter.setView(view());
         calls.clear();
         restore.invoke(state);

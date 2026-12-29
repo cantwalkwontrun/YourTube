@@ -24,7 +24,8 @@ class PhoneVideoFrame extends FrameLayout {
     private final float density;
     private Pull pull;
     private View timeline;
-    private float x,y;
+    private float x,y,furthestPull,firstPullDistance;
+    private long lastStill,firstPullTime;
     private boolean tracking,pulling;
 
     PhoneVideoFrame(Context context){
@@ -141,6 +142,8 @@ class PhoneVideoFrame extends FrameLayout {
         if(action==MotionEvent.ACTION_DOWN){
             x=event.getRawX();
             y=event.getRawY();
+            lastStill=event.getEventTime();
+            furthestPull=0;
             pulling=false;
             tracking=pull!=null && pull.enabled() && !onTimeline(event);
         }
@@ -154,30 +157,40 @@ class PhoneVideoFrame extends FrameLayout {
         }
         float dx=Math.abs(event.getRawX()-x);
         float dy=event.getRawY()-y;
-        if(!pulling && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP)
-                && Math.max(dx,Math.abs(dy))>slop){
-            if(dy<dx*1.3f){
+        if(!pulling && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_UP)){
+            if(Math.max(dx,Math.abs(dy))<=slop){
+                lastStill=event.getEventTime();
+            }else if(dy < -slop || dx > dy*1.35f){
                 tracking=false;
                 return super.dispatchTouchEvent(event);
+            }else if(dy>slop && dy>=dx){
+                // Let a slightly diagonal start settle before cancelling a button or tap.
+                MotionEvent cancel=MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                pulling=true;
+                firstPullDistance=dy;
+                firstPullTime=event.getEventTime();
             }
-            // Cancel any pending tap, including one on a transport button.
-            MotionEvent cancel=MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
-            pulling=true;
         }
         if(action==MotionEvent.ACTION_UP)tracking=false;
         if(!pulling){
             super.dispatchTouchEvent(event);
             return true;
         }
+        furthestPull=Math.max(furthestPull,dy);
         pull.drag(Math.max(0,dy));
         if(action==MotionEvent.ACTION_UP){
             pulling=false;
-            float threshold=Math.max(40*density,Math.min(72*density,getHeight()*.30f));
-            boolean flick=dy>=38*density && dy>=.55f*density*(event.getEventTime()-event.getDownTime());
-            pull.finish(dy>=dx*1.3f && (dy>=threshold || flick));
+            float threshold=Math.max(32*density,Math.min(46*density,getHeight()*.20f));
+            // A stationary hold may send no MOVE events. Also consider velocity after crossing slop.
+            long now=event.getEventTime();
+            float speed=.45f*density;
+            boolean flick=dy>=24*density && (dy>=speed*(now-lastStill) ||
+                    (now>firstPullTime && dy-firstPullDistance>=speed*(now-firstPullTime)));
+            boolean reversed=furthestPull-dy>Math.max(16*density,furthestPull*.25f);
+            pull.finish(!reversed && dy>=dx && (dy>=threshold || flick));
         }
         return true;
     }

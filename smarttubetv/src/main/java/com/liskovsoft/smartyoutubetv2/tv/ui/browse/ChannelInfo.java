@@ -23,7 +23,7 @@ public final class ChannelInfo {
         return counts.isEmpty()?handle.trim():handle.trim()+separator+counts;
     }
 
-    private static void append(List<String> parts,Long count,String label) {
+    static void append(List<String> parts,Long count,String label) {
         if(count==null || count<0)return;
         String value=NumberFormat.getIntegerInstance().format(count);
         if("subscriber".equals(label) && count>=1000){

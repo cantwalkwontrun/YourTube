@@ -55,9 +55,11 @@ public class NearbyQueueTest {
     }
 
     @Test public void stalledSocketDropsLateTapsWithoutDiscardingQueueChanges() throws Exception {
-        java.util.Queue<JSONObject> commands=new java.util.concurrent.ArrayBlockingQueue<>(8);
+        java.util.Queue<JSONObject> commands=new java.util.concurrent.ArrayBlockingQueue<>(12);
         for(String key:new String[]{"select","back","volume","search"})
             commands.add(new JSONObject().put("action","remote").put("id",key).put("queuedAt",100));
+        for(String key:new String[]{"seek","next","openRow"})
+            commands.add(new JSONObject().put("action",key).put("queuedAt",100));
         JSONObject edit=new JSONObject().put("action","editRow");
         JSONObject fresh=new JSONObject().put("action","remote").put("id","down").put("queuedAt",4500);
         commands.add(edit);

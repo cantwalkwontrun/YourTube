@@ -291,6 +291,7 @@ final class SegmentStudio extends Dialog {
     private void actions() {
         if(mobile){buttons=line(true);body.addView(buttons,MATCH_PARENT,WRAP_CONTENT);return;}
         HorizontalScrollView bar=new HorizontalScrollView(host);
+        bar.setHorizontalScrollBarEnabled(false);
         buttons=line(false);
         bar.addView(buttons);
         body.addView(bar,MATCH_PARENT,px(73));

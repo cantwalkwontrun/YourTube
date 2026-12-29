@@ -65,7 +65,7 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
 
     @JvmStatic
     fun renamePlaylistGroup(itemGroup: ItemGroup, title: String) {
-        addPlaylistGroup(ItemGroupImpl(itemGroup.id, title, itemGroup.iconUrl, itemGroup.items))
+        addPlaylistGroup((itemGroup as ItemGroupImpl).copy(title = title))
     }
 
     @JvmStatic
@@ -76,6 +76,39 @@ internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListen
     @JvmStatic
     fun createPlaylistGroup(id: String, title: String, iconUrl: String?): ItemGroup {
         return ItemGroupImpl(id = id, title = title, iconUrl = iconUrl, items = mutableListOf())
+    }
+
+    // Only a freshly created list has a known starting point. An edit to an existing
+    // server playlist may have cached just one of hundreds of videos.
+    @JvmStatic
+    fun newPlaylist(id: String, title: String, first: Item?): ItemGroup {
+        return ItemGroupImpl(id, title, first?.iconUrl, mutableListOf<Item>().apply {
+            if (first != null) add(first)
+        }, completePlaylist = true)
+    }
+
+    @JvmStatic
+    fun cacheAddition(group: ItemGroup, item: Item) {
+        val id = item.videoId ?: return
+        // Some saves only have an ID. The same video can arrive later with a
+        // different channel or title. Keep one copy, preserving every other row.
+        group.items.removeAll { it.videoId == id }
+        group.addAll(listOf(item))
+    }
+
+    // A library row can disprove completeness without telling us which videos changed.
+    // Keep the cached items, but stop deriving an exact total from them.
+    fun checkPlaylistSize(group: ItemGroup, remote: MediaItem) {
+        if (group !is ItemGroupImpl || !group.completePlaylist) return
+        val total = PlaylistCounts.count(remote).toIntOrNull() ?: return
+        synchronized(MediaServicePrefs) {
+            if (total < 0 || total == group.getItems().size) return
+            // An addition can hold this group across an asynchronous metadata lookup.
+            // Invalidate that same instance so completing the lookup cannot undo it.
+            if (mPlaylists.none { it === group }) return
+            group.completePlaylist = false
+            persistData()
+        }
     }
 
     @JvmStatic

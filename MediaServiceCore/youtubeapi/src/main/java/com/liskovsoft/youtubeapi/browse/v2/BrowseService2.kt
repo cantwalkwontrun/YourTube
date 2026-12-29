@@ -14,6 +14,18 @@ import com.liskovsoft.youtubeapi.next.v2.gen.getItems
 import com.liskovsoft.youtubeapi.next.v2.gen.getContinuationToken
 import com.liskovsoft.youtubeapi.next.v2.gen.getShelves
 
+internal fun firstShortsPage(first: ReelResult, load: (String) -> MediaGroup?): MediaGroup? {
+    val token = first.getContinuationToken()?.takeIf { it.isNotBlank() }
+    if (first.getVideoId().isNullOrBlank()) return token?.let(load)
+
+    // The initial reel is playable on its own. Keep its cursor for retry if prefetch fails.
+    val page = try { token?.let(load) } catch (_: IllegalStateException) { null }
+    val items = mutableListOf<MediaItem?>(ShortsMediaItem(null, first))
+    if (page != null) items.addAll(page.mediaItems.orEmpty())
+    return ShortsMediaGroup(items, if (page == null) token else page.nextPageKey,
+        MediaGroupOptions.create(MediaGroup.TYPE_SHORTS))
+}
+
 internal open class BrowseService2 {
     private val mBrowseApi = RetrofitHelper.create(BrowseApi::class.java)
 
@@ -135,20 +147,11 @@ internal open class BrowseService2 {
         return RetrofitHelper.get(browseResult)?.let { it.getTabs()?.let { ChannelListMediaGroup(it, options, SORT_BY_NEW_CONTENT) } }
     }
 
-    fun getShorts(): MediaGroup? {
-        return getShortsTV() ?: getShortsWeb()
-    }
-
-    fun getShorts2(): MediaGroup? {
-        return getShortsWeb()
-    }
-
-    private fun getShortsWeb(auth: Boolean = false): MediaGroup? {
+    fun getShortsWeb(auth: Boolean): MediaGroup? {
         val firstResult = mBrowseApi.getReelResult(BrowseApiHelper.getReelQuery())
 
         return RetrofitHelper.get(firstResult, auth) ?.let { firstItem ->
-            val result = continueShortsWeb(firstItem.getContinuationToken(), auth)
-            result?.mediaItems?.add(0, ShortsMediaItem(null, firstItem))
+            val result = firstShortsPage(firstItem) { token -> continueShortsWeb(token, auth) }
 
             if (auth)
                 getSubscribedShortsWeb()?.let { result?.mediaItems?.addAll(0, it) }
@@ -157,7 +160,7 @@ internal open class BrowseService2 {
         }
     }
 
-    private fun getShortsTV(): MediaGroup? {
+    fun getShortsTV(): MediaGroup? {
         val options = MediaGroupOptions.create(MediaGroup.TYPE_SHORTS)
         val browseResult = mBrowseApi.getBrowseResultTV(BrowseApiHelper.getSubscriptionsQuery(options.clientTV))
 

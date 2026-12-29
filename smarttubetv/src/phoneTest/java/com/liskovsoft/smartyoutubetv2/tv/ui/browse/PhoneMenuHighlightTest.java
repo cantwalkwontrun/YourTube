@@ -40,6 +40,47 @@ public class PhoneMenuHighlightTest {
         return row;
     }
 
+    @Test public void touchGivesRowsASoftBorderlessFillWithoutShrinkingTheLabel(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        TextView row=action(host);
+        host.setContentView(row);
+        row.layout(0,0,240,100);
+        touch(row,MotionEvent.ACTION_DOWN);
+        android.graphics.drawable.GradientDrawable press=
+                (android.graphics.drawable.GradientDrawable)row.getForeground().getCurrent();
+        int fill=press.getColor().getDefaultColor();
+        assertTrue("Press should stand apart from the selected row",android.graphics.Color.alpha(fill)>=64);
+        assertEquals(0xffffff,fill&0xffffff);
+        assertNull(row.getStateListAnimator());
+        int stroke=org.robolectric.util.ReflectionHelpers.getField(press.getConstantState(),"mStrokeWidth");
+        assertTrue("A touch should never draw the focus border",stroke<=0);
+        touch(row,MotionEvent.ACTION_CANCEL);
+        assertFalse(row.isPressed());
+        assertEquals(0,clicks);
+    }
+
+    @Test public void scrollingSheetShowsPressOnDownThenCancelsItOnDrag(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        PhoneMenuSheet sheet=new PhoneMenuSheet(host,()->{});
+        LinearLayout rows=new LinearLayout(host);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        TextView row=action(host);
+        rows.addView(row,-1,100);
+        rows.addView(action(host),-1,360);
+        sheet.addView(rows);
+        host.setContentView(sheet);
+        sheet.measure(android.view.View.MeasureSpec.makeMeasureSpec(240,android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(220,android.view.View.MeasureSpec.EXACTLY));
+        sheet.layout(0,0,240,220);
+        touch(sheet,MotionEvent.ACTION_DOWN);
+        assertTrue(row.isPressed());
+        MotionEvent drag=MotionEvent.obtain(0,40,MotionEvent.ACTION_MOVE,50,130,0);
+        try{sheet.dispatchTouchEvent(drag);}finally{drag.recycle();}
+        assertFalse(row.isPressed());
+        touch(sheet,MotionEvent.ACTION_CANCEL);
+        assertEquals(0,clicks);
+    }
+
     @Test public void keyboardFocusSurvivesActivationAndFollowsTheNextRow(){
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         LinearLayout list=new LinearLayout(host);
@@ -92,7 +133,7 @@ public class PhoneMenuHighlightTest {
         }
     }
 
-    private void touch(TextView row,int action){
+    private void touch(android.view.View row,int action){
         MotionEvent event=MotionEvent.obtain(0,10,action,50,40,0);
         try{row.dispatchTouchEvent(event);}finally{event.recycle();}
     }

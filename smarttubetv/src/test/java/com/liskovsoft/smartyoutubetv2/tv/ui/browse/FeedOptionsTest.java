@@ -162,6 +162,64 @@ public class FeedOptionsTest {
         return v;
     }
 
+    @Test public void homeRechecksTheSameUploadWhenTheOwnerArrivesLater() throws Exception {
+        Video v=clip("idless-home",300000);
+        v.author="Creator";
+        v.secondTitle="Creator • 2K views • 3 months ago";
+        String owner="UC1234567890123456789012";
+        options.rules.put(owner,new JSONObject().put("name","Creator").put("age",168));
+        assertTrue(options.save(app));
+        options.read();
+        assertTrue(options.accept(v,0));
+        assertTrue(options.needsChannelCheck(v,"Creator",0));
+        assertFalse(options.needsChannelCheck(v,"Another Creator",0));
+        v.secondTitle="1 hour ago";
+        assertFalse(options.needsChannelCheck(v,"Creator",0));
+        v.secondTitle="3 months ago";
+        ChannelPicture avatar=new ChannelPicture(app);
+        avatar.bind(v,v.author);
+        int[] redraws={0};
+        options.verifyHomeCard(v,"Creator",avatar,()->redraws[0]++);
+        assertEquals(0,redraws[0]);
+        com.liskovsoft.youtubeapi.next.v2.CardChannels.remember(v.videoId,v.videoId,owner);
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(avatar,"checkOwner");
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(avatar,"checkOwner");
+        assertEquals(1,redraws[0]);
+        assertFalse(options.accept(v,0));
+        assertFalse(options.needsChannelCheck(v,"Creator",0));
+        v.channelId="UC9999999999999999999999";
+        assertTrue("A confirmed different channel must survive",options.accept(v,0));
+        options.rules.getJSONObject(owner).put("enabled",false);
+        v.channelId=null;
+        assertTrue(options.accept(v,0));
+        options.verifyHomeCard(v,"Creator",null,()->redraws[0]++);
+        assertEquals(1,redraws[0]);
+    }
+
+    @Test public void compactCardsShareTheLookupAcrossHomeRefreshes() throws Exception {
+        String id="compact-old",owner="UC1234567890123456789012";
+        options.rules.put(owner,new JSONObject().put("name","Creator").put("age",168));
+        assertTrue(options.save(app));
+        options.read();
+        int[] callbacks={0,0};
+        assertTrue(ChannelPicture.queueOwnerCheck(id,()->callbacks[0]++));
+        for(String separator:new String[]{"•","·","∙","⋅","|"}) {
+            Video replacement=clip(id,300000);
+            replacement.secondTitle=String.join(" "+separator+" ","Creator","3.2K views","Streamed 9 days ago","HD");
+            String byline=new CardMetadata(replacement).channel;
+            assertEquals("Creator",byline);
+            assertTrue(options.needsChannelCheck(replacement,byline,0));
+            options.verifyHomeCard(replacement,byline,null,()->callbacks[1]++);
+        }
+        assertArrayEquals(new int[]{0,0},callbacks);
+        com.liskovsoft.youtubeapi.next.v2.CardChannels.remember(id,id,owner);
+        ChannelPicture.finishOwnerCheck(id);
+        assertArrayEquals(new int[]{1,5},callbacks);
+        assertTrue(ChannelPicture.queueOwnerCheck("no-owner",()->fail("Unverified upload")));
+        ChannelPicture.finishOwnerCheck("no-owner");
+        assertFalse(ChannelPicture.queueOwnerCheck("no-owner",()->fail("Unexpected retry")));
+    }
+
     @Test public void oldProfileLimitsNeverLeakAcrossChannels() throws Exception {
         JSONObject previous=options.snapshot().put("hours",168).put("hideUndated",true)
                 .put("min",3).put("max",7).put("strictMaxDuration",true);
@@ -190,6 +248,30 @@ public class FeedOptionsTest {
             assertFalse(data.has("hideUndated"));
             assertEquals(3,data.getJSONObject("channels").length());
         }
+    }
+
+    @Test public void replayFilterRecognizesStreamDatesJoinedToViewCounts() {
+        Video video=Video.from("replay");
+        video.author="Creator";
+        video.secondTitle="Creator • 999 views Streamed 2 weeks ago";
+        assertTrue(options.accept(video,0));
+        options.home.set(HomeFilters.Rule.REPLAYS,true);
+        assertFalse(options.accept(video,0));
+        video.secondTitle="Creator • \u200f\u202a1.2K views\u202c\u200f Streamed 3 days ago";
+        assertFalse(options.accept(video,0));
+        video.secondTitle="Creator • No views 2 weeks ago";
+        assertTrue(options.accept(video,0));
+        video.secondTitle="Creator • 999 views Premiered 2 weeks ago";
+        assertTrue(options.accept(video,0));
+    }
+
+    @Test public void replayFilterIgnoresVideoTitlesAndChannelNames() {
+        options.home.set(HomeFilters.Rule.REPLAYS,true);
+        Video video=Video.from("upload");
+        video.title="999 views Streamed 2 weeks ago";
+        video.author="1K views Streamed 3 days ago";
+        video.secondTitle=video.author+" • 5 views 1 hour ago";
+        assertTrue(options.accept(video,0));
     }
 
     @Test public void membershipIsBasedOnMetadataAndSurvivesReload() throws Exception {

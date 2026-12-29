@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
+import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 
 /** Avoid creating and running scale animators for every off-screen row on each refresh. */
 final class PhoneMotion {
@@ -28,14 +29,15 @@ final class PhoneMotion {
     }
 
     static void settle(View sheet,float target,long duration,Runnable done){
-        sheet.animate().cancel();
-        if(!YourTubeMotion.enabled(sheet)){
+        // A release can arrive before the entrance fade has finished.
+        float from=grab(sheet);
+        if(Math.abs(from-target)<1f || !YourTubeMotion.enabled(sheet)){
             sheet.setTranslationY(target);
             if(done!=null)done.run();
             return;
         }
         sheet.animate().translationY(target).setDuration(duration)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .setInterpolator(YourTubeMotion.SETTLE)
                 .withEndAction(done).start();
     }
 
@@ -93,9 +95,9 @@ final class PhoneMotion {
             previousFocus=view.getOnFocusChangeListener();
             float density=view.getResources().getDisplayMetrics().density;
             GradientDrawable press=new GradientDrawable();
-            press.setCornerRadius(12*density);
-            press.setColor(0x40cccccc);
-            press.setStroke(Math.max(1,Math.round(density)),0xaa999999);
+            // A light surface wash follows the finger. Only keyboard focus needs a ring.
+            press.setCornerRadius((view instanceof TextView?8:12)*density);
+            press.setColor(view instanceof android.widget.ImageView?0x20ffffff:YourTubeAppearance.PRESS_OVERLAY);
             // Leave thumbnails and the Home wordmark unobscured while navigating by keyboard.
             GradientDrawable focus=new GradientDrawable();
             focus.setCornerRadius(12*density);
@@ -121,12 +123,12 @@ final class PhoneMotion {
             // Check on interaction instead of for every off-screen row. An open menu
             // can survive a change to Reduce motion.
             boolean enabled=YourTubeMotion.enabled(view);
-            setExitFadeDuration(enabled?115:0);
+            setExitFadeDuration(enabled?150:0);
             if(!enabled){
                 jumpToCurrentState();
                 if(scale!=null && scale==view.getStateListAnimator())YourTubeMotion.responsive(view,true);
                 scale=null;
-            }else if(touch && previousFocus==null && view.getStateListAnimator()==null){
+            }else if(touch && !(view instanceof TextView) && previousFocus==null && view.getStateListAnimator()==null){
                 // Custom focus handlers (e.g. the Home wordmark) already animate scale.
                 YourTubeMotion.responsive(view,true);
                 scale=view.getStateListAnimator();

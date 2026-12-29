@@ -4,15 +4,16 @@ import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.widget.ScrollView;
+import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 
 /** Let the list scroll to the top before handing a downward drag to the sheet. */
 @android.annotation.SuppressLint("ViewConstructor")
-final class PhoneMenuSheet extends ScrollView {
+final class PhoneMenuSheet extends MenuScrollView {
     private final Runnable dismiss;
     private final int slop, threshold;
     private float originX, originY, downX, downY, offset;
     private boolean dragging, ignore, closing;
+    boolean allowHorizontalControls;
 
     PhoneMenuSheet(Context context, Runnable dismiss) {
         super(context);
@@ -28,7 +29,8 @@ final class PhoneMenuSheet extends ScrollView {
         int action = event.getActionMasked();
         return super.onInterceptTouchEvent(event) || (!ignore
                 && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
-                && (Math.abs(event.getRawX() - downX) > slop || Math.abs(event.getRawY() - downY) > slop));
+                && ((!allowHorizontalControls && Math.abs(event.getRawX() - downX) > slop)
+                    || Math.abs(event.getRawY() - downY) > slop));
     }
 
     private void cancelRow(MotionEvent event) {

@@ -497,32 +497,39 @@ public class MediaServiceManager implements OnAccountChange {
         RxHelper.execute(mNotificationsService.setNotificationStateObserve(state), onError::onError);
     }
 
+    public final class Selection {
+        private final long revision = historyRevision();
+        private final Account account = getSelectedAccount();
+        public boolean current() {
+            return sameHistoryProfile(account, getSelectedAccount(), revision);
+        }
+    }
+
+    public Selection selection() { return new Selection(); }
+
     public void changeWatchLater(Video video, boolean add, Runnable success, Runnable failed) {
+        changeWatchLater(video, add, success, success, failed);
+    }
+
+    public void changeWatchLater(Video video, boolean add, Runnable success, Runnable moved, Runnable failed) {
         if (Video.isEmpty(video) || !mSignInService.isSigned()) { failed.run(); return; }
-        Object account = getSelectedAccount();
-        RxHelper.execute(mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().toObservable(), infos -> {
-            if (account != getSelectedAccount()) { failed.run(); return; }
+        Selection owner = selection();
+        String videoId = video.videoId;
+        RxHelper.execute(mItemService.getPlaylistsInfoObserve(videoId).firstOrError().toObservable(), infos -> {
+            if (!owner.current()) { failed.run(); return; }
             for (PlaylistInfo list : infos) {
                 if (!"WL".equals(list.getPlaylistId())) continue;
-                if (add == list.isSelected()) { failed.run(); return; }
-                Observable<Void> edit = add ? mItemService.addToPlaylistObserve("WL", video.videoId)
-                        : mItemService.removeFromPlaylistObserve("WL", video.videoId);
+                boolean selected = list.isSelected();
+                if (!add && !selected) { failed.run(); return; }
                 // Some playlist edits return an empty body even when the service rejects the change.
                 // Only expose Undo after a fresh read confirms this account actually changed.
-                RxHelper.execute(edit, error -> failed.run(), () -> {
-                    if (account != getSelectedAccount()) { failed.run(); return; }
-                    RxHelper.execute(mItemService.getPlaylistsInfoObserve(video.videoId).firstOrError().toObservable(), updated -> {
-                        if (account == getSelectedAccount()) {
-                            for (PlaylistInfo info : updated) {
-                                if ("WL".equals(info.getPlaylistId()) && info.isSelected() == add) {
-                                    success.run();
-                                    return;
-                                }
-                            }
-                        }
-                        failed.run();
-                    }, error -> failed.run());
-                });
+                if (add) {
+                    WatchLater.save(mItemService, videoId, mItemService.addToPlaylistObserve("WL", videoId), owner::current)
+                            .subscribe(confirmed -> (selected ? moved : success).run(), error -> failed.run());
+                    return;
+                }
+                WatchLater.remove(mItemService, videoId, owner::current)
+                        .subscribe(confirmed -> success.run(), error -> failed.run());
                 return;
             }
             failed.run();

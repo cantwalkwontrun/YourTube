@@ -7,6 +7,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener.PlayerEventListener;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
@@ -14,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.autoframerate.AutoFrameRateHelper;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
+import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -32,13 +34,41 @@ import static org.junit.Assert.*;
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = 28, manifest = Config.NONE)
 public class PlaybackIntentTest {
+    @Test public void compactNextCardUsesShortsFlagOnlyForTheMatchingVideo() {
+        Video compact = Video.from("abcdefghijk");
+        Video shortVideo = Video.from("abcdefghijk");
+        shortVideo.isShorts = true;
+        YouTubeMediaGroup row = new YouTubeMediaGroup(MediaGroup.TYPE_SUGGESTIONS);
+        row.setMediaItems(Arrays.asList(null, SimpleMediaItem.from(shortVideo)));
+        assertTrue(SuggestionsController.shortSuggestion(SimpleMediaItem.from(compact), Arrays.asList(row)));
+        assertFalse(SuggestionsController.shortSuggestion(SimpleMediaItem.from(Video.from("other_video")), Arrays.asList(row)));
+    }
+
+    @Test public void skipShortsAndFrameRateExceptionAreIndependent() {
+        boolean skip = prefs.isSkipShortsEnabled(), afr = prefs.skipShortsForAfr();
+        try {
+            prefs.setSkipShortsEnabled(false);
+            prefs.setSkipShortsForAfr(true);
+            assertFalse(prefs.isSkipShortsEnabled());
+            prefs.setSkipShortsEnabled(true);
+            prefs.setSkipShortsForAfr(false);
+            assertTrue(prefs.isSkipShortsEnabled());
+            assertFalse(prefs.skipShortsForAfr());
+        } finally {
+            prefs.setSkipShortsEnabled(skip);
+            prefs.setSkipShortsForAfr(afr);
+        }
+    }
+
     private final Context context = RuntimeEnvironment.getApplication();
     private final Video video = Video.from("fixture");
+    private Video activeVideo = video;
     private final PlayerData prefs = PlayerData.instance(context);
     private float speed = 1f;
     private boolean ready = true;
     private long revision;
     private long position = 30_000;
+    private long lastSeek = -1;
     private int advances;
     private int restarts;
     private boolean waiting = true;
@@ -54,10 +84,11 @@ public class PlaybackIntentTest {
                     case "setPlayWhenReady": ready = (Boolean) args[0]; revision++; return null;
                     case "transportRevision": return revision;
                     case "isEngineInitialized": case "containsMedia": return true;
-                    case "getVideo": return video;
+                    case "getVideo": return activeVideo;
                     case "getDurationMs": return 600_000L;
                     case "getPositionMs": return video.isLive ? 600_000L : position;
-                    case "showSuggestions": case "showOverlay": case "setPositionMs": return null;
+                    case "setPositionMs": lastSeek = (Long) args[0]; return null;
+                    case "showSuggestions": case "showOverlay": case "setTitle": return null;
                     case "getSpeed": return speed;
                     case "setSpeed":
                         speed = (float) args[0];
@@ -68,7 +99,7 @@ public class PlaybackIntentTest {
             });
     private final VideoStateController state = new VideoStateController() {
         @Override public Context getContext() { return context; }
-        @Override public Video getVideo() { return video; }
+        @Override public Video getVideo() { return activeVideo; }
         @Override public PlaybackView getPlayer() { return view; }
     };
 
@@ -113,6 +144,53 @@ public class PlaybackIntentTest {
         };
         ((Runnable) field(VideoLoaderController.class, "mReloadVideo").get(loader)).run();
         assertFalse(state.isPlayEnabled());
+    }
+
+    @Test public void playFromStartOverridesOutgoingSaveAndOnlyRestartsOnce() {
+        GeneralData.instance(context).setHistoryState(GeneralData.HISTORY_DISABLED);
+        VideoStateService history = VideoStateService.instance(context);
+        prefs.setSpeedPerVideoEnabled(true);
+        ready = false;
+        speed = 1.5f;
+        video.pendingPosMs = 55_000;
+        video.playFromStart = true;
+        try {
+            state.onNewVideo(video); // Same paused object is still at 30 seconds.
+            assertFalse(video.playFromStart);
+            assertEquals(position, history.getByVideoId(video.videoId).positionMs);
+            state.onNewVideo(video); // Loader retry before the first tracks attach.
+            state.onVideoLoaded(video);
+            assertTrue(ready);
+            assertEquals(0, lastSeek);
+            assertEquals(0, history.getByVideoId(video.videoId).positionMs);
+            assertEquals(1.5f, history.getByVideoId(video.videoId).speed, 0f);
+
+            position = 47_000;
+            state.onNewVideo(video);
+            state.onVideoLoaded(video);
+            assertEquals(position, lastSeek);
+        } finally {
+            state.onFinish();
+            history.removeByVideoId(video.videoId);
+        }
+    }
+
+    @Test public void playFromStartOnAnotherCardForTheSameIdHonorsLaterPause() {
+        GeneralData.instance(context).setHistoryState(GeneralData.HISTORY_DISABLED);
+        Video card = Video.from(video.videoId);
+        card.playFromStart = true;
+        try {
+            state.onNewVideo(card);
+            activeVideo = card;
+            state.onPauseClicked();
+            state.onNewVideo(card);
+            state.onVideoLoaded(card);
+            assertEquals(0, lastSeek);
+            assertFalse(ready);
+        } finally {
+            state.onFinish();
+            VideoStateService.instance(context).removeByVideoId(video.videoId);
+        }
     }
 
     @Test public void incognitoLeavesNoProgressOrCompletion() {
@@ -241,6 +319,237 @@ public class PlaybackIntentTest {
         callback.run();
         assertEquals(0, advances);
         loader.onEngineReleased();
+    }
+
+    @Test public void reversePlaylistUsesActualOccurrenceAndStopsAtFirst() {
+        Video first = Video.from("repeated"), middle = Video.from("other"), last = Video.from("repeated");
+        VideoGroup group = VideoGroup.from(Arrays.asList(first, middle, last));
+        SuggestionsController suggestions = new SuggestionsController();
+        assertSame(middle, suggestions.getPreviousFromGroup(last));
+        assertNull(suggestions.getPreviousFromGroup(first));
+        group.isQueue = true;
+        assertNull(suggestions.getPreviousFromGroup(last));
+    }
+
+    @Test public void reverseCompletionAtFirstRowClearsPlaybackIntent() throws Exception {
+        int original = prefs.getPlaybackMode();
+        video.playlistId = "PLfixture";
+        VideoGroup group = VideoGroup.from(Arrays.asList(video, Video.from("second")));
+        FixtureLoader loader = new FixtureLoader();
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, new SuggestionsController());
+        try {
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_REVERSE_LIST);
+            position = 600_000;
+            loader.onPlayEnd();
+            assertFalse(ready);
+            assertSame(group, video.getGroup());
+        } finally {
+            prefs.setPlaybackMode(original);
+        }
+    }
+
+    @Test public void lastDownloadPausesWithoutClosing() throws Exception {
+        checkLastDownload(PlayerConstants.PLAYBACK_MODE_PAUSE);
+        assertFalse(ready);
+    }
+
+    @Test public void lastDownloadRepeatsWithoutClosing() throws Exception {
+        checkLastDownload(PlayerConstants.PLAYBACK_MODE_ONE);
+        assertTrue(ready);
+        assertEquals(0L, lastSeek);
+    }
+
+    private void checkLastDownload(int mode) throws Exception {
+        Playlist queue = Playlist.instance();
+        PlayerTweaksData tweaks = PlayerTweaksData.instance(context);
+        boolean respect = tweaks.isQueueRespectsPlaybackMode();
+        int original = prefs.getPlaybackMode();
+        FixtureLoader loader = new FixtureLoader();
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, new SuggestionsController() {
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        });
+        try {
+            prefs.setPlaybackMode(mode);
+            tweaks.setQueueRespectsPlaybackMode(false);
+            video.playDownload = true;
+            video.downloadOwner = "owner";
+            video.offlineSegments = java.util.Collections.emptyList();
+            queue.openDownloads(Arrays.asList(video), video);
+            assertNull(queue.getNext());
+            position = 600_000;
+            loader.onPlayEnd(); // The fixture rejects finishReally and any unexpected navigation.
+        } finally {
+            queue.resumeStreamingQueue();
+            prefs.setPlaybackMode(original);
+            tweaks.setQueueRespectsPlaybackMode(respect);
+        }
+    }
+
+    @Test public void enablingSkipShortsAfterSyncUsesShelfEvidenceAndKeepsExplicitQueue() {
+        boolean original = prefs.isSkipShortsEnabled();
+        Playlist queue = Playlist.instance();
+        SuggestionsController suggestions = new SuggestionsController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        };
+        queue.clear();
+        try {
+            queue.setCurrent(video);
+            prefs.setSkipShortsEnabled(false);
+            Video compact = Video.from("compact"), flagged = Video.from("compact"), alternate = Video.from("alternate");
+            compact.itemType = flagged.itemType = alternate.itemType = MediaItem.TYPE_VIDEO;
+            flagged.isShorts = true;
+            video.nextMediaItem = SimpleMediaItem.from(compact);
+            YouTubeMediaGroup row = new YouTubeMediaGroup(MediaGroup.TYPE_SUGGESTIONS);
+            row.setMediaItems(Arrays.asList(video.nextMediaItem, SimpleMediaItem.from(flagged), SimpleMediaItem.from(alternate)));
+            suggestions.prepareNext(video, Arrays.asList(row));
+            assertEquals("compact", suggestions.getNext().videoId);
+            prefs.setSkipShortsEnabled(true);
+            assertEquals("alternate", suggestions.getNext().videoId);
+            prefs.setSkipShortsEnabled(false);
+            assertEquals("compact", suggestions.getNext().videoId);
+            prefs.setSkipShortsEnabled(true);
+            video.nextMediaItem = null;
+            row.setMediaItems(Arrays.asList(SimpleMediaItem.from(flagged), SimpleMediaItem.from(alternate)));
+            suggestions.prepareNext(video, Arrays.asList(row));
+            assertEquals("alternate", suggestions.getNext().videoId);
+            prefs.setSkipShortsEnabled(false);
+            assertEquals("compact", suggestions.getNext().videoId);
+            prefs.setSkipShortsEnabled(true);
+            queue.add(flagged);
+            assertSame(flagged, suggestions.getNext());
+        } finally {
+            queue.clear();
+            prefs.setSkipShortsEnabled(original);
+        }
+    }
+
+    @Test public void exhaustedFormatRetriesClearPlaybackIntent() throws Exception {
+        ErrorFixerController errors = new ErrorFixerController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        };
+        field(ErrorFixerController.class, "mVideoLoaderController").set(errors, new FixtureLoader() {
+            @Override public void reloadVideo() { restarts++; }
+        });
+        for (int i = 0; i < 3; i++) errors.runFormatErrorAction(new RuntimeException("fixture"));
+        assertTrue(ready);
+        errors.runFormatErrorAction(new RuntimeException("fixture"));
+        assertFalse(ready);
+        assertEquals(3, restarts);
+    }
+
+    @Test public void persistentFormatErrorsStopUntilSuccessOrAnotherOccurrence() {
+        ErrorFixerController errors = new ErrorFixerController();
+        assertFalse(errors.shouldRetryFormat(null));
+        for (int i = 0; i < 3; i++) assertTrue(errors.shouldRetryFormat(video));
+        assertFalse(errors.shouldRetryFormat(video));
+        assertFalse(errors.shouldRetryFormat(video));
+        errors.onVideoLoaded(video);
+        assertTrue(errors.shouldRetryFormat(video));
+        errors.shouldRetryFormat(video);
+        errors.shouldRetryFormat(video);
+        assertTrue(errors.shouldRetryFormat(Video.from(video.videoId)));
+    }
+
+    @Test public void unplayableTimerHonorsReverseRepeatAndExplicitQueue() throws Exception {
+        Playlist queue = Playlist.instance();
+        PlayerTweaksData tweaks = PlayerTweaksData.instance(context);
+        boolean respect = tweaks.isQueueRespectsPlaybackMode();
+        int original = prefs.getPlaybackMode();
+        Video first = Video.from("first"), last = Video.from("last");
+        video.playlistId = "PLfixture";
+        VideoGroup group = VideoGroup.from(Arrays.asList(first, video, last));
+        FixtureLoader loader = new FixtureLoader() {
+            @Override protected PlayerEventListener getMainController() {
+                return new VideoStateController() {
+                    @Override public void onNewVideo(Video item) { opened = item; advances++; }
+                };
+            }
+        };
+        field(VideoLoaderController.class, "mSuggestionsController").set(loader, new SuggestionsController() {
+            @Override public Context getContext() { return context; }
+            @Override public PlaybackView getPlayer() { return view; }
+            @Override public Video getVideo() { return video; }
+        });
+        Method delayed = VideoLoaderController.class.getDeclaredMethod("loadNextVideo", int.class);
+        delayed.setAccessible(true);
+        Field timer = field(VideoLoaderController.class, "mLoadNext");
+        queue.clear();
+        try {
+            queue.setCurrent(video);
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_REVERSE_LIST);
+            tweaks.setQueueRespectsPlaybackMode(false);
+            queue.add(last);
+            delayed.invoke(loader, 5_000);
+            ((Runnable) timer.get(loader)).run();
+            assertSame(group.get(0), opened);
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ONE);
+            tweaks.setQueueRespectsPlaybackMode(true);
+            delayed.invoke(loader, 5_000);
+            ((Runnable) timer.get(loader)).run();
+            assertFalse(ready);
+            assertEquals(1, advances);
+            view.setPlayWhenReady(true);
+            tweaks.setQueueRespectsPlaybackMode(false);
+            delayed.invoke(loader, 5_000);
+            ((Runnable) timer.get(loader)).run();
+            assertSame(last, opened);
+            assertEquals(2, advances);
+        } finally {
+            loader.onEngineReleased();
+            queue.clear();
+            prefs.setPlaybackMode(original);
+            tweaks.setQueueRespectsPlaybackMode(respect);
+        }
+    }
+
+    @Test public void unplayableTimerRechecksAutoplayWithoutChangingManualNext() throws Exception {
+        VideoLoaderController loader = new FixtureLoader() {
+            @Override public void loadNext() { advances++; }
+        };
+        int original = prefs.getPlaybackMode();
+        try {
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+            Method delayed = VideoLoaderController.class.getDeclaredMethod("loadNextVideo", int.class);
+            delayed.setAccessible(true);
+            delayed.invoke(loader, 5_000);
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_PAUSE);
+            ((Runnable) field(VideoLoaderController.class, "mLoadNext").get(loader)).run();
+            assertEquals(0, advances);
+            loader.loadNext();
+            assertEquals(1, advances);
+        } finally {
+            loader.onEngineReleased();
+            prefs.setPlaybackMode(original);
+        }
+    }
+
+    @Test public void replayBehindDialogUsesLatestEndOnce() {
+        FixtureLoader loader = new FixtureLoader() {
+            @Override void loadNext(boolean ended) { advances++; }
+        };
+        int original = prefs.getPlaybackMode();
+        try {
+            prefs.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_ALL);
+            position = 600_000;
+            Runnable finish = loader.deferDialogEnd();
+            view.setPlayWhenReady(false);
+            finish.run();
+            assertEquals(0, advances);
+            view.setPlayWhenReady(true);
+            Runnable next = loader.deferDialogEnd();
+            view.setPlayWhenReady(true);
+            assertSame(next, loader.deferDialogEnd());
+            next.run();
+            next.run();
+            assertEquals(1, advances);
+        } finally {
+            prefs.setPlaybackMode(original);
+        }
     }
 
     private class FixtureLoader extends VideoLoaderController {

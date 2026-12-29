@@ -13,6 +13,49 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class QueueDragTest {
+    private static void touch(QueueDrag drag,View handle,int action,int x,int y){
+        MotionEvent event=MotionEvent.obtain(0,0,action,x,y,0);
+        try{drag.onTouch(handle,event);}
+        finally{event.recycle();}
+    }
+
+    @Test public void sidewaysSwipeCancelsUntilFreshTapAndVerticalDragAllowsDrift(){
+        Application app=RuntimeEnvironment.getApplication();
+        ScrollView scroll=new ScrollView(app);
+        LinearLayout feed=new LinearLayout(app);
+        scroll.addView(feed);
+        for(int i=0;i<2;i++){
+            View row=new View(app);
+            feed.addView(row);
+            row.layout(0,i*120,400,i*120+120);
+        }
+        View first=feed.getChildAt(0);
+        List<Integer> moves=new ArrayList<>();
+        int[] clicks={0};
+        first.setOnClickListener(v->clicks[0]++);
+        QueueDrag drag=new QueueDrag(scroll,feed,first,moves::add);
+
+        touch(drag,first,MotionEvent.ACTION_DOWN,10,60);
+        touch(drag,first,MotionEvent.ACTION_UP,240,60);
+        touch(drag,first,MotionEvent.ACTION_DOWN,10,60);
+        touch(drag,first,MotionEvent.ACTION_MOVE,240,60);
+        touch(drag,first,MotionEvent.ACTION_UP,10,60);
+        touch(drag,first,MotionEvent.ACTION_DOWN,10,60);
+        touch(drag,first,MotionEvent.ACTION_MOVE,240,60);
+        touch(drag,first,MotionEvent.ACTION_UP,240,180);
+        assertEquals(0,clicks[0]);
+        assertTrue(moves.isEmpty());
+
+        touch(drag,first,MotionEvent.ACTION_DOWN,10,60);
+        touch(drag,first,MotionEvent.ACTION_UP,12,61);
+        assertEquals(1,clicks[0]);
+        touch(drag,first,MotionEvent.ACTION_DOWN,10,60);
+        touch(drag,first,MotionEvent.ACTION_MOVE,15,150);
+        touch(drag,first,MotionEvent.ACTION_UP,240,180);
+        assertEquals(Collections.singletonList(1),moves);
+        assertEquals(1,clicks[0]);
+    }
+
     @Test public void shortViewportScrollsTowardTheCloserEdge(){
         android.app.Activity host=Robolectric.buildActivity(android.app.Activity.class).setup().get();
         ScrollView scroll=new ScrollView(host);

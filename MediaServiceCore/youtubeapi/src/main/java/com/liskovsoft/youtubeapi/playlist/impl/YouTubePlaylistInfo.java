@@ -14,7 +14,7 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
     private boolean mIsSelected;
 
     public static List<PlaylistInfo> from(PlaylistsResult info) {
-        if (info == null) {
+        if (info == null || info.getPlaylists() == null) {
             return null;
         }
 

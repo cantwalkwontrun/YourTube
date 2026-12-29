@@ -21,7 +21,6 @@ import com.liskovsoft.youtubeapi.rss.RssService;
 import com.liskovsoft.youtubeapi.search.v1.SearchServiceWrapper;
 import com.liskovsoft.youtubeapi.search.v2.SearchService2;
 import com.liskovsoft.youtubeapi.search.v2.SearchService2Wrapper;
-import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.youtubeapi.utils.UtilsService;
 import com.liskovsoft.youtubeapi.browse.v1.BrowseService;
 import com.liskovsoft.sharedutils.rx.RxHelper;
@@ -285,16 +284,9 @@ class YouTubeContentService implements ContentService {
         return RxHelper.create(emitter -> {
             checkSigned();
 
-            //emitGroup(emitter, getBrowseService2().getShorts());
-
-            MediaGroup shorts = getBrowseService2().getShorts();
-
-            if (shorts != null && shorts.getNextPageKey() != null) {
-                emitGroup(emitter, shorts);
-            } else {
-                emitGroupPartial(emitter, shorts);
-                emitGroup(emitter, getBrowseService2().getShorts2());
-            }
+            MediaGroup subscriptions = getBrowseService2().getShortsTV();
+            if (subscriptions != null) emitGroupPartial(emitter, subscriptions);
+            if (!emitter.isDisposed()) emitGroup(emitter, getBrowseService2().getShortsWeb(false));
         });
     }
 
@@ -770,10 +762,5 @@ class YouTubeContentService implements ContentService {
     @NonNull
     private static WatchNextService getWatchNextService() {
         return WatchNextServiceWrapper.INSTANCE;
-    }
-
-    @Nullable
-    private static MediaServiceData getMediaServiceData() {
-        return MediaServiceData.instance();
     }
 }

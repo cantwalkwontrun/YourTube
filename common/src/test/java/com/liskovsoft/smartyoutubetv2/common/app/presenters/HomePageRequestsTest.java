@@ -11,9 +11,23 @@ public class HomePageRequestsTest {
         assertTrue(pages.reserve(row,"one"));
         assertFalse(pages.available(row,"one"));
         assertTrue(pages.available(row,"two"));
-        pages.retry(row,"one");
+        assertTrue(pages.retry(pages.generation(),row,"one"));
         assertTrue(pages.available(row,"one"));
     }
+
+    @Test public void librarySelectionAndDownShareOneRequestUntilFailureOrAdvance() {
+        HomePageRequests pages=new HomePageRequests();
+        Object row=new Object();
+        long generation=pages.generation();
+        assertTrue(pages.reserve(row,"first"));  // Selection prefetch
+        assertFalse(pages.reserve(row,"first")); // Down before the response
+        assertTrue(pages.retry(generation,row,"first"));
+        assertTrue(pages.reserve(row,"first"));
+        assertFalse(pages.reserve(row,"first"));
+        assertTrue(pages.reserve(row,"second"));
+        assertFalse(pages.reserve(row,"first"));
+    }
+
     @Test public void staleCompletionCannotReleaseNewerReservation() {
         HomePageRequests pages=new HomePageRequests();
         Object row=new Object();
@@ -23,7 +37,7 @@ public class HomePageRequestsTest {
             assertFalse(pages.current(old));
             assertTrue(pages.current(pages.generation()));
             assertTrue(pages.reserve(row,"token"));
-            if (pages.current(old)) pages.retry(row,"token");
+            assertFalse(pages.retry(old,row,"token"));
             assertFalse(pages.reserve(row,"token"));
         }
     }
@@ -33,14 +47,14 @@ public class HomePageRequestsTest {
         Object row=new String("shelf"), replacement=new String("shelf");
         assertTrue(pages.reserve(row,"a"));
         assertFalse(pages.retryable(row,"a"));
-        pages.retry(row,"a");
+        assertTrue(pages.retry(pages.generation(),row,"a"));
         assertTrue(pages.retryable(row,"a"));
         assertFalse(pages.retryable(replacement,"a"));
         assertFalse(pages.retryable(row,"b"));
         assertTrue(pages.reserve(row,"a"));
         assertFalse(pages.retryable(row,"a"));
         assertFalse(pages.reserve(row,"a"));
-        pages.retry(row,"a");
+        assertTrue(pages.retry(pages.generation(),row,"a"));
         pages.clear();
         assertFalse(pages.retryable(row,"a"));
     }
@@ -61,7 +75,7 @@ public class HomePageRequestsTest {
         Object a=new String("duplicate title"), b=new String("duplicate title");
         assertTrue(pages.reserve(a,"same"));
         assertTrue(pages.reserve(b,"same"));
-        pages.retry(a,"same");
+        assertTrue(pages.retry(pages.generation(),a,"same"));
         assertTrue(pages.reserve(a,"same"));
         assertFalse(pages.reserve(b,"same"));
         pages.clear();
