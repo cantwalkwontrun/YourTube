@@ -438,7 +438,7 @@ public class VideoStateController extends BasePlayerController {
         State state = getStateService().getByVideoId(getVideo() != null ? getVideo().videoId : null);
         if (!mIncognito && state != null && getPlayerData().isSpeedPerVideoEnabled()) {
             lastSpeed = !Helpers.floatEquals(1.0f, state.speed) ? state.speed : lastSpeed;
-            getStateService().save(new State(state.video, state.positionMs, state.durationMs, enabled ? 1.0f : lastSpeed, state.updatedAtMs));
+            getStateService().save(state.withSpeed(enabled ? 1.0f : lastSpeed));
         }
 
         if (Helpers.floatEquals(lastSpeed, 1.0f) || getPlayerTweaksData().isSpeedButtonOldBehaviorEnabled()) {
@@ -463,7 +463,7 @@ public class VideoStateController extends BasePlayerController {
             if (privateSession || mIncognito || item == null || item != getVideo() || mItemSpeed <= 0) return;
             State state = getStateService().getByVideoId(item.videoId);
             if (state != null && getPlayerData().isSpeedPerVideoEnabled()) {
-                getStateService().save(new State(state.video, state.positionMs, state.durationMs, mItemSpeed, state.updatedAtMs));
+                getStateService().save(state.withSpeed(mItemSpeed));
             }
         });
     }
@@ -672,8 +672,8 @@ public class VideoStateController extends BasePlayerController {
             video.sync(state);
         } else { // fully viewed
             // Mark video as fully viewed. This could help to restore proper progress marker on the video card later.
-            getStateService().save(new State(video, durationMs, durationMs, speed));
-            video.markFullyViewed();
+            getStateService().save(State.completed(video, positionMs, durationMs, speed));
+            video.markPlaybackCompleted();
         }
 
         Playlist.instance().sync(video);

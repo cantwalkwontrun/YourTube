@@ -33,6 +33,12 @@ On **Profile**, swipe left across **History** or **Playlists** to see more cards
 
 Tap the arrow on the floating video to reopen the player. If you’ve scrolled past the discussion, tap the video, open the gear menu and choose **Back to video details**, **Comments** or **Live chat**. While casting, choose **Now playing** in the TV queue to see the description and comments when available. The cast notification, title, thumbnail and current queue row also open this screen. Tap the queue count or swipe up on the mini-player to open the TV queue. Back returns to the previous view.
 
+### Open YouTube links
+
+In YourTube, go to **Settings → Open YouTube links**. On Android 12 and later, turn on **Open supported links** and select the addresses you want under **Add link**. If an address is assigned to YouTube, turn off **Open supported links** in YouTube’s Android app settings first. Some TVs omit these options.
+
+You can also use **Share → YourTube** to open a video, Short, live stream, playlist or channel without changing your defaults. Links with a timestamp start at that position.
+
 ### YourTube remote and casting
 
 1. Open YourTube on both devices. Connect your phone or tablet to Wi-Fi. The TV can use Wi-Fi or Ethernet on the same local network.

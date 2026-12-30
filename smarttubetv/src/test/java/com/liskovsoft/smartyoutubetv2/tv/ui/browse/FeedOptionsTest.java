@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
+import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.lang.reflect.Field;
 import org.json.JSONObject;
@@ -341,6 +344,156 @@ public class FeedOptionsTest {
         assertFalse(HomeLayoutPolicy.acceptAppend(original,replacement,(card,now)->false));
     }
 
+    @Test public void shortClipCompletionKeepsExactHomePositionAfterReload() throws Exception {
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        Video v=clip("progress005",8_000);
+        for (int position:new int[]{7_192,7_200,8_000}) {
+            State end=State.completed(v,position,8_000,1f);
+            v.markPlaybackCompleted();
+            State restored=State.from(end.withSpeed(1.25f).toString());
+            assertEquals(1.25f,restored.speed,0);
+            assertEquals(8_000,restored.positionMs);
+            assertEquals(position,restored.measuredPositionMs);
+            options.history.save(restored);
+            assertEquals(position<7_200,options.accept(v,0));
+            assertEquals(100f,options.progress(v),0f);
+        }
+    }
+
+    @Test public void malformedThresholdFallsBackToNinety() throws Exception {
+        for(int invalid:new int[]{0,101}) {
+            assertTrue(options.prefs.setProfileData(FeedOptions.KEY,new JSONObject().put("watched",true)
+                    .put("fresh",false).put("percent",invalid).toString()));
+            assertEquals(90,new FeedOptions(app).f.threshold);
+        }
+    }
+
+    @Test public void bothSourcesAndSharedFallbackRespectHomeModes() throws Exception {
+        MediaServiceData shared=MediaServiceData.instance();
+        int flag=MediaServiceData.CONTENT_WATCHED_HOME;
+        boolean previous=shared.isContentHidden(flag);
+        try {
+            Video v=clip("progress003",100_000);
+            for (int millis:new int[]{0,10_000,80_000,80_100,89_000,89_900,90_000,99_000,100_000}) {
+                options.history.save(new State(v,millis,100_000));
+                v.percentWatched=-1;
+                options.f.hideWatched=true;
+                options.f.freshOnly=false;
+                shared.setContentHidden(flag,true);
+                assertEquals(millis<90_000,options.accept(v,0));
+                assertEquals(millis<90_000,options.accept(v,0,options.progressSnapshot()));
+                options.f.freshOnly=true;
+                assertEquals(millis==0,options.accept(v,0));
+                options.f.hideWatched=false;
+                assertEquals(millis<=80_000,options.accept(v,0));
+                shared.setContentHidden(flag,false);
+                assertTrue(options.accept(v,0));
+            }
+            v.isShorts=true;
+            assertFalse(options.accept(v,0));
+        } finally {
+            shared.setContentHidden(flag,previous);
+        }
+    }
+
+    private static Account watchProfile(int id) {
+        return new Account() {
+            public int getId(){return id;}
+            public String getName(){return "Watch test "+id;}
+            public String getEmail(){return null;}
+            public String getAvatarImageUrl(){return null;}
+            public boolean isSelected(){return true;}
+            public boolean isEmpty(){return false;}
+        };
+    }
+
+    private FeedOptions freshServices() {
+        // Robolectric can retain singletons across tests with different app storage.
+        org.robolectric.util.ReflectionHelpers.setStaticField(options.history.getClass(),"sInstance",null);
+        org.robolectric.util.ReflectionHelpers.setStaticField(options.prefs.getClass(),"sInstance",null);
+        return new FeedOptions(app);
+    }
+
+    @Test public void freshServicesReadSavedThresholdAndPlayheadsAfterRestart() throws Exception {
+        options=freshServices();
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        options.f.threshold=90;
+        assertTrue(options.save(app));
+        options.history.save(new State(clip("restart0001",100_000),89_900,100_000));
+        options.history.save(new State(clip("restart0002",100_000),90_000,100_000));
+        options.prefs.flushPendingProfileEdits();
+        assertEquals("data before restart",options.loadedFilters(),options.prefs.getProfileData(FeedOptions.KEY));
+        String scope=options.prefs.activeScope();
+        String historyScope=options.prefs.historyScope();
+        FeedOptions restarted=freshServices();
+        assertNotSame(options.history,restarted.history);
+        assertNotSame(options.prefs,restarted.prefs);
+        assertEquals("app storage",options.prefs.getContext().getFilesDir(),restarted.prefs.getContext().getFilesDir());
+        assertEquals("filter scope",scope,restarted.prefs.activeScope());
+        assertEquals("history scope",historyScope,restarted.prefs.historyScope());
+        assertEquals("stored filter settings",options.loadedFilters(),restarted.loadedFilters());
+        assertTrue(restarted.f.hideWatched);
+        assertFalse(restarted.f.freshOnly);
+        assertEquals(90,restarted.f.threshold);
+        assertEquals(89_900,restarted.history.getByVideoId("restart0001").positionMs);
+        assertTrue(restarted.accept(clip("restart0001",100_000),0));
+        assertFalse(restarted.accept(clip("restart0002",100_000),0));
+    }
+
+    @Test public void reloadAndProfileSwitchRestoreTheirOwnProgress() throws Exception {
+        options.prefs.enableMultiProfiles(true);
+        Video video=clip("progress004",100_000);
+        for (int pass=0;pass<4;pass++) {
+            int id=pass%2+1;
+            options.prefs.onAccountChanged(watchProfile(id));
+            FeedOptions current=new FeedOptions(app);
+            if (pass<2) {
+                current.f.hideWatched=true;
+                current.f.freshOnly=false;
+                assertTrue(current.save(app));
+                current.history.save(new State(video,id==1?90_000:89_900,100_000));
+            }
+            current.prefs.flushPendingProfileEdits();
+            current.history.onProfileChanged();
+            FeedOptions restored=new FeedOptions(app);
+            assertEquals(id==1?90_000:89_900,restored.history.getByVideoId(video.videoId).positionMs);
+            assertFalse(restored.f.freshOnly);
+            assertEquals(id==2,restored.accept(clip(video.videoId,100_000),0,restored.progressSnapshot()));
+        }
+    }
+
+    @Test public void localSyncMustNotBecomeOrEraseYoutubeProgress() throws Exception {
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData.instance(app);
+        Video card=clip("progress001",100_000);
+        card.percentWatched=-1;
+        options.history.save(new State(card,95_000,100_000));
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(java.util.Collections.<Video>emptyList()).add(card);
+        assertEquals(95,card.percentWatched,0.01);
+        assertFalse(options.accept(card,0));
+        options.history.removeByVideoId(card.videoId);
+        assertTrue("cleared history",options.accept(card,0,options.progressSnapshot()));
+        assertTrue(options.accept(card.copy(),0));
+    }
+
+    @Test public void playbackDoesNotEraseHigherRemoteProgress() throws Exception {
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        Video card=clip("progress002",100_000);
+        card.percentWatched=99;
+        State local=
+                new State(card,10_000,100_000);
+        options.history.save(local);
+        card.sync(local);
+        assertFalse(options.accept(card,0));
+        assertFalse(options.accept(card.copy(),0,options.progressSnapshot()));
+        card.markNotViewed();
+        assertFalse(options.accept(card,0));
+    }
+
     @Test public void homeFilteringUsesLatestProgressForMixedLinkAndCard() throws Exception {
         Video card = clip("abcdefghij7", 600_000);
         card.itemType = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_VIDEO;
@@ -349,13 +502,13 @@ public class FeedOptionsTest {
         options.f.hideWatched = true;
         options.f.freshOnly = false;
         options.f.threshold = 90;
-        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(card,570_000,600_000));
-        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(link,60_000,600_000));
+        options.history.save(new State(card,570_000,600_000));
+        options.history.save(new State(link,60_000,600_000));
         long now = System.currentTimeMillis();
         assertSame(options.history.getByVideoId(card.videoId), options.progressSnapshot().get(card.videoId));
         assertTrue(options.accept(card,now));
         assertTrue(options.accept(card,now,options.progressSnapshot()));
-        options.history.save(new com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State(card,580_000,600_000));
+        options.history.save(new State(card,580_000,600_000));
         assertFalse(options.accept(card,now,options.progressSnapshot()));
     }
 

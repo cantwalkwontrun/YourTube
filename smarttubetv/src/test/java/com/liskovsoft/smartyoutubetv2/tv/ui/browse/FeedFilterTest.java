@@ -143,6 +143,7 @@ public class FeedFilterTest {
         assertTrue(f.accepts(FeedFilter.progress(89,0,0,0),false,false,false));
         assertFalse(f.accepts(FeedFilter.progress(90,0,0,0),false,false,false));
         assertTrue(f.accepts(FeedFilter.progress(0,89999,100000,0),false,false,false));
+        assertTrue(f.accepts(FeedFilter.progress(0,32_399_999,36_000_000,0),false,false,false));
         assertFalse(f.accepts(FeedFilter.progress(0,90000,100000,0),false,false,false));
     }
     @Test public void watchedSources() {

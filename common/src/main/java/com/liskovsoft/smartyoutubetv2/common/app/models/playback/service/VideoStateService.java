@@ -119,7 +119,7 @@ public class VideoStateService implements ProfileChangeListener {
             if (local != null) {
                 // Keep device-specific speed, metadata and account attribution local.
                 remote = new State(Video.from(local.video), remote.positionMs, remote.durationMs,
-                        local.speed, remote.updatedAtMs);
+                        local.speed, remote.updatedAtMs, remote.measuredPositionMs);
                 remote.markWatched(local.watchedBy, local.watchedAt);
             }
             remote.video.sync(remote);
@@ -186,6 +186,19 @@ public class VideoStateService implements ProfileChangeListener {
         private static final String DELIM = "&sf;";
         public final Video video;
         public final long positionMs;
+        // Resume treats the final second as completed. Home needs the measured position.
+        public final long measuredPositionMs;
+
+        public static State completed(Video video, long positionMs, long durationMs, float speed) {
+            return new State(video, durationMs, durationMs, speed, System.currentTimeMillis(),
+                    video.isLive ? durationMs : positionMs);
+        }
+
+        public State withSpeed(float newSpeed) {
+            State result = new State(video, positionMs, durationMs, newSpeed, updatedAtMs, measuredPositionMs);
+            result.markWatched(watchedBy, watchedAt);
+            return result;
+        }
         public final long durationMs;
         public final float speed;
         public final long timestamp = System.currentTimeMillis();
@@ -217,8 +230,14 @@ public class VideoStateService implements ProfileChangeListener {
         }
 
         public State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs) {
+            this(video, positionMs, durationMs, speed, updatedAtMs, positionMs);
+        }
+
+        private State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs, long measured) {
             this.video = video;
             this.positionMs = positionMs;
+            this.measuredPositionMs = positionMs == durationMs && measured >= 0 && measured < durationMs
+                    && durationMs - measured <= 1_000 ? measured : positionMs;
             this.durationMs = durationMs;
             this.speed = speed;
             this.updatedAtMs = updatedAtMs;
@@ -252,7 +271,8 @@ public class VideoStateService implements ProfileChangeListener {
                 video.percentWatched = (positionMs * 100f) / durationMs;
             }
 
-            State state = new State(video, positionMs, durationMs, speed, Helpers.parseLong(split, 6));
+            long measured = split != null && split.length > 7 ? Helpers.parseLong(split, 7) : positionMs;
+            State state = new State(video, positionMs, durationMs, speed, Helpers.parseLong(split, 6), measured);
             if (split != null && split.length >= 6) state.markWatched(Helpers.parseStr(split, 5), Helpers.parseLong(split, 4));
             return state;
         }
@@ -260,7 +280,8 @@ public class VideoStateService implements ProfileChangeListener {
         @NonNull
         @Override
         public String toString() {
-            return Helpers.merge(DELIM, video, positionMs, durationMs, speed, watchedAt, watchedBy, updatedAtMs);
+            String data = Helpers.merge(DELIM, video, positionMs, durationMs, speed, watchedAt, watchedBy, updatedAtMs);
+            return measuredPositionMs == positionMs ? data : data + DELIM + measuredPositionMs;
         }
 
         @Override

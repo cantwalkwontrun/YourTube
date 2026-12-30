@@ -446,12 +446,25 @@ public class VideoGroup {
         return true;
     }
 
+    private boolean homeProgressChanged;
+
+    // A continuation can update the same object already held by the TV grid.
+    public boolean consumeHomeProgressChange() {
+        boolean changed = homeProgressChanged;
+        homeProgressChanged = false;
+        return changed;
+    }
+
     public void add(Video video) {
         // TODO: remove the hack someday.
         // Dirty hack for avoiding group duplication.
         // Duplicated items suddenly appeared in Home, Subscriptions and History.
         // See: VideoGroupObjectAdapter.mVideoItems
-        if (mVideos != null && mVideos.contains(video)) {
+        int existing = mVideos == null ? -1 : mVideos.indexOf(video);
+        if (existing >= 0) {
+            if (video != null && video.videoId != null && mSection != null && mSection.getId() == MediaGroup.TYPE_HOME) {
+                homeProgressChanged |= mVideos.get(existing).mergeFeedProgress(video);
+            }
             return;
         }
 

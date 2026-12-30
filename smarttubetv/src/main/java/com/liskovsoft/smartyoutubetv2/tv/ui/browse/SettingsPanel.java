@@ -595,6 +595,8 @@ final class SettingsPanel {
         row("Channel import and export","JSON  ›","Transfer YouTube Master Suite channel filters. Preview a merge or replacement before saving. "+scope,()->new SuiteFiles(ui,this::refresh).menu(true));
         row("YourTube preferences","Backup  ›","Back up, restore, reset or undo changes to feed filters, menus, voice search, display and controls timeout. Account and device connections are excluded. "+scope,()->new SuiteFiles(ui,this::refresh).menu(false));
         heading(ui.host.getString(R.string.yt_accounts));
+        row("Open YouTube links","Android  ›","Choose YourTube for supported links on devices with app link settings.",
+                ()->com.liskovsoft.smartyoutubetv2.tv.ui.main.YouTubeLinkActivity.showSettings(ui.host));
         toggle("Automatic updates",RepoUpdates.enabled(ui.host),
                 "Check GitHub daily when opening YourTube and download verified updates over Wi-Fi or Ethernet. Android may ask you to approve installation. Applies to all profiles.",
                 ()->RepoUpdates.enable(ui.host,!RepoUpdates.enabled(ui.host)));

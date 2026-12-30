@@ -45,6 +45,82 @@ public class PhoneThreadsTest {
             public String getNextCommentsKey(){return next;}
         };
     }
+    private static final class ScrollingComments {
+        final Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        final ScrollView scroll=new ScrollView(host);
+        final LinearLayout list=new LinearLayout(host);
+        final java.util.List<String> loads=new java.util.ArrayList<>();
+        final PhoneThreads threads;
+        ScrollingComments(){
+            list.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(list);
+            host.setContentView(scroll,new ViewGroup.LayoutParams(320,240));
+            threads=new PhoneThreads(list,(CommentsReceiver)java.lang.reflect.Proxy.newProxyInstance(
+                    CommentsReceiver.class.getClassLoader(),new Class<?>[]{CommentsReceiver.class},(p,m,args)->{
+                        if(m.getName().equals("onLoadMore"))loads.add(((CommentGroup)args[0]).getNextCommentsKey());
+                        if(m.getName().equals("getErrorMessage"))return "No comments";
+                        return null;
+                    }));
+        }
+        void layout(){
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(240,View.MeasureSpec.EXACTLY));
+            scroll.layout(0,0,320,240);
+            scroll.getViewTreeObserver().dispatchOnGlobalLayout();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        }
+    }
+    @Test @Config(qualifiers="mdpi")
+    public void scrollingNearTheEndRequestsOnceAndRetriesOnlyOnTap(){
+        ScrollingComments f=new ScrollingComments();
+        f.list.addView(new View(f.host),-1,1200);
+        f.threads.onCommentGroup(emptyPage("A"));
+        f.layout();
+        assertTrue(f.loads.isEmpty());
+        f.scroll.scrollTo(0,850);
+        ReflectionHelpers.callInstanceMethod(f.scroll.getViewTreeObserver(),"dispatchOnScrollChanged");
+        ReflectionHelpers.callInstanceMethod(f.scroll.getViewTreeObserver(),"dispatchOnScrollChanged");
+        f.layout();
+        assertEquals(java.util.Collections.singletonList("A"),f.loads);
+        f.threads.onCommentGroup(null);
+        f.layout();
+        assertEquals(1,f.loads.size());
+        assertEquals("Retry comments",((android.widget.Button)f.list.getChildAt(1)).getText().toString());
+        assertTrue(f.list.getChildAt(1).performClick());
+        assertEquals(java.util.Arrays.asList("A","A"),f.loads);
+        f.threads.onCommentGroup(emptyPage("A"));
+        f.layout();
+        assertEquals(1,f.list.getChildCount());
+        assertEquals(2,f.loads.size());
+    }
+    @Test public void shortPagesFillViewportButEmptyPagesCannotLoop(){
+        ScrollingComments f=new ScrollingComments();
+        for(String key:new String[]{"A","B","C"}){
+            f.threads.onCommentGroup(emptyPage(key));
+            f.layout();
+        }
+        assertEquals(java.util.Arrays.asList("A","B"),f.loads);
+        assertTrue(f.list.getChildAt(0).performClick());
+        assertEquals(java.util.Arrays.asList("A","B","C"),f.loads);
+    }
+    @Test public void collapsedAndDetachedConversationsNeverFetchInBackground(){
+        ScrollingComments f=new ScrollingComments();
+        LinearLayout nested=new LinearLayout(f.host);
+        f.list.addView(nested,-1,-2);
+        nested.setVisibility(View.GONE);
+        ReflectionHelpers.callInstanceMethod(f.threads,"nextPage",from(LinearLayout.class,nested),
+                from(int.class,0),from(Runnable.class,()->f.loads.add("reply")));
+        f.layout();
+        assertTrue(f.loads.isEmpty());
+        nested.setVisibility(View.VISIBLE);
+        f.layout();
+        assertEquals(java.util.Collections.singletonList("reply"),f.loads);
+        f.threads.onCommentGroup(emptyPage("root"));
+        f.scroll.removeView(f.list);
+        f.layout();
+        assertEquals(1,f.loads.size());
+    }
     @Test public void failedPageRetriesItsCursorButACycleEndsTheList(){
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         LinearLayout list=new LinearLayout(host);

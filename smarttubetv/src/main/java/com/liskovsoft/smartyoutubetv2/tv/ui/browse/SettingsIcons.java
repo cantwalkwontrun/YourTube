@@ -105,6 +105,7 @@ public final class SettingsIcons {
         if(name.equals("service status"))return R.drawable.yt_pref_live;
         if(name.contains("sponsorblock"))return R.drawable.yt_sponsor;
         if(name.contains("dearrow"))return R.drawable.yt_dearrow;
+        if(name.equals("open youtube links"))return R.drawable.yt_pref_language;
         if(name.equals("app updates"))return R.drawable.yt_pref_download;
         if(name.contains("thumbnail") || name.contains("image"))return R.drawable.yt_pref_image;
         if(name.contains("caption") || name.contains("subtitle"))return R.drawable.yt_cc;

@@ -10,6 +10,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import android.app.Application;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.view.KeyEvent;
 import android.view.View;
@@ -118,6 +119,116 @@ public class SettingsSurfaceTest {
         surface.update(loaded);
         layout(surface);
         assertFalse(offline.isShown());
+    }
+
+    private VideoGroup homeBatch(int action,Video... items) throws Exception {
+        BrowseSection home=new BrowseSection(MediaGroup.TYPE_HOME,"Home",BrowseSection.TYPE_GRID,-1);
+        org.robolectric.util.ReflectionHelpers.setField(surface.presenter,"mCurrentSection",home);
+        VideoGroup group=VideoGroup.from(java.util.Arrays.asList(items),home);
+        group.setAction(action);
+        surface.update(group);
+        surface.filter();
+        layout(surface);
+        return group;
+    }
+
+    private Video watched(String id,float percent) {
+        Video v=Video.from(id);
+        v.title=id;
+        v.percentWatched=percent;
+        org.robolectric.util.ReflectionHelpers.setField(v,"durationMs",100_000L);
+        return v;
+    }
+
+    @Test public void homeThresholdAndFreshOnlyReachGridAndRecycledTiles() throws Exception {
+        Video[] batch={watched("zero",0),watched("ten",10),watched("below",89),watched("near",89.9f),
+                watched("exact",90),watched("above",99),watched("end",100),watched("unknown",-1)};
+        surface.options.f.freshOnly=false;
+        surface.options.markers=true;
+        assertTrue(surface.options.save(surface.host));
+        homeBatch(VideoGroup.ACTION_REPLACE,batch);
+        assertEquals(java.util.Arrays.asList(batch[0],batch[1],batch[2],batch[3],batch[7]),surface.cards);
+        android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        View tile=grid.getAdapter().getView(3,null,grid);
+        android.widget.ProgressBar bar=org.robolectric.util.ReflectionHelpers.getField(tile,"watched");
+        assertEquals(89,bar.getProgress());
+        assertTrue(tile.getContentDescription().toString().contains("89% watched"));
+        assertSame(tile,grid.getAdapter().getView(0,tile,grid));
+        assertEquals(View.GONE,bar.getVisibility());
+        assertEquals(0,bar.getProgress());
+        assertFalse(tile.getContentDescription().toString().contains("% watched"));
+        surface.options.f.freshOnly=true;
+        surface.filter();
+        assertEquals(java.util.Arrays.asList(batch[0],batch[7]),surface.cards);
+        surface.options.f.freshOnly=false;
+        surface.options.f.hideWatched=false;
+        surface.filter();
+        assertEquals(java.util.Arrays.asList(batch),surface.cards);
+    }
+
+    @Test public void returningFromPlaybackReevaluatesTheCurrentCard() throws Exception {
+        surface.options.f.freshOnly=false;
+        assertTrue(surface.options.save(surface.host));
+        Video card=watched("return001",-1);
+        homeBatch(VideoGroup.ACTION_REPLACE,card);
+        for (int pos:new int[]{89_900,90_000,10_000}) {
+            surface.pause();
+            VideoStateService.State state=
+                    new VideoStateService.State(card,pos,100_000);
+            surface.options.history.save(state);
+            card.sync(state);
+            surface.resume();
+            layout(surface);
+            assertEquals(pos<90_000,surface.cards.contains(card));
+        }
+        surface.pause();
+        surface.options.history.removeByVideoId(card.videoId);
+        surface.resume();
+        android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        View tile=grid.getAdapter().getView(0,null,grid);
+        assertFalse(tile.getContentDescription().toString().contains("% watched"));
+    }
+
+    @Test public void fullGridRechecksDuplicateOnlyPagesAndQueueSyncWithoutManualRefresh() throws Exception {
+        surface.options.f.freshOnly=false;
+        assertTrue(surface.options.save(surface.host));
+        Video[] items=new Video[36];
+        for (int i=0;i<items.length;i++) items[i]=watched("page"+i,i==1?99:0);
+        VideoGroup original=homeBatch(VideoGroup.ACTION_REPLACE,items);
+        android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        grid.setSelection(22);
+        layout(surface);
+        original.add(watched("page0",90));
+        original.setAction(VideoGroup.ACTION_APPEND);
+        surface.update(original);
+        org.robolectric.shadows.ShadowLooper clock=org.robolectric.shadows.ShadowLooper.shadowMainLooper();
+        clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(34,surface.cards.size());
+        VideoGroup shelf=VideoGroup.from(Collections.singletonList(watched("page2",90)),original.getSection());
+        shelf.setAction(VideoGroup.ACTION_APPEND);
+        surface.update(shelf);
+        clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(33,surface.cards.size());
+        VideoGroup synced=VideoGroup.from(Collections.singletonList(watched("page1",10)));
+        synced.setAction(VideoGroup.ACTION_SYNC);
+        surface.update(synced);
+        clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(33,surface.cards.size());
+        grid.setSelection(0);
+        layout(surface);
+        assertEquals("page3",surface.cards.get(0).videoId);
+    }
+
+    @Test public void continuationDoesNotResurrectOrIgnoreWatchedDuplicates() throws Exception {
+        surface.options.f.freshOnly=false;
+        assertTrue(surface.options.save(surface.host));
+        Video keep=watched("keep",0);
+        homeBatch(VideoGroup.ACTION_REPLACE,keep,watched("first",99),watched("second",10));
+        assertEquals(2,surface.cards.size());
+        homeBatch(VideoGroup.ACTION_APPEND,watched("first",0),watched("second",90));
+        assertEquals(Collections.singletonList(keep),surface.cards);
+        homeBatch(VideoGroup.ACTION_REPLACE,watched("first",0),watched("second",10));
+        assertEquals(2,surface.cards.size());
     }
 
     @Test public void homeUsesSurfaceWithoutBuildingHiddenAdapterRows() throws Exception {

@@ -33,6 +33,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
     private android.app.Dialog optionsSheet;
     private final View loading;
     private CommentGroup previous;
+    private int emptyPages;
     PhoneThreads(LinearLayout list,CommentsReceiver receiver){
         this.list=list;
         context=list.getContext();
@@ -68,6 +69,64 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         t.setMinHeight(dp(48));
         PhoneMotion.responsive(t);
         return t;
+    }
+    private void nextPage(LinearLayout parent,int emptyCount,Runnable fetch){
+        ViewParent ancestor=parent.getParent();
+        while(ancestor!=null && !(ancestor instanceof ScrollView))ancestor=ancestor.getParent();
+        // Don't keep chasing fresh cursors if the server only sends hidden or repeated rows.
+        if(ancestor==null || emptyCount>=3){
+            boolean root=parent==list;
+            pageButton(parent,root?"More comments":"More replies",root?R.drawable.yt_pref_chat:R.drawable.yt_action_down,()->{
+                if(root)emptyPages=0;else ((ReplyList)parent).emptyPages=0;
+                fetch.run();
+            });
+            return;
+        }
+        parent.addView(new PageTrigger((ScrollView)ancestor,fetch),-1,1);
+    }
+
+    // Each continuation owns one marker. Only fetch while its thread is open and near the viewport.
+    private final class PageTrigger extends View implements ViewTreeObserver.OnGlobalLayoutListener,
+            ViewTreeObserver.OnScrollChangedListener,Runnable {
+        private final ScrollView scroll;
+        private final Runnable fetch;
+        private final Rect bounds=new Rect();
+        private boolean queued;
+
+        PageTrigger(ScrollView scroll,Runnable fetch){
+            super(PhoneThreads.this.context);
+            this.scroll=scroll;
+            this.fetch=fetch;
+        }
+        @Override protected void onAttachedToWindow(){
+            super.onAttachedToWindow();
+            getViewTreeObserver().addOnGlobalLayoutListener(this);
+            getViewTreeObserver().addOnScrollChangedListener(this);
+        }
+        @Override protected void onDetachedFromWindow(){
+            getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            getViewTreeObserver().removeOnScrollChangedListener(this);
+            removeCallbacks(this);
+            queued=false;
+            super.onDetachedFromWindow();
+        }
+        private boolean nearEnd(){
+            if(requests.isDisposed() || !isAttachedToWindow() || !isShown() || getHeight()==0 || scroll.getHeight()==0)return false;
+            getDrawingRect(bounds);
+            scroll.offsetDescendantRectToMyCoords(this,bounds);
+            int y=bounds.top-scroll.getScrollY();
+            return y>=0 && y<=scroll.getHeight()+dp(160);
+        }
+        @Override public void onGlobalLayout(){onScrollChanged();}
+        @Override public void onScrollChanged(){
+            if(!queued && nearEnd())queued=post(this);
+        }
+        @Override public void run(){
+            queued=false;
+            if(!nearEnd())return;
+            ((ViewGroup)getParent()).removeView(this);
+            fetch.run();
+        }
     }
     private void pageButton(LinearLayout parent,String title,int icon,Runnable click){
         boolean root=parent==list;
@@ -120,16 +179,18 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             }
             previous=group;
             Set<String> hiddenIds=hidden(context);
+            int before=list.getChildCount();
             for(CommentItem item:group.getComments()){
                 if(item==null || TextUtils.isEmpty(item.getMessage()) || hiddenIds.contains(item.getId()))continue;
                 if(item.getId()!=null && !roots.add(item.getId()))continue;
                 ThreadRow row=comment(item,0);
                 list.addView(row,-1,-2);
             }
+            emptyPages=list.getChildCount()==before?emptyPages+1:0;
             // Stop repeated continuations, including cycles. A failed page can still retry.
             String next=group.getNextCommentsKey();
             if(!TextUtils.isEmpty(next) && commentPages.add(next))
-                pageButton(list,"More comments",R.drawable.yt_pref_chat,()->{
+                nextPage(list,emptyPages,()->{
                     list.addView(loading,-1,dp(52));
                     receiver.onLoadMore(group);
                 });
@@ -430,14 +491,16 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                 }
                 replies.pages.add(cursor);
                 Set<String> hiddenIds=hidden(context);
+                int before=replies.getChildCount();
                 for(CommentItem item:group.getComments()){
                     if(item==null || TextUtils.isEmpty(item.getMessage()) || hiddenIds.contains(item.getId()))continue;
                     if(item.getId()!=null && (item.getId().equals(parent) || !replies.ids.add(item.getId())))continue;
                     replies.addView(comment(item,depth),-1,-2);
                 }
+                replies.emptyPages=replies.getChildCount()==before?replies.emptyPages+1:0;
                 String next=group.getNextCommentsKey();
                 if(!TextUtils.isEmpty(next) && !replies.pages.contains(next))
-                    pageButton(replies,"More replies",R.drawable.yt_action_down,()->load(replies,next,parent,depth));
+                    nextPage(replies,replies.emptyPages,()->load(replies,next,parent,depth));
                 replies.showEmptyIfNeeded();
             },e->{
                 replies.removeView(wait);
@@ -450,6 +513,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         final Set<String> ids=new HashSet<>();
         private final String firstCursor,parent;
         private final int depth;
+        int emptyPages;
         ReplyList(String firstCursor,String parent,int depth){
             super(context);
             this.firstCursor=firstCursor;
@@ -457,6 +521,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
             this.depth=depth;
         }
         void restart(){
+            emptyPages=0;
             pages.clear();
             ids.clear();
             load(this,firstCursor,parent,depth);

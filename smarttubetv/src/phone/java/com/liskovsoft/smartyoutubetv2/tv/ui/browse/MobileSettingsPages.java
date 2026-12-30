@@ -21,7 +21,7 @@ final class MobileSettingsPages extends Dialog {
         {"Home & navigation","Home filters","Channel rules","Bottom navigation","Video menu","Appearance and accessibility"},
         {"Playback","Player, quality and audio","Playback speed","Touch controls and miniplayer","Captions","Playlist and autoplay","Comments and live chat"},
         {"Video enhancements","SponsorBlock","DeArrow"},
-        {"Devices & data","Nearby link","Downloads","History, network and background play","Backup and sync","Import and export"},
+        {"Devices & data","Nearby link","Open YouTube links","Downloads","History, network and background play","Backup and sync","Import and export"},
         {"About YourTube","App updates","Version, licences and credits","Reset settings"}
     };
     static String title(String key){

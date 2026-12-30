@@ -4193,6 +4193,7 @@ public final class PhoneScreen extends LinearLayout {
         actions.put("History, network and background play",()->GeneralSettingsPresenter.instance(host).showMobile());
         actions.put("Backup and sync",()->SyncMenu.open(host));
         actions.put("Import and export",this::files);
+        actions.put("Open YouTube links",()->com.liskovsoft.smartyoutubetv2.tv.ui.main.YouTubeLinkActivity.showSettings(host));
         actions.put("App updates",this::appUpdates);
         actions.put("Version, licences and credits",this::credits);
         actions.put("Reset settings",this::resetMenu);
@@ -4208,6 +4209,7 @@ public final class PhoneScreen extends LinearLayout {
             "Community titles, thumbnails and fallback images","Download quality, mobile data, metered Wi-Fi and saved videos",
             "Use your phone or tablet as a remote and control TV volume","Watch history, network preferences and background audio",
             "Pair devices, sync settings and schedule backups","YouTube Master Suite channel rules and Home preferences",
+            "Choose YourTube as the default app for supported links in Android settings",
             "Check for updates from GitHub and manage automatic checks","Open source software and attribution","Restore one settings page or all preferences"};
         LinearLayout body=row();body.setOrientation(VERTICAL);body.setGravity(Gravity.TOP);body.setFitsSystemWindows(true);
         LinearLayout bar=row();action(bar,R.drawable.phone_settings_back,"Back",dialog::dismiss);

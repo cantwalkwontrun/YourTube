@@ -139,7 +139,10 @@ final class FeedFilter {
 
     static float progress(float remote, long positionMs, long localDurationMs, long videoDurationMs) {
         long duration = localDurationMs > 0 ? localDurationMs : videoDurationMs;
-        float local = duration > 0 && positionMs > 0 ? (float)(100d * positionMs / duration) : 0;
+        double exact = duration > 0 && positionMs > 0 ? 100d * positionMs / duration : 0;
+        float local = (float)exact;
+        // A long video can be one millisecond below an integer cutoff but round up as a float.
+        if (local > exact && local == (int)local) local = Math.nextAfter(local, Double.NEGATIVE_INFINITY);
         return Math.min(100,Math.max(Float.isNaN(remote) ? 0 : remote,local));
     }
 

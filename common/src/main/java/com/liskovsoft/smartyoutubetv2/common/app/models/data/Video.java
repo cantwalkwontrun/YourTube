@@ -68,6 +68,21 @@ public final class Video {
     public String badge;
     public String previewUrl;
     public float percentWatched = -1;
+    // Playback and VideoGroup can overwrite the display value with local history.
+    // Home combines the original feed reading with the current profile's latest state.
+    private transient float feedProgress = Float.NaN;
+
+    public float getFeedProgress() {
+        float value = Float.isNaN(feedProgress) ? percentWatched : feedProgress;
+        return Float.isNaN(value) || Float.isInfinite(value) ? -1 : value;
+    }
+
+    public boolean mergeFeedProgress(Video other) {
+        float incoming = other.getFeedProgress();
+        if (incoming <= getFeedProgress()) return false;
+        feedProgress = incoming;
+        return true;
+    }
     public int startTimeSeconds;
     public MediaItem mediaItem;
     public MediaItem nextMediaItem;
@@ -197,6 +212,7 @@ public final class Video {
         video.isAuthorVerified = item.isAuthorVerified;
         video.authorImageUrl = item.authorImageUrl;
         video.percentWatched = item.percentWatched;
+        video.feedProgress = item.feedProgress;
         video.badge = item.badge;
         video.hasNewContent = item.hasNewContent;
         video.previewUrl = item.previewUrl;
@@ -780,7 +796,7 @@ public final class Video {
             return;
         }
 
-        percentWatched = video.percentWatched;
+        setPlaybackPercent(video.percentWatched);
         if (durationMs <= 0 && videoId != null && videoId.equals(video.videoId)
                 && !isLive && !isUpcoming && !video.isLive && !video.isUpcoming && video.durationMs > 0) {
             durationMs = video.durationMs;
@@ -907,6 +923,7 @@ public final class Video {
         video.secondTitle = secondTitle;
         video.metadataSecondTitle = metadataSecondTitle;
         video.percentWatched = percentWatched;
+        video.feedProgress = feedProgress;
         video.cardImageUrl = cardImageUrl;
         video.fromQueue = fromQueue;
         video.bgImageUrl = bgImageUrl;
@@ -925,12 +942,23 @@ public final class Video {
     }
 
     public void markFullyViewed() {
-        percentWatched = 100;
+        feedProgress = 100;
+        markPlaybackCompleted();
+    }
+
+    public void markPlaybackCompleted() {
+        setPlaybackPercent(100);
         startTimeSeconds = (int)(getDurationMs() / 1_000);
     }
 
+    private void setPlaybackPercent(float percent) {
+        if (Float.isNaN(feedProgress)) feedProgress = getFeedProgress();
+        percentWatched = percent;
+    }
+
     public void markNotViewed() {
-        percentWatched = 0;
+        // Restarting playback resets the playhead, not YouTube's feed reading.
+        setPlaybackPercent(0);
         startTimeSeconds = 0;
     }
 
@@ -984,7 +1012,7 @@ public final class Video {
         if (state != null) {
             long realDurationMs = state.durationMs > 0 ? state.durationMs : getDurationMs();
             if (realDurationMs > 0) {
-                percentWatched = state.positionMs / (realDurationMs / 100f);
+                setPlaybackPercent(state.positionMs / (realDurationMs / 100f));
             }
         }
     }

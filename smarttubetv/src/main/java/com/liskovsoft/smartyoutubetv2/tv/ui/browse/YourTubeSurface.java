@@ -833,7 +833,7 @@ final class YourTubeSurface extends LinearLayout {
                 }
             }
         }
-        boolean appended=false;
+        boolean appended=group.consumeHomeProgressChange();
         if (group.getSize()>0) for (Video v : group.getVideos()) {
             if (v == null || TextUtils.isEmpty(v.videoId)) continue;
             if (v.isUnplayable && group.getAction()==VideoGroup.ACTION_SYNC) {
@@ -843,8 +843,16 @@ final class YourTubeSurface extends LinearLayout {
             }
             if (v.isUnplayable && group.getAction()!=VideoGroup.ACTION_REMOVE &&
                     group.getAction()!=VideoGroup.ACTION_REMOVE_AUTHOR) continue;
-            if (group.getAction()==VideoGroup.ACTION_APPEND &&
-                    !HomeLayoutPolicy.acceptAppend(source.get(v.videoId),v,homeFilter)) continue;
+            if (group.getAction()==VideoGroup.ACTION_APPEND) {
+                Video existing=source.get(v.videoId);
+                if (existing==v) continue;
+                // Keep the preferred metadata, but never lose a stronger reading on another shelf.
+                if (!HomeLayoutPolicy.acceptAppend(existing,v,homeFilter)) {
+                    appended |= existing.mergeFeedProgress(v);
+                    continue;
+                }
+                if (existing!=null) v.mergeFeedProgress(existing);
+            }
             if (group.getAction() == VideoGroup.ACTION_REMOVE) {
                 dismissals.video(v.videoId);
                 source.remove(v.videoId);
@@ -858,6 +866,10 @@ final class YourTubeSurface extends LinearLayout {
             }
             else if (!dismissals.contains(v.videoId,v.channelId) &&
                     (group.getAction() != VideoGroup.ACTION_SYNC || source.containsKey(v.videoId))) {
+                // Playback can sync a different object (for example, a queue entry).
+                Video previous=source.get(v.videoId);
+                if (previous!=null && previous!=v && group.getAction()==VideoGroup.ACTION_SYNC)
+                    v.mergeFeedProgress(previous);
                 source.put(v.videoId, v);
                 appended=true;
             }
@@ -1552,11 +1564,13 @@ final class YourTubeSurface extends LinearLayout {
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
                     HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);
-            float progress = !options.markers || TextUtils.isEmpty(v.videoId)?0:options.progress(v);
+            float progress = !options.markers || TextUtils.isEmpty(v.videoId) ? 0 :
+                    library ? options.progress(v) : options.homeProgress(v,null);
+            // Never round a visible Home card up to the exclusion threshold.
+            int percent = library ? Math.round(progress) : (int)progress;
             watched.setVisibility(progress>0 ? VISIBLE : GONE);
-            watched.setProgress(Math.round(progress));
-            setContentDescription(HomeLayoutPolicy.describe(title.getText(),v.hasVideo() ? meta.description() : channel.getText(),badge.getText(),
-                    Math.round(progress)));
+            watched.setProgress(percent);
+            setContentDescription(HomeLayoutPolicy.describe(title.getText(),v.hasVideo() ? meta.description() : channel.getText(),badge.getText(),percent));
         }
     }
     private boolean measuringGrid;

@@ -96,6 +96,7 @@ public final class FeedOptions {
         previouslyHiding = f.hideWatched;
         f.freshOnly = f.hideWatched && obj.optBoolean("fresh",true);
         f.threshold = obj.optInt("percent",90);
+        if (f.threshold < 1 || f.threshold > 100) f.threshold = 90;
         f.shorts = obj.optBoolean("shorts",true);
         f.live = obj.optBoolean("live",false);
         f.upcoming = obj.optBoolean("upcoming",true);
@@ -177,10 +178,12 @@ public final class FeedOptions {
     }
     float progress(Video v) {
         VideoStateService.State local = history.getByVideoId(v.videoId);
-        return progress(v,local);
-    }
-    private float progress(Video v, VideoStateService.State local) {
         return FeedFilter.progress(v.percentWatched,local == null ? 0 : local.positionMs,
+                local == null ? -1 : local.durationMs,v.getDurationMs());
+    }
+    float homeProgress(Video v, Map<String, VideoStateService.State> states) {
+        VideoStateService.State local = states == null ? history.getByVideoId(v.videoId) : states.get(v.videoId);
+        return FeedFilter.progress(v.getFeedProgress(),local == null ? 0 : local.measuredPositionMs,
                 local == null ? -1 : local.durationMs,v.getDurationMs());
     }
     static String uploadText(Video v) {
@@ -204,7 +207,7 @@ public final class FeedOptions {
         if (!home.accepts(v.mediaItem==null ? null : v.mediaItem.getContentLabels(),v.badge,v.homeShelfTitle!=null?v.homeShelfTitle:v.getGroupTitle(),
                 v.author,v.secondTitle,v.playlistId,v.itemType==com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_PLAYLIST,
                 v.isMovie,v.isLiveEnd)) return false;
-        float progress = states==null ? progress(v) : progress(v,states.get(v.videoId));
+        float progress = homeProgress(v,states);
         // A shared Home rule is a fallback. An explicit profile threshold takes precedence.
         if (f.hiddenBySharedProgress(
                 com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance().isContentHidden(
