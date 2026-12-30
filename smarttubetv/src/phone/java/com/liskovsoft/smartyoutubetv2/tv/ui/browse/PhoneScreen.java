@@ -242,7 +242,10 @@ public final class PhoneScreen extends LinearLayout {
         content.addView(connection.banner,-1,-2);
         pull=windowUi.pullToRefresh();
         content.addView(pull==null?scroll:pull,new LayoutParams(-1,0,1));
-        if(playback==null)content.addView(transport,-1,-2);
+        if(playback==null){
+            transport.setTag(PhoneNotice.DOCKED_PLAYER);
+            content.addView(transport,-1,-2);
+        }
         dock=windowUi.dock();
         dock.setBackgroundColor(BG);
         dock.setOrientation(VERTICAL);dock.setGravity(Gravity.TOP);

@@ -12,6 +12,23 @@ import android.widget.*;
 import java.lang.ref.WeakReference;
 
 public final class PhoneNotice {
+    static final Object DOCKED_PLAYER=new Object(), FLOATING_PLAYER=new Object();
+
+    // Use the visible controls, not the full-window container of the draggable player.
+    private static int abovePlayer(ViewGroup root,Object tag,int gap,int minimumHeight,int fallback){
+        View player=root.findViewWithTag(tag);
+        if(player==null || !player.isShown() || player.getHeight()==0)return fallback;
+        float top=0;
+        for(View child=player;child!=root;){
+            View parent=(View)child.getParent();
+            top+=child.getY()-parent.getScrollY();
+            child=parent;
+        }
+        int space=(int)top-gap;
+        if(space<root.getPaddingTop()+minimumHeight)return fallback;
+        return Math.max(fallback,root.getHeight()-root.getPaddingBottom()-space);
+    }
+
     private static WeakReference<Activity> current=new WeakReference<>(null);
     static void foreground(Activity a){current=new WeakReference<>(a);}
     static void background(Activity a){if(current.get()==a)current.clear();}
@@ -103,25 +120,32 @@ public final class PhoneNotice {
         toast.setPadding(unit*2,vertical,unit*2,vertical);
         int line=toast.getLineHeight()+toast.getPaddingTop()+toast.getPaddingBottom();
         toast.setMinHeight(change!=null?Math.max(line,unit*6):line);
-        toast.setElevation(unit/2f);
+        toast.setElevation(unit*2f);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin=Math.min(unit*(queue?20:13),height/3);
         if(change!=null)toast.setText(host.getString(queue?R.string.yt_ui_queue_undo:R.string.yt_ui_change,text));
+        if(change!=null)toast.setText(host.getString(queue?R.string.yt_ui_queue_undo:R.string.yt_ui_change,text));
+        int width=View.MeasureSpec.makeMeasureSpec(Math.max(0,root.getWidth()-root.getPaddingLeft()-root.getPaddingRight()),View.MeasureSpec.AT_MOST);
+        int natural=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+        if(stack || root==activityRoot && root.getWidth()>0)toast.measure(width,natural);
+        if(root==activityRoot && root.getWidth()>0){
+            int clearance=toast.getMeasuredHeight();
+            lp.bottomMargin=abovePlayer(root,DOCKED_PLAYER,unit*2,clearance,lp.bottomMargin);
+            lp.bottomMargin=abovePlayer(root,FLOATING_PLAYER,unit*2,clearance,lp.bottomMargin);
+        }
         if(stack){
             FrameLayout.LayoutParams action=(FrameLayout.LayoutParams)old.getLayoutParams();
             int available=Math.max(0,height-root.getPaddingTop()-root.getPaddingBottom());
-            int width=View.MeasureSpec.makeMeasureSpec(Math.max(0,root.getWidth()-root.getPaddingLeft()-root.getPaddingRight()),View.MeasureSpec.AT_MOST);
-            int natural=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
             old.measure(width,natural);
-            toast.measure(width,natural);
             int offset=old.getMeasuredHeight()+unit;
-            if(action.bottomMargin+offset+toast.getMeasuredHeight()+unit>available){
+            lp.bottomMargin=Math.max(lp.bottomMargin,action.bottomMargin+offset);
+            if(lp.bottomMargin+toast.getMeasuredHeight()+unit>available){
                 // Split the short pane between its edges so margins don't constrain either label.
                 action.bottomMargin=0;
                 old.setLayoutParams(action);
                 lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
                 lp.bottomMargin=0;
-            }else lp.bottomMargin=action.bottomMargin+offset;
+            }
         }
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(change!=null){

@@ -236,6 +236,37 @@ public class PhoneWatchTest {
         }
     }
 
+    @Test public void playlistPillClearsDockedAndTranslatedFloatingPlayers(){
+        Activity activity=Robolectric.buildActivity(Activity.class).setup().get();
+        FrameLayout content=new FrameLayout(activity);
+        activity.setContentView(content);
+        View root=activity.findViewById(android.R.id.content);
+        View dock=new View(activity), floating=new View(activity);
+        dock.setTag(PhoneNotice.DOCKED_PLAYER);
+        floating.setTag(PhoneNotice.FLOATING_PLAYER);
+        content.addView(dock,new FrameLayout.LayoutParams(-1,180,android.view.Gravity.BOTTOM));
+        content.addView(floating,new FrameLayout.LayoutParams(160,120));
+        floating.setTranslationY(430);
+        int width=View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY);
+        int height=View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY);
+        for(boolean visible:new boolean[]{false,true}){
+            floating.setVisibility(visible?View.VISIBLE:View.GONE);
+            root.measure(width,height);
+            root.layout(0,0,360,800);
+            PhoneNotice.show(activity,"Saved to Music",()->{});
+            root.measure(width,height);
+            root.layout(0,0,360,800);
+            TextView pill=root.findViewWithTag("phone.notice");
+            assertTrue(pill.getHeight()>0 && pill.getTop()>=0);
+            float playerTop=visible?floating.getY():dock.getY();
+            assertTrue("pill="+pill.getBottom()+" player="+playerTop+" shown="+dock.isShown()+" floating="+visible+
+                    " margin="+((FrameLayout.LayoutParams)pill.getLayoutParams()).bottomMargin,pill.getBottom()<playerTop);
+            assertSame(root,pill.getParent());
+            pill.performClick();
+        }
+        activity.finish();
+    }
+
     @Test @Config(qualifiers="+night")
     public void darkThemeAppliesToQueueAndActionablePlaylistFeedback(){
         Activity activity=Robolectric.buildActivity(Activity.class).setup().get();

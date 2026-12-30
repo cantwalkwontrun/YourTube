@@ -100,6 +100,7 @@ final class PhoneMini extends FrameLayout implements VideoListener {
         };
         GradientDrawable bg=new GradientDrawable();
         bg.setColor(0xff101014);bg.setCornerRadius(dp(12));
+        panel.setTag(PhoneNotice.FLOATING_PLAYER);
         panel.setBackground(bg);panel.setClipToOutline(true);panel.setElevation(dp(9));
         addView(panel,new LayoutParams(-2,-2));
         picture=new TextureView(context);

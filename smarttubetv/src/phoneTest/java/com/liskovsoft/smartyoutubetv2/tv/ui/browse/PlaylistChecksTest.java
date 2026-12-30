@@ -56,6 +56,17 @@ public class PlaylistChecksTest {
         assertFalse(checks.forPicker("B",2,"one",remote,15203).get(0).isSelected());
     }
 
+    @Test public void saveConfirmationNamesOnlyAddedPlaylists(){
+        List<PlaylistInfo> rows=Arrays.asList(row("WL",true),row("Music",false));
+        java.util.Map<String,Boolean> edits=new java.util.LinkedHashMap<>();
+        edits.put("WL",false);
+        assertNull(PlaylistSave.saveDestination(edits,rows));
+        edits.put("Music",true);
+        assertEquals("Music",PlaylistSave.saveDestination(edits,rows));
+        edits.put("WL",true);
+        assertEquals("2 playlists",PlaylistSave.saveDestination(edits,rows));
+    }
+
     @Test public void displayedChecksMatchTheInitialEditBaselineAndUseRowFeedback() throws Exception {
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         GlobalPreferences.instance(host);
@@ -70,10 +81,12 @@ public class PlaylistChecksTest {
         show.setAccessible(true);
         PlaylistSave save=ctor.newInstance(host,video);
         List<String> writes=new ArrayList<>();
+        io.reactivex.subjects.PublishSubject<Void> pending=io.reactivex.subjects.PublishSubject.create();
         MediaItemService api=(MediaItemService)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class[]{MediaItemService.class},(proxy,method,args)->{
                     if(method.getName().equals("getPlaylistsInfoObserve"))return io.reactivex.Observable.just(rows);
                     writes.add(method.getName()+":"+args[0]);
+                    if("Other".equals(args[0]))return pending;
                     return io.reactivex.Observable.empty();
                 });
         org.robolectric.util.ReflectionHelpers.setField(save,"api",api);
@@ -113,6 +126,14 @@ public class PlaylistChecksTest {
             picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
             assertEquals(Arrays.asList("addToPlaylistObserve:WL","addToPlaylistObserve:Other"),writes);
+            View root=host.findViewById(android.R.id.content);
+            assertNull(root.findViewWithTag("phone.notice"));
+            pending.onComplete();
+            org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
+            android.widget.TextView pill=root.findViewWithTag("phone.notice");
+            assertNotNull(pill);
+            assertTrue(pill.getText().toString().startsWith("Saved to 2 playlists"));
+            assertTrue(pill.isClickable());
         } finally {
             io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(worker);
             picker.dismiss();

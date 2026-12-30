@@ -182,7 +182,7 @@ final class PlaylistSave {
                         if(!TextUtils.isEmpty(last) && last.equals(item.getPlaylistId())){fallback=item;break;}
                     }
                     if(fallback!=null){
-                        String title=fallback.getTitle();
+                        String title=playlistTitle(fallback);
                         if(watchLater)addWatchLater();
                         else apply(Collections.singletonMap(fallback.getPlaylistId(),true),title);
                         return;
@@ -204,7 +204,7 @@ final class PlaylistSave {
         track(WatchLater.save(api,videoId,api.addToPlaylistObserve("WL",firstVideo),this::active)
             .doFinally(this::finished).subscribe(item->{
                 confirmed("WL",true,order);
-                saved(item.getTitle());
+                saved(playlistTitle(item));
             },error->{
                 if(active())notifyResult("Could not confirm the save. Check Watch later.");
             }));
@@ -258,7 +258,7 @@ final class PlaylistSave {
         YourTubeDialog picker=new YourTubeDialog.Builder(host).setPlaylistSheet().setTitle("Save to playlist").setView(rows)
             .setNeutralButton("New playlist",null)
             .setPositiveButton("Done",(d,i)->{
-                if(!changes.isEmpty())apply(changes,null);
+                if(!changes.isEmpty())apply(changes,saveDestination(changes,items));
             }).show();
         // Leave the same rows, focus and scroll position underneath the editor on Cancel or Back.
         picker.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v->{
@@ -337,7 +337,23 @@ final class PlaylistSave {
             },error->failed()));
     }
 
-    private void apply(Map<String,Boolean> changes,String quickTitle){
+    static String saveDestination(Map<String,Boolean> changes,List<PlaylistInfo> items){
+        int added=Collections.frequency(changes.values(),Boolean.TRUE);
+        if(added==0)return null;
+        if(added>1)return added+" playlists";
+        for(PlaylistInfo item:items){
+            if(Boolean.TRUE.equals(changes.get(item.getPlaylistId())))return playlistTitle(item);
+        }
+        return "playlist";
+    }
+
+    private static String playlistTitle(PlaylistInfo item){
+        String title=item.getTitle();
+        if(title!=null && !title.trim().isEmpty())return title;
+        return "WL".equals(item.getPlaylistId())?"Watch Later":"playlist";
+    }
+
+    private void apply(Map<String,Boolean> changes,String destination){
         if(!active())return;
         long order=++nextSave;
         track(Observable.fromIterable(changes.entrySet()).concatMap(item->{
@@ -358,7 +374,7 @@ final class PlaylistSave {
                 });
         },1).observeOn(AndroidSchedulers.mainThread()).doFinally(this::finished).subscribe(ignored->{},error->failed(),()->{
             if(!active())return;
-            if(quickTitle!=null)saved(quickTitle);
+            if(destination!=null)saved(destination);
             else PhoneNotice.show(host,"Playlists updated");
         }));
     }
