@@ -421,6 +421,37 @@ public class PhoneResizeTest {
         }finally{queue.clear();}
     }
 
+    private void connectWifi(){
+        android.net.ConnectivityManager cm=host.getSystemService(android.net.ConnectivityManager.class);
+        org.robolectric.shadows.ShadowConnectivityManager manager=Shadows.shadowOf(cm);
+        manager.setActiveNetworkInfo(org.robolectric.shadows.ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
+        android.net.NetworkCapabilities wifi=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        Shadows.shadowOf(wifi).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        Shadows.shadowOf(wifi).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        manager.setNetworkCapabilities(cm.getActiveNetwork(),wifi);
+        assertFalse(PhoneOffline.disconnected(host));
+    }
+
+    @Test public void returningToHomeAndReconnectingKeepLoadedRecommendations(){
+        connectWifi();
+        PhonePages.Page home=screen.pages.visit(0,"");
+        Video video=sample(0);
+        home.items.add(video);
+        home.feed.fetchedAt=android.os.SystemClock.elapsedRealtime()-60000;
+        screen.navigationUi.display(home,false);
+        assertFalse(screen.first);
+        assertNull("Returning after 30 seconds must not replace Home",screen.loading);
+        View firstCard=feed.getChildAt(0);
+        screen.feedLoader.connectionProblem(true);
+        assertTrue(screen.waitingForNetwork);
+        screen.feedLoader.networkRestored();
+        assertFalse(screen.waitingForNetwork);
+        assertSame(firstCard,feed.getChildAt(0));
+        assertNull(screen.loading);
+        assertSame(video,screen.visibleFeed.get(0));
+    }
+
     @Test @SuppressWarnings("unchecked")
     public void retryFilteredHomeBypassesFreshCache() throws Exception {
         Field page=PhoneScreen.class.getDeclaredField("page");
@@ -434,16 +465,7 @@ public class PhoneResizeTest {
         screen.feedWindow.renderWindow();
         assertTrue(((List<?>)field("visibleFeed")).isEmpty());
 
-        android.net.ConnectivityManager cm=host.getSystemService(android.net.ConnectivityManager.class);
-        org.robolectric.shadows.ShadowConnectivityManager manager=Shadows.shadowOf(cm);
-        manager.setActiveNetworkInfo(org.robolectric.shadows.ShadowNetworkInfo.newInstance(
-                android.net.NetworkInfo.DetailedState.CONNECTED,android.net.ConnectivityManager.TYPE_WIFI,0,true,true));
-        android.net.NetworkCapabilities wifi=org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
-        Shadows.shadowOf(wifi).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI);
-        Shadows.shadowOf(wifi).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
-        manager.setNetworkCapabilities(cm.getActiveNetwork(),wifi);
-        assertFalse(PhoneOffline.disconnected(host));
-
+        connectWifi();
         io.reactivex.schedulers.TestScheduler paused=new io.reactivex.schedulers.TestScheduler();
         io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
                 io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();

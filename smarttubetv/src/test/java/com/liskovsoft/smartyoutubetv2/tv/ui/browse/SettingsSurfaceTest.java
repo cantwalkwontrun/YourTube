@@ -1059,6 +1059,14 @@ public class SettingsSurfaceTest {
         clock.idleFor(31,java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(1,probe.errors);
         assertEquals(1,probe.replacements);
+
+        surface.update(empty);
+        result.invoke(presenter,timeout);
+        surface.update(loaded);
+        presenter.onViewResumed();
+        clock.idleFor(31,java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(probe.isEmpty());
+        assertEquals("A recovered Home must survive the delayed retry",1,probe.replacements);
     }
 
     @Test public void unsubscribeRemovesTheChannelCardThroughPaginationUntilRefresh() {

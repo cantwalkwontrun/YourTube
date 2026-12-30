@@ -59,11 +59,11 @@ public class WatchLaterTest {
     }
 
     @Test public void unknownMembershipCannotConfirmFailedRemoval() {
-        TestObserver<PlaylistInfo> result = change(false, true, "unknown", "unknown", "unknown");
-        time.advanceTimeBy(1, TimeUnit.SECONDS);
+        TestObserver<PlaylistInfo> result = change(false, true, "unknown", "unknown", "unknown", "unknown", "unknown");
+        time.advanceTimeBy(5, TimeUnit.SECONDS);
         result.assertNoValues().assertError(java.util.NoSuchElementException.class);
         assertEquals(1, writes);
-        assertEquals(3, reads);
+        assertEquals(5, reads);
     }
 
     @Test public void membershipCannotProveThatAMoveSucceeded() {
@@ -74,8 +74,8 @@ public class WatchLaterTest {
     }
 
     @Test public void removalDoesNotTreatMissingOrUnrelatedRowsAsSuccess() {
-        TestObserver<PlaylistInfo> result = change(false, false, "selected", "other", "missing");
-        time.advanceTimeBy(1, TimeUnit.SECONDS);
+        TestObserver<PlaylistInfo> result = change(false, false, "selected", "other", "missing", "selected", "other");
+        time.advanceTimeBy(5, TimeUnit.SECONDS);
         result.assertNoValues().assertError(java.util.NoSuchElementException.class);
         assertEquals(1, writes);
     }
@@ -96,6 +96,26 @@ public class WatchLaterTest {
         assertEquals(2, reads);
     }
 
+    @Test public void acceptedWriteCanTakeSeveralSecondsToAppear() {
+        TestObserver<PlaylistInfo> result = save(false, "stale", "missing", "stale", "unknown", "selected");
+        time.advanceTimeBy(4999, TimeUnit.MILLISECONDS);
+        result.assertNoValues().assertNotComplete();
+        time.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+        result.assertValue(PlaylistInfo::isSelected).assertComplete();
+        assertEquals(5, reads);
+        assertEquals(1, writes);
+    }
+
+    @Test public void switchingAccountsDuringExtendedWaitStopsConfirmation() {
+        TestObserver<PlaylistInfo> result = save(true, "error", "missing", "stale");
+        time.advanceTimeBy(1, TimeUnit.SECONDS);
+        active = false;
+        time.advanceTimeBy(10, TimeUnit.SECONDS);
+        result.assertError(IllegalStateException.class).assertNoValues();
+        assertEquals(3, reads);
+        assertEquals(1, writes);
+    }
+
     @Test public void lostReplyNeedsRemoteConfirmation() {
         TestObserver<PlaylistInfo> result = save(true, "error", "missing", "selected");
         time.advanceTimeBy(1, TimeUnit.SECONDS);
@@ -104,10 +124,10 @@ public class WatchLaterTest {
     }
 
     @Test public void rejectedIsBoundedAndOtherPlaylistsDoNotCount() {
-        TestObserver<PlaylistInfo> result = save(true, "other", "missing", "stale");
+        TestObserver<PlaylistInfo> result = save(true, "other", "missing", "stale", "unknown", "stale");
         time.advanceTimeBy(1, TimeUnit.DAYS);
         result.assertNoValues().assertError(java.util.NoSuchElementException.class);
-        assertEquals(3, reads);
+        assertEquals(5, reads);
         assertEquals(1, writes);
     }
 

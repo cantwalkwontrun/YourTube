@@ -86,6 +86,64 @@ public class FeedOptionsTest {
         assertNull(photo.getDrawable());
     }
 
+    @Test public void videoOnlyCardReusesKnownCreatorsLogo(){
+        String creator="UC0000000000000000000001";
+        Video first=Video.from("ownerPhoto1");
+        first.channelId=creator;
+        first.authorImageUrl="https://example.invalid/logo";
+        ChannelPicture tile=new ChannelPicture(app);
+        tile.bind(first,"Creator");
+        Video next=Video.from("ownerPhoto2");
+        com.liskovsoft.youtubeapi.next.v2.CardChannels.remember(next.videoId,next.videoId,creator);
+        tile.bind(next,"Creator");
+        assertEquals(first.authorImageUrl,org.robolectric.util.ReflectionHelpers.callInstanceMethod(tile,"candidate"));
+        next.channelId="UC0000000000000000000002";
+        tile.bind(next,"Creator");
+        assertNull(org.robolectric.util.ReflectionHelpers.callInstanceMethod(tile,"candidate"));
+    }
+
+    @Test @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    public void visibleLogosQueueWithoutInitialTimerAndDropRecycledViews(){
+        android.app.Activity host=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        android.widget.FrameLayout frame=new android.widget.FrameLayout(host);
+        host.setContentView(frame);
+        java.util.Map<String,java.util.List<java.lang.ref.WeakReference<ChannelPicture>>> waiting=
+                org.robolectric.util.ReflectionHelpers.getStaticField(ChannelPicture.class,"WAITING");
+        java.util.Set<ChannelPicture> queued=org.robolectric.util.ReflectionHelpers.getStaticField(ChannelPicture.class,"QUEUED");
+        ChannelPicture tile=new ChannelPicture(host);
+        try {
+            for(int i=0;i<3;i++)waiting.put("busy"+i,new java.util.ArrayList<>());
+            frame.addView(tile,48,48);
+            tile.bind(Video.from("testQueued1"),"First");
+            frame.layout(0,0,360,600);
+            tile.layout(0,0,48,48);
+            tile.getViewTreeObserver().dispatchOnPreDraw();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertTrue(queued.contains(tile));
+            tile.bind(Video.from("testQueued2"),"Second");
+            assertFalse(queued.contains(tile));
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(tile,"request");
+            assertTrue(queued.contains(tile));
+            waiting.remove("busy0");
+            waiting.remove("busy1");
+            waiting.put("v:testQueued2",new java.util.ArrayList<>());
+            org.robolectric.util.ReflectionHelpers.callStaticMethod(ChannelPicture.class,"drainQueue");
+            assertFalse(queued.contains(tile));
+            assertSame(tile,waiting.get("v:testQueued2").get(0).get());
+            waiting.put("busy0",new java.util.ArrayList<>());
+            tile.bind(Video.from("testQueued3"),"Third");
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(tile,"request");
+            assertTrue(queued.contains(tile));
+            frame.removeView(tile);
+            assertFalse(queued.contains(tile));
+        } finally {
+            frame.removeAllViews();
+            for(int i=0;i<3;i++)waiting.remove("busy"+i);
+            waiting.remove("v:testQueued2");
+            host.finish();
+        }
+    }
+
     @Test public void clippedAvatarWatchesForVisibilityUntilDetach() throws Exception {
         android.app.Activity activity=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
         android.widget.FrameLayout frame=new android.widget.FrameLayout(activity);

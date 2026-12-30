@@ -224,7 +224,9 @@ final class PhoneNavigation {
             for(Video v:destination.items)if(rootScreen.ids.add(v.videoId))rootScreen.videos.add(v);
             rootScreen.feedWindow.renderWindow();
             if(PhoneOffline.disconnected(rootScreen.host)){rootScreen.feedLoader.connectionProblem(true);return;}
-            if(!retry && (!destination.tab() || SystemClock.elapsedRealtime()-destination.feed.fetchedAt<30000))return;
+            // Home is a browsing session. Only a deliberate refresh should replace its ranking.
+            if(!retry && (!destination.tab() || target==0 && !rootScreen.first ||
+                    SystemClock.elapsedRealtime()-destination.feed.fetchedAt<30000))return;
         }else{
             if(PhoneOffline.disconnected(rootScreen.host)){rootScreen.feedLoader.connectionProblem(true);return;}
             rootScreen.feed.setGravity(rootScreen.channelHeader==null?Gravity.CENTER:Gravity.TOP|Gravity.CENTER_HORIZONTAL);

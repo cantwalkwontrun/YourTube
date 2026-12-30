@@ -92,10 +92,12 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             if (loadHomePage(row)) return;
         }
     }
-    private final Runnable mRefreshSection = this::refresh;
+    private final Runnable mRefreshSection = () -> {
+        // The initial failure may have recovered before this delayed retry fires.
+        if (getView() != null && (!isHomeSection() || getView().isEmpty())) refresh();
+    };
     private BrowseSection mCurrentSection;
     private Video mCurrentVideo;
-    private long mLastUpdateTimeMs = -1;
     private int mBootSectionIndex;
     private int mBootstrapSectionId = -1;
 
@@ -156,24 +158,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         super.onViewPaused();
 
         saveSelectedItems();
-    }
-
-    @Override
-    public void onViewResumed() {
-        super.onViewResumed();
-
-        refreshIfNeeded();
-    }
-
-    private void refreshIfNeeded() {
-        if (getView() == null || !isHomeSection() || mLastUpdateTimeMs == -1 || System.currentTimeMillis() - mLastUpdateTimeMs < 3 * 60 * 60 * 1_000) {
-            return;
-        }
-
-        long generation = homePages.generation();
-        Utils.testUrl("https://www.youtube.com", () -> {
-            if (homePages.current(generation) && getView()!=null && isHomeSection()) refresh(false);
-        });
     }
 
     private void saveSelectedItems() {
@@ -658,11 +642,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         if (!isHomeSection() || getView() == null || rows.isEmpty()) return;
         // The refresh caller ranks the new source immediately on return.
         applyVideoRows(mCurrentSection, Observable.just(rows), false);
-        updateRefreshTime();
-    }
-
-    private void updateRefreshTime() {
-        mLastUpdateTimeMs = System.currentTimeMillis();
     }
 
     private void updateCurrentSection() {
@@ -705,7 +684,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 break;
         }
 
-        updateRefreshTime();
     }
 
     private void updateSettingsGrid(BrowseSection section, Callable<List<SettingsItem>> items) {
@@ -978,7 +956,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         homePages.clear();
         RxHelper.disposeActions(mActions);
         Utils.removeCallbacks(mRefreshSection);
-        mLastUpdateTimeMs = -1;
         mBrowseProcessor.dispose();
     }
 

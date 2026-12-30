@@ -119,10 +119,22 @@ final class PhoneFeedLoader {
         rootScreen.feed.addView(rootScreen.connection.empty(offline,rootScreen.playback==null?()->rootScreen.navigationUi.show(PhoneTabs.DOWNLOADS,""):null),-1,-2);
     }
 
+    void networkRestored(){
+        retryFeed(true);
+    }
     void retryFeed(){
+        retryFeed(false);
+    }
+    private void retryFeed(boolean automatic){
         if(rootScreen.accountSession.checkLock() || !rootScreen.owner.equals(rootScreen.sessionOwner()))return;
         if(PhoneOffline.disconnected(rootScreen.host)){connectionProblem(true);return;}
         PhoneDownloads.initialise(rootScreen.host);
+        if(automatic && !rootScreen.first && rootScreen.page==0 && rootScreen.query.isEmpty()
+                && !rootScreen.feedWindow.retryFeedEnd){
+            clearConnectionProblem();
+            rootScreen.feedWindow.prepareMoreCards();
+            return;
+        }
         // Keep the pending retry until refreshHome or display actually starts.
         if(rootScreen.feedWindow.playlistFeed() && rootScreen.feedWindow.retryFeedEnd)rootScreen.feedWindow.extendFeed();
         else if(!rootScreen.first && rootScreen.page==0 && rootScreen.query.isEmpty() && rootScreen.pull!=null){

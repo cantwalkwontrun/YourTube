@@ -223,7 +223,7 @@ final class PhoneTransport {
             rootScreen.profileUi.watchTick(local);
             if(rootScreen.waitingForNetwork && rootScreen.hasWindowFocus() && SystemClock.elapsedRealtime()>=rootScreen.feedLoader.checkConnectionAt){
                 rootScreen.feedLoader.checkConnectionAt=SystemClock.elapsedRealtime()+2000;
-                if(!PhoneOffline.disconnected(rootScreen.host))rootScreen.feedLoader.retryFeed();
+                if(!PhoneOffline.disconnected(rootScreen.host))rootScreen.feedLoader.networkRestored();
             }
             if(rootScreen.page==1 && rootScreen.pages.current!=null && rootScreen.pages.current.subscriptionRevision!=PhoneScreen.subscriptionRevision() && rootScreen.owner.equals(rootScreen.sessionOwner())){
                 rootScreen.navigationUi.display(rootScreen.pages.current);

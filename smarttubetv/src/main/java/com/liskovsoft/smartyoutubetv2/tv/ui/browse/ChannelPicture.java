@@ -30,6 +30,8 @@ public final class ChannelPicture extends FrameLayout {
     private static final LruCache<String,String> CACHE=new LruCache<>(384);
     private static final LruCache<String,Long> RETRY=new LruCache<>(128);
     private static final Map<String,List<WeakReference<ChannelPicture>>> WAITING=new HashMap<>();
+    // Visible views only, in request order. Release a slot as soon as a lookup finishes.
+    private static final Set<ChannelPicture> QUEUED=new LinkedHashSet<>();
     private final ImageView image;
     private final TextView letter;
     private final Rect visible=new Rect();
@@ -40,7 +42,7 @@ public final class ChannelPicture extends FrameLayout {
     private final ViewTreeObserver.OnPreDrawListener whenVisible=()->{
         if(isShown() && getGlobalVisibleRect(visible)){
             stopObserving();
-            retry(candidate()==null?140:0);
+            retry(0);
         }
         return true;
     };
@@ -104,22 +106,25 @@ public final class ChannelPicture extends FrameLayout {
         ownerCheck=null;
         String name=author==null?"":author.trim().replaceFirst("^@","");
         letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
+        String owner=video==null?null:video.channelId;
+        if(video!=null && TextUtils.isEmpty(owner))owner=CardChannels.cached(video.videoId);
         if(video!=null && videoId!=null && videoId.equals(video.videoId)
-                && TextUtils.equals(channelId,video.channelId) && TextUtils.equals(supplied,video.authorImageUrl))return;
+                && TextUtils.equals(channelId,owner) && TextUtils.equals(supplied,video.authorImageUrl))return;
         // A recycled tile can show a different upload by the same creator.
         // Keep the decoded portrait until either its source or the owner changes.
         if(loaded && video!=null && !TextUtils.isEmpty(video.videoId) && !TextUtils.isEmpty(channelId)
-                && channelId.equals(video.channelId) && TextUtils.equals(supplied,video.authorImageUrl)){
+                && channelId.equals(owner) && TextUtils.equals(supplied,video.authorImageUrl)){
             videoId=video.videoId;
             setVisibility(VISIBLE);
             return;
         }
+        QUEUED.remove(this);
         supplied=video==null?null:video.authorImageUrl;
         removeCallbacks(lookup);
         loaded=false;
         attempts=0;
         videoId=video==null?null:video.videoId;
-        channelId=video==null?null:video.channelId;
+        channelId=owner;
         key=TextUtils.isEmpty(channelId)?"v:"+videoId:"c:"+channelId;
         stopObserving();
         Glide.with(getContext().getApplicationContext()).clear(image);
@@ -202,11 +207,18 @@ public final class ChannelPicture extends FrameLayout {
             for(WeakReference<ChannelPicture> ref:waiting)if(ref.get()==this)return;
             waiting.add(new WeakReference<>(this));return;
         }
-        if(WAITING.size()>=MAX_LOOKUPS){retry(300);return;}
+        if(WAITING.size()>=MAX_LOOKUPS){QUEUED.add(this);return;}
         waiting=new ArrayList<>();
         waiting.add(new WeakReference<>(this));
         WAITING.put(key,waiting);
         fetch(key,videoId,channelId);
+    }
+    private static void drainQueue(){
+        while(WAITING.size()<MAX_LOOKUPS && !QUEUED.isEmpty()){
+            ChannelPicture next=QUEUED.iterator().next();
+            QUEUED.remove(next);
+            if(next.isAttachedToWindow())next.request();
+        }
     }
     private static void fetch(String key,String id,String channel){
         WORK.execute(()->{
@@ -217,7 +229,13 @@ public final class ChannelPicture extends FrameLayout {
             MAIN.post(()->{
                 List<WeakReference<ChannelPicture>> views=WAITING.remove(key);
                 boolean found=usable(result);
-                if(found){CACHE.put(key,result);RETRY.remove(key);}
+                if(found){
+                    CACHE.put(key,result);
+                    RETRY.remove(key);
+                    // A video-only card may have resolved its uploader during this lookup.
+                    String owner=TextUtils.isEmpty(channel)?CardChannels.cached(id):null;
+                    if(owner!=null)CACHE.put("c:"+owner,result);
+                }
                 long cooldown=0;
                 for(WeakReference<ChannelPicture> ref:views){
                     ChannelPicture tile=ref.get();
@@ -233,6 +251,7 @@ public final class ChannelPicture extends FrameLayout {
                     }
                 }
                 if(cooldown>0)RETRY.put(key,SystemClock.elapsedRealtime()+cooldown);
+                drainQueue();
             });
         });
     }
@@ -268,6 +287,7 @@ public final class ChannelPicture extends FrameLayout {
             }).into(image);
     }
     @Override protected void onDetachedFromWindow(){
+        QUEUED.remove(this);
         removeCallbacks(lookup);
         stopObserving();
         if(!loaded)Glide.with(getContext().getApplicationContext()).clear(image);

@@ -11,6 +11,10 @@ import io.reactivex.functions.BooleanSupplier;
 
 /** Confirm membership after a single edit, even if the server accepted it but the reply was lost. */
 public final class WatchLater {
+    // Membership can lag behind a successful write. Read at 0, .25, 1, 2.5 and 5 seconds.
+    // These delays apply only to reads. A repeated add could move an existing entry.
+    private static final long[] RECHECK_MS = {250, 750, 1500, 2500};
+
     private WatchLater() {}
 
     public static Single<PlaylistInfo> save(MediaItemService api, String videoId, Observable<Void> edit,
@@ -42,8 +46,8 @@ public final class WatchLater {
                     .filter(item -> "WL".equals(item.getPlaylistId()) && Boolean.valueOf(selected).equals(item.getMembership()))
                     .firstOrError()
                     .onErrorResumeNext(error -> {
-                        if (attempt >= 2 || !active.getAsBoolean()) return Single.error(error);
-                        return Single.timer(attempt == 0 ? 250 : 750, TimeUnit.MILLISECONDS, scheduler)
+                        if (attempt >= RECHECK_MS.length || !active.getAsBoolean()) return Single.error(error);
+                        return Single.timer(RECHECK_MS[attempt], TimeUnit.MILLISECONDS, scheduler)
                                 .flatMap(tick -> confirm(api, videoId, active, selected, scheduler, attempt + 1));
                     })
                     .map(item -> {
