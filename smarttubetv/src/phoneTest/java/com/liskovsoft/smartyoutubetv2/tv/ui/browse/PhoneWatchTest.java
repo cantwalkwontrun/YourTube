@@ -46,8 +46,16 @@ import static org.junit.Assert.*;
 public class PhoneWatchTest {
     private PhoneScreen screen;
     private PlaybackActivity host;
+
+    private PhoneQueueActions queueActions(PhoneScreen target){
+        return ReflectionHelpers.getField(target,"queueActions");
+    }
+
+    private PhoneWatch watchUi(){
+        return ReflectionHelpers.getField(screen,"watchUi");
+    }
+
     private PhonePlayerOverlay player;
-    private Method controls;
     private FrameLayout surface;
 
     @Before public void create() throws Exception {
@@ -66,8 +74,6 @@ public class PhoneWatchTest {
         video.set(screen,surface);
         host.addContentView(screen,new FrameLayout.LayoutParams(-1,-1));
         player=(PhonePlayerOverlay)screen.getChildAt(1);
-        controls=PhoneScreen.class.getDeclaredMethod("controls",boolean.class,Video.class);
-        controls.setAccessible(true);
         bind(false,false);
     }
 
@@ -336,9 +342,7 @@ public class PhoneWatchTest {
         ReflectionHelpers.setField(screen,"channelHeader",creator);
         panel.addView(creator,-1,-2);
         panel.setVisibility(View.VISIBLE);
-        Method toolbar=PhoneScreen.class.getDeclaredMethod("channelToolbar",PhonePages.Page.class);
-        toolbar.setAccessible(true);
-        toolbar.invoke(screen,channel);
+        screen.channelUi.channelToolbar(channel);
         ViewGroup header=ReflectionHelpers.getField(screen,"header");
         View transport=ReflectionHelpers.getField(screen,"transport");
         View scroll=ReflectionHelpers.getField(screen,"scroll");
@@ -498,9 +502,7 @@ public class PhoneWatchTest {
         PhonePages.Page profile=pages.visit(PhoneTabs.PROFILE,"");
         pages.fromProfile(3);
         ReflectionHelpers.setField(screen,"page",3);
-        Method select=PhoneScreen.class.getDeclaredMethod("selectPage",int.class);
-        select.setAccessible(true);
-        select.invoke(screen,3);
+        screen.navigationUi.selectPage(3);
         assertSame(profile,pages.back(0));
     }
 
@@ -523,9 +525,7 @@ public class PhoneWatchTest {
     }
 
     @Test public void signedOutHistoryOffersSignInInsteadOfRetry() throws Exception {
-        Method show=PhoneScreen.class.getDeclaredMethod("show",int.class,String.class);
-        show.setAccessible(true);
-        show.invoke(screen,3,"");
+        screen.navigationUi.show(3,"");
         ViewGroup feed=org.robolectric.util.ReflectionHelpers.getField(screen,"feed");
         assertEquals(2,feed.getChildCount());
         assertEquals("Sign in to see your YouTube watch history.",((android.widget.TextView)feed.getChildAt(0)).getText().toString());
@@ -539,15 +539,13 @@ public class PhoneWatchTest {
         container.setAccessible(true);
         java.util.List<Video> videos=(java.util.List<Video>)items.get(screen);
         ViewGroup list=(ViewGroup)container.get(screen);
-        Method render=PhoneScreen.class.getDeclaredMethod("renderHistory");
-        render.setAccessible(true);
         View first=null;
         for(int i=0;i<3;i++) {
             Video v=Video.from("abcdefghij"+i);
             v.title="Sample";
             v.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
             videos.add(v);
-            render.invoke(screen);
+            screen.historyUi.renderHistory();
             assertEquals(i+1,list.getChildCount());
             if(i==0)first=list.getChildAt(0);
             else assertSame(first,list.getChildAt(0));
@@ -694,7 +692,7 @@ public class PhoneWatchTest {
         video.author="Channel";
         video.isLive=live;
         video.playDownload=offline;
-        controls.invoke(screen,false,video);
+        screen.transportUi.controls(false,video);
         layout(360,740);
     }
 
@@ -705,10 +703,7 @@ public class PhoneWatchTest {
     }
 
     private android.app.Dialog castPage() throws Exception {
-        Class<?> type=Class.forName(PhoneScreen.class.getName()+"$CastPage");
-        Constructor<?> ctor=type.getDeclaredConstructor(PhoneScreen.class);
-        ctor.setAccessible(true);
-        return (android.app.Dialog)ctor.newInstance(screen);
+        return screen.castingUi.new CastPage();
     }
 
     public static class CountingPlayer extends PlaybackActivity {
@@ -770,7 +765,7 @@ public class PhoneWatchTest {
                     .put("chapters",new org.json.JSONArray("[[0,'Intro'],[15789,'Second']]")));
             ReflectionHelpers.setField(suggestions,"mChapters",NearbyTimeline.from(data).chapters);
             ReflectionHelpers.setField(suggestions,"mChapterOwner",current);
-            screen.updateControls(false, current, new JSONObject());
+            screen.transportUi.updateControls(false, current, new JSONObject());
             View chapters=find(screen,"Chapters");
             assertEquals(View.VISIBLE,chapters.getVisibility());
             chapters.performClick();
@@ -782,7 +777,7 @@ public class PhoneWatchTest {
             ReflectionHelpers.setField(suggestions,"mChapters",null);
             find(sheet.getWindow().getDecorView(),"0:00  Intro").performClick();
             assertEquals(15789,position[0]);
-            screen.updateControls(false, current, new JSONObject());
+            screen.transportUi.updateControls(false, current, new JSONObject());
             assertEquals(View.GONE,chapters.getVisibility());
         }finally{
             ReflectionHelpers.setField(suggestions,"mChapterOwner",null);
@@ -913,11 +908,9 @@ public class PhoneWatchTest {
     @Test public void fullScreenKeepsUnfoldedOrientation(){
         layout(760,840);
         int orientation=host.getRequestedOrientation();
-        ReflectionHelpers.callInstanceMethod(screen,"fullScreen",
-                ReflectionHelpers.ClassParameter.from(boolean.class,true));
+        screen.playerWindow.fullScreen(true);
         assertEquals(orientation,host.getRequestedOrientation());
-        ReflectionHelpers.callInstanceMethod(screen,"fullScreen",
-                ReflectionHelpers.ClassParameter.from(boolean.class,false));
+        screen.playerWindow.fullScreen(false);
         assertEquals(orientation,host.getRequestedOrientation());
     }
 
@@ -1140,7 +1133,7 @@ public class PhoneWatchTest {
         try{
             ReflectionHelpers.setStaticField(NearbyLink.class,"link",phone);
             for(String flag:new String[]{"online","casting","compatible"})ReflectionHelpers.setField(phone,flag,true);
-            Runnable tick=ReflectionHelpers.getField(screen,"tick");
+            Runnable tick=screen.transportUi.tick;
             ReflectionHelpers.setField(screen,"inPip",true);
             tick.run();
             assertEquals(0,activity.handoffs);
@@ -1185,17 +1178,19 @@ public class PhoneWatchTest {
             Video target=Video.from("abcdefghij1");
             ReflectionHelpers.setField(screen,"queueCurrent",target);
             ReflectionHelpers.callInstanceMethod(screen,"queue");
-            ReflectionHelpers.callInstanceMethod(screen,"castNowPlaying",ReflectionHelpers.ClassParameter.from(Video.class,target));
+            screen.castingUi.castNowPlaying(target);
             page=ReflectionHelpers.getField(screen,"castPage");
             ViewGroup root=ReflectionHelpers.getField(page,"root");
             ViewGroup dock=ReflectionHelpers.getField(screen,"dock");
             android.view.ViewParent original=dock.getParent();
-            View bar=ReflectionHelpers.getField(page,"queueBar");
+            PhoneQueueBar bar=ReflectionHelpers.getField(page,"queueBar");
             assertEquals(View.GONE,bar.getVisibility());
             state.getJSONArray("queue").put(next);
             state.put("revision",2L);
             ReflectionHelpers.callInstanceMethod(screen,"queue");
             assertSame(bar,find(root,"Expand TV queue, 1 of 2"));
+            assertSame(ReflectionHelpers.getField(page,"watchPane"),bar.getParent());
+            assertNotNull(find(bar,"Next: Next title"));
             assertEquals(View.VISIBLE,bar.getVisibility());
             assertTrue(bar.performClick());
             assertNotSame(original,dock.getParent());
@@ -1222,6 +1217,8 @@ public class PhoneWatchTest {
             assertTrue(page.isShowing());
             assertSame(original,dock.getParent());
             assertSame(bar,find(root,"Expand TV queue, 1 of 2"));
+            assertSame(ReflectionHelpers.getField(page,"watchPane"),bar.getParent());
+            assertNotNull(find(bar,"Next: Next title"));
             bar.performClick();
             find(root,"Collapse queue").performClick();
             assertSame(original,dock.getParent());
@@ -1257,45 +1254,176 @@ public class PhoneWatchTest {
         }
     }
 
-    @Test public void expandedCommentsHideEvenLatePreviewsAndRestoreOnCollapse() throws Exception {
+    @Test public void fastLoadsNeverFlashAndDelayedStatusCannotHideRetry(){
+        android.widget.FrameLayout parent=new android.widget.FrameLayout(host);
+        android.app.Dialog window=new android.app.Dialog(host);
+        window.setContentView(parent);
+        window.show();
+        try{
+            advance(1);
+            assertTrue(parent.isAttachedToWindow());
+            View removed=new View(host),waiting=new View(host),retry=new View(host);
+            for(View view:new View[]{removed,waiting,retry}){
+                parent.addView(view,40,40);
+                PhoneMotion.revealIfPending(view);
+            }
+            advance(100);
+            assertEquals(View.INVISIBLE,waiting.getVisibility());
+            parent.removeView(removed);
+            retry.setVisibility(View.VISIBLE);
+            advance(140);
+            assertEquals(View.INVISIBLE,removed.getVisibility());
+            assertEquals(View.VISIBLE,waiting.getVisibility());
+            assertEquals(1f,retry.getAlpha(),0f);
+            advance(200);
+            assertEquals(1f,waiting.getAlpha(),0f);
+        }finally{window.dismiss();}
+    }
+
+    @Test public void onlyCommentsHeaderPullClosesAndListKeepsScroll() throws Exception {
         android.app.Dialog page=castPage();
         android.widget.LinearLayout card=new android.widget.LinearLayout(host);
+        ReflectionHelpers.setField(page,"discussionCard",card);
+        try{
+            ReflectionHelpers.callInstanceMethod(page,"openDiscussionPanel");
+            ViewGroup panel=ReflectionHelpers.getField(page,"commentsPanel");
+            ViewGroup threads=ReflectionHelpers.getField(page,"threads");
+            threads.addView(new View(host),320,1800);
+            int size=View.MeasureSpec.EXACTLY;
+            panel.measure(View.MeasureSpec.makeMeasureSpec(360,size),View.MeasureSpec.makeMeasureSpec(480,size));
+            panel.layout(0,0,360,480);
+            android.widget.ScrollView list=(android.widget.ScrollView)threads.getParent();
+            list.scrollTo(0,320);
+            pull(list,100,30,0,140,MotionEvent.ACTION_UP);
+            assertTrue(list.getScrollY()<320);
+            list.scrollTo(0,0);
+            pull(list,100,30,0,140,MotionEvent.ACTION_UP);
+            assertEquals(View.VISIBLE,panel.getVisibility());
+            assertEquals(0f,panel.getTranslationY(),0f);
+            pull(panel.getChildAt(0),60,20,0,120,MotionEvent.ACTION_UP);
+            assertEquals(View.GONE,panel.getVisibility());
+            ReflectionHelpers.callInstanceMethod(page,"openDiscussionPanel");
+            assertEquals(0f,panel.getTranslationY(),0f);
+            assertTrue(find(panel,"Close comments").performClick());
+            assertEquals(View.GONE,panel.getVisibility());
+        }finally{page.dismiss();}
+    }
+
+    private static void resizeCast(View view,int width,int height){
+        view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+        view.layout(0,0,width,height);
+    }
+
+    @Test public void shallowCastWindowKeepsDetailsAndCommentsScrollable() throws Exception {
+        PhoneCasting.CastPage page=screen.castingUi.new CastPage();
+        try{
+            PhoneCastLayout root=ReflectionHelpers.getField(page,"root");
+            android.widget.ScrollView content=ReflectionHelpers.getField(page,"content");
+            ViewGroup body=ReflectionHelpers.getField(page,"body");
+            android.widget.LinearLayout card=new android.widget.LinearLayout(host);
+            View preview=new View(host);
+            preview.setTag("first");
+            card.addView(preview,-1,64);
+            body.addView(new View(host),-1,1200);
+            body.addView(card,-1,-2);
+            ReflectionHelpers.setField(page,"discussionCard",card);
+            PhoneQueueBar bar=ReflectionHelpers.getField(page,"queueBar");
+            screen.castCount="1/2";
+            bar.bindCast(screen.castCount,null);
+            page.updateQueueBar();
+            for(int height:new int[]{152,232,280,740}){
+                resizeCast(root,360,height);
+                assertEquals(View.VISIBLE,root.player.getVisibility());
+                assertTrue(bar.getWidth()>0 && bar.getHeight()>=48);
+                assertTrue(content.getWidth()>=240);
+                assertEquals(height==152?48:344,bar.getWidth());
+                assertTrue(content.getRight()<=bar.getLeft() || bar.getTop()>=48);
+                content.scrollTo(0,2000);
+                int bottom=content.getScrollY();
+                assertTrue(bottom>0);
+                ReflectionHelpers.callInstanceMethod(page,"openDiscussionPanel");
+                resizeCast(root,360,height);
+                View threads=ReflectionHelpers.getField(page,"threads");
+                assertTrue(((View)threads.getParent()).getHeight()>=80);
+                assertEquals(height<300?View.GONE:View.VISIBLE,root.player.getVisibility());
+                assertEquals(View.GONE,content.getVisibility());
+                assertEquals(View.GONE,bar.getVisibility());
+                page.onBackPressed();
+                resizeCast(root,360,height);
+                assertEquals(View.VISIBLE,root.player.getVisibility());
+                assertEquals(View.VISIBLE,content.getVisibility());
+                assertEquals(View.VISIBLE,bar.getVisibility());
+                assertEquals(bottom,content.getScrollY());
+            }
+            // When a fold changes the description height, Back should still reveal comments.
+            body.addView(new View(host),-1,900);
+            resizeCast(root,360,740);
+            content.scrollTo(0,card.getTop()-70);
+            ReflectionHelpers.callInstanceMethod(page,"openDiscussionPanel");
+            body.getChildAt(0).getLayoutParams().height=1500;
+            resizeCast(root,320,600);
+            page.onBackPressed();
+            resizeCast(root,320,600);
+            assertEquals(70,card.getTop()-content.getScrollY());
+
+            java.util.List<Video> related=ReflectionHelpers.getField(page,"related");
+            Video recommendation=Video.from("suggestion1");
+            recommendation.title="Related video";
+            recommendation.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
+            related.add(recommendation);
+            ViewGroup suggestions=ReflectionHelpers.getField(page,"recommendations");
+            body.addView(suggestions,-1,-2);
+            ((Runnable)ReflectionHelpers.getField(page,"appendRows")).run();
+            resizeCast(root,320,152);
+            PhoneCards.CompactVideoRow row=(PhoneCards.CompactVideoRow)suggestions.getChildAt(0);
+            assertTrue(row.labels.getChildAt(0).getWidth()>0);
+            assertTrue(row.getChildAt(2).getRight()<=row.getWidth());
+            View chapters=ReflectionHelpers.getField(page,"chapterButton");
+            View next=ReflectionHelpers.getField(page,"skip");
+            chapters.setVisibility(View.VISIBLE);
+            resizeCast(root,260,232);
+            assertTrue(next.getTop()>=chapters.getBottom());
+        }finally{page.dismiss();}
+    }
+
+    @Test public void expandedCommentsHideEvenLatePreviewsAndRestoreOnCollapse() throws Exception {
+        android.app.Dialog page=castPage();
+        CommentPreview preview=new CommentPreview(host,false,false);
+        android.widget.LinearLayout card=preview.box;
         android.widget.LinearLayout parent=new android.widget.LinearLayout(host);
         parent.addView(card);
-        card.addView(new TextView(host));
         ReflectionHelpers.setField(page,"discussionCard",card);
         Method expand=page.getClass().getDeclaredMethod("setDiscussionExpanded",boolean.class);
         expand.setAccessible(true);
-        Method preview=PhoneScreen.class.getDeclaredMethod("showCommentPreview",android.widget.LinearLayout.class,
-                com.liskovsoft.mediaserviceinterfaces.data.CommentItem.class);
-        preview.setAccessible(true);
         Class<?> type=com.liskovsoft.mediaserviceinterfaces.data.CommentItem.class;
         Object comment=java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},(o,m,a)->
                 "getMessage".equals(m.getName())?"First comment":null);
         try{
             expand.invoke(page,true);
-            preview.invoke(screen,card,comment);
+            preview.show((com.liskovsoft.mediaserviceinterfaces.data.CommentItem)comment);
+            assertEquals(12,card.getChildAt(1).getPaddingStart());
             assertEquals(View.GONE,card.getChildAt(1).getVisibility());
             expand.invoke(page,false);
             assertEquals(View.VISIBLE,card.getChildAt(1).getVisibility());
             expand.invoke(page,true);
-            assertEquals(View.GONE,card.getChildAt(1).getVisibility());
+            assertEquals(View.INVISIBLE,card.getChildAt(1).getVisibility());
             assertEquals(View.VISIBLE,card.getChildAt(0).getVisibility());
         }finally{page.dismiss();}
     }
 
     @Test public void castTitleKeepsCompleteLabelsAndSupportsActualShortTitles(){
         String full="A Story Of Tomorrow";
-        assertEquals(full,PhoneScreen.castTitle("id",full,"Of"));
-        assertEquals(full,PhoneScreen.castTitle("id","of",full));
-        assertEquals(full,PhoneScreen.castTitle("id","id",full));
-        assertEquals(full,PhoneScreen.castTitle("id",full,"  "));
-        assertEquals("Of",PhoneScreen.castTitle("id",null,"Of"));
-        assertEquals("Of",PhoneScreen.castTitle("id","Of","Of"));
-        assertEquals("Of",PhoneScreen.castTitle("id","Of","Office"));
-        assertEquals("Office Of Tomorrow",PhoneScreen.castTitle("id","Of","Office Of Tomorrow"));
-        assertEquals("Art",PhoneScreen.castTitle("id","Art","Cartography"));
-        assertEquals("Custom title",PhoneScreen.castTitle("id","Custom title","Original title"));
+        assertEquals(full,PhonePlaybackState.castTitle("id",full,"Of"));
+        assertEquals(full,PhonePlaybackState.castTitle("id","of",full));
+        assertEquals(full,PhonePlaybackState.castTitle("id","id",full));
+        assertEquals(full,PhonePlaybackState.castTitle("id",full,"  "));
+        assertEquals("Of",PhonePlaybackState.castTitle("id",null,"Of"));
+        assertEquals("Of",PhonePlaybackState.castTitle("id","Of","Of"));
+        assertEquals("Of",PhonePlaybackState.castTitle("id","Of","Office"));
+        assertEquals("Office Of Tomorrow",PhonePlaybackState.castTitle("id","Of","Office Of Tomorrow"));
+        assertEquals("Art",PhonePlaybackState.castTitle("id","Art","Cartography"));
+        assertEquals("Custom title",PhonePlaybackState.castTitle("id","Custom title","Original title"));
     }
 
     @Test public void castPageSurvivesProgressUpdatesAndClosesWhenTvChanges() throws Exception {
@@ -1313,9 +1441,7 @@ public class PhoneWatchTest {
                     .put("queuePosition",1).put("revision",7);
             ReflectionHelpers.setField(phone,"online",true);
             accept.invoke(phone,state,null);
-            Constructor<?> transport=Class.forName(PhoneScreen.class.getName()+"$CastTransport").getDeclaredConstructor(PhoneScreen.class);
-            transport.setAccessible(true);
-            ReflectionHelpers.setField(screen,"castTransport",transport.newInstance(screen));
+            screen.castTransport=screen.castingUi.new CastTransport();
             page=castPage();
             // Pre-bind the current video so refreshing the clock never requests metadata.
             ReflectionHelpers.setField(page,"video",Video.from("abcdefghijk"));
@@ -1470,8 +1596,8 @@ public class PhoneWatchTest {
         video.author="Creator";
         ReflectionHelpers.setField(page,"video",video);
         android.widget.LinearLayout body=ReflectionHelpers.getField(page,"body");
-        PhoneScreen.WatchInfo info=screen.new WatchInfo(body,video,()->{});
-        Method details=page.getClass().getDeclaredMethod("details",MediaItemMetadata.class,PhoneScreen.WatchInfo.class);
+        PhoneWatch.WatchInfo info=watchUi().new WatchInfo(body,video,()->{});
+        Method details=page.getClass().getDeclaredMethod("details",MediaItemMetadata.class,PhoneWatch.WatchInfo.class);
         details.setAccessible(true);
         details.invoke(page,metadata,info);
     }
@@ -1591,7 +1717,15 @@ public class PhoneWatchTest {
             assertEquals(View.GONE,panel.getVisibility());
             assertTrue(find(root,"Test cast video").performClick());
             assertEquals(View.VISIBLE,panel.getVisibility());
-            assertNotNull(find(root,"Comments unavailable for this video"));
+            View heading=find(root,"Comments");
+            View unavailable=find(root,"Comments unavailable for this video");
+            assertNotNull(unavailable);
+            assertEquals(12,heading.getPaddingStart());
+            assertEquals(heading.getPaddingStart(),unavailable.getPaddingStart());
+            ViewGroup.MarginLayoutParams margins=(ViewGroup.MarginLayoutParams)
+                    ((View)heading.getParent()).getLayoutParams();
+            assertEquals(12,margins.topMargin);
+            assertEquals(margins.topMargin,margins.bottomMargin);
             assertNull(find(root,"Comment on YouTube…"));
             assertNull(find(root,"Back"));
             find(root,"Collapse player").performClick();
@@ -1607,9 +1741,7 @@ public class PhoneWatchTest {
         assertTrue(index.matches(title,"Compact comments"));
         assertTrue(index.matches(title,"Discussion button"));
         assertFalse(index.matches(title,"Comment on YouTube"));
-        Method settings=PhoneScreen.class.getDeclaredMethod("chatSettings");
-        settings.setAccessible(true);
-        settings.invoke(screen);
+        screen.settingsUi.chatSettings();
         android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         try{
             View root=menu.getWindow().getDecorView();
@@ -1660,7 +1792,7 @@ public class PhoneWatchTest {
         offline.playDownload=true;
         offline.channelId="UCexample";
         offline.downloadHandle="@creator";
-        controls.invoke(screen,false,offline);
+        screen.transportUi.controls(false,offline);
         layout(320,580);
         View creator=find(screen.getChildAt(2),"@creator");
         assertNotNull(creator);
@@ -1730,9 +1862,7 @@ public class PhoneWatchTest {
         PhoneTabs tabs=new PhoneTabs("");
         assertEquals(-1,tabs.index(PhoneTabs.SHORTS));
         ReflectionHelpers.setField(screen,"navigation",tabs);
-        Method apply=PhoneScreen.class.getDeclaredMethod("applyTabs",PhoneTabs.class);
-        apply.setAccessible(true);
-        apply.invoke(screen,new PhoneTabs(tabs.save()));
+        screen.navigationUi.applyTabs(new PhoneTabs(tabs.save()));
         assertEquals(PhoneTabs.SHORTS,pages.current.number);
         assertSame(parent,pages.back(0));
     }
@@ -1787,12 +1917,10 @@ public class PhoneWatchTest {
             assertTrue(name,chip.getPaddingStart()>=12 && chip.getPaddingEnd()>=12);
         }
         TextView button=(TextView)find(details,"Subscribe");
-        java.lang.reflect.Method style=PhoneScreen.class.getDeclaredMethod("followStyle",TextView.class,boolean.class);
-        style.setAccessible(true);
-        style.invoke(screen,button,true);
+        watchUi().followStyle(button,true);
         assertEquals(18,button.getCompoundDrawablesRelative()[2].getBounds().width());
         assertTrue(button.getPaddingEnd()>=12);
-        style.invoke(screen,button,false);
+        watchUi().followStyle(button,false);
         assertNull(button.getCompoundDrawablesRelative()[2]);
         assertTrue(button.getPaddingStart()>=12);
     }
@@ -1865,7 +1993,7 @@ public class PhoneWatchTest {
             ReflectionHelpers.setField(stub,"state",new JSONObject().put("current",current).put("receiver","tv")
                     .put("fullQueue",true).put("revision",1L).put("queuePosition",1).put("queue",new org.json.JSONArray().put(current).put(next)));
             ReflectionHelpers.setField(screen,"queueCurrent",Video.from("abcdefghij1"));
-            ReflectionHelpers.callInstanceMethod(screen,"expandQueue",ReflectionHelpers.ClassParameter.from(boolean.class,true));
+            screen.queueUi.expandQueue(true);
             layout(360,740);
             ViewGroup dock=ReflectionHelpers.getField(screen,"dock");
             assertNotNull(find(dock,"TV queue"));
@@ -1922,7 +2050,7 @@ public class PhoneWatchTest {
                     .put("clearQueue",true).put("clearUpcoming",true).put("fullQueue",true)
                     .put("current",current).put("queuePosition",1).put("queue",new org.json.JSONArray().put(current).put(next)));
             ReflectionHelpers.setField(screen,"queueCurrent",Video.from("abcdefghij1"));
-            ReflectionHelpers.callInstanceMethod(screen,"expandQueue",ReflectionHelpers.ClassParameter.from(boolean.class,true));
+            screen.queueUi.expandQueue(true);
             java.util.Queue<JSONObject> commands=ReflectionHelpers.getField(stub,"commands");
             for(boolean replaceSession:new boolean[]{false,true}){
                 find(screen,"Queue options").performClick();
@@ -1957,15 +2085,13 @@ public class PhoneWatchTest {
             }
             Video playing=list.getAll().get(3);
             list.setCurrent(playing);
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);
-            expand.invoke(screen,true);
-            expand.invoke(screen,false);
+            screen.queueUi.expandQueue(true);
+            screen.queueUi.expandQueue(false);
             layout(640,240);
             View scroll=ReflectionHelpers.getField(screen,"scroll");
             assertTrue("Watch area "+scroll.getHeight(),scroll.getHeight()>=48);
             checkNextAboveSpeed();
-            expand.invoke(screen,true);
+            screen.queueUi.expandQueue(true);
             layout(360,740);
             Field field=PhoneScreen.class.getDeclaredField("queueRows");
             field.setAccessible(true);
@@ -2035,6 +2161,51 @@ public class PhoneWatchTest {
         }finally{list.clear();}
     }
 
+    @Test public void floatingQueueBarHandlesSwipesWithoutOpeningTwice() throws Exception {
+        int[] opens={0};
+        PhoneQueueBar bar=new PhoneQueueBar(host,PhoneQueueBar.Placement.FLOATING,false,()->opens[0]++);
+        org.json.JSONArray entries=new org.json.JSONArray().put(new JSONObject().put("title","First"))
+                .put(new JSONObject().put("title","Second"));
+        JSONObject state=new JSONObject().put("queue",entries).put("fullQueue",true).put("queuePosition",2);
+        bar.bindCast("2/2",new PhonePlaybackState.Queue(state,null,false,null));
+        assertNotNull(find(bar,"Last video: Second"));
+        state.put("loopQueue",true);
+        bar.bindCast("2/2",new PhonePlaybackState.Queue(state,null,false,null));
+        assertNotNull(find(bar,"Next: First"));
+        // Android posts clicks to the attached window. Drain them before counting opens.
+        android.app.Dialog window=new android.app.Dialog(host);
+        window.setContentView(bar,new ViewGroup.LayoutParams(320,-2));
+        window.show();
+        try{
+            advance(32);
+            assertTrue(bar.isAttachedToWindow());
+            assertTrue(bar.getWidth()>180 && bar.getHeight()>52);
+            pull(bar,100,30,80,0,MotionEvent.ACTION_UP);
+            pull(bar,100,30,0,80,MotionEvent.ACTION_UP);
+            pull(bar,100,30,0,-80,MotionEvent.ACTION_CANCEL);
+            advance(32);
+            assertEquals(0,opens[0]);
+
+            // A drag back to its starting point must not become a tap.
+            long down=android.os.SystemClock.uptimeMillis();
+            int[] actions={MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP};
+            for(int i=0;i<actions.length;i++){
+                MotionEvent event=MotionEvent.obtain(down,down+i*40,actions[i],100,i==1?8:40,0);
+                try{bar.dispatchTouchEvent(event);}finally{event.recycle();}
+            }
+            advance(32);
+            assertEquals(0,opens[0]);
+
+            // Release inside the bar so a missed ACTION_CANCEL would also post a click.
+            pull(bar,100,52,0,-48,MotionEvent.ACTION_UP);
+            advance(32);
+            assertEquals(1,opens[0]);
+            pull(bar,100,30,0,0,MotionEvent.ACTION_UP);
+            advance(32);
+            assertEquals(2,opens[0]);
+        }finally{window.dismiss();}
+    }
+
     @Test public void singleWaitingItemCanBeOpened() throws Exception {
         Playlist list=Playlist.instance();
         list.clear();
@@ -2070,7 +2241,8 @@ public class PhoneWatchTest {
         queueList.setCurrent(playing);
         queue.invoke(screen);
         layout(360,740);
-        assertNotNull(find(screen,"Last video: Test title"));
+        assertTrue(find(screen,"Expand queue") instanceof PhoneQueueBar);
+        assertTrue(find(screen,"Last video: Test title") instanceof QueueTitleView);
         Field field=PhoneScreen.class.getDeclaredField("dock");
         field.setAccessible(true);
         View dock=(View)field.get(screen);
@@ -2097,9 +2269,7 @@ public class PhoneWatchTest {
     }
 
     @Test public void bottomBarIsHiddenInPlayer() throws Exception {
-        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");
-        tabs.setAccessible(true);
-        tabs.invoke(screen);
+        screen.navigationUi.tabs();
         layout(360,740);
         Field field=PhoneScreen.class.getDeclaredField("nav");
         field.setAccessible(true);
@@ -2265,9 +2435,7 @@ public class PhoneWatchTest {
         playlist.setTitle("Watch Later");
         PhonePages.Page page=pages.visit(6,"",playlist,null);
         ReflectionHelpers.setField(screen,"page",6);
-        Method more=PhoneScreen.class.getDeclaredMethod("more",Video.class);
-        more.setAccessible(true);
-        more.invoke(screen,row);
+        screen.videoActions.more(row);
         android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         View sheet=menu.getWindow().getDecorView();
         View remove=find(sheet,"Remove from Watch later");
@@ -2280,7 +2448,7 @@ public class PhoneWatchTest {
         playlist.setChannelId(null);
         playlist.setPlaylistId(row.playlistId);
         page.playlistTitle="Road trip";
-        more.invoke(screen,row);
+        screen.videoActions.more(row);
         menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         sheet=menu.getWindow().getDecorView();
         assertNotNull(find(sheet,"Remove from Road trip"));
@@ -2297,7 +2465,7 @@ public class PhoneWatchTest {
         playlist.setPlaylistId("LL");
         playlist.setChannelId("VLLL");
         page.playlistTitle=null;
-        more.invoke(screen,row);
+        screen.videoActions.more(row);
         menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         assertNotNull(find(menu.getWindow().getDecorView(),"Remove from Liked videos"));
         assertNull(find(menu.getWindow().getDecorView(),"Remove like"));
@@ -2336,9 +2504,7 @@ public class PhoneWatchTest {
             ids.add(row.videoId);
             ReflectionHelpers.setStaticField(RxHelper.class,"sCachedScheduler",worker);
             io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(original->worker);
-            Method more=PhoneScreen.class.getDeclaredMethod("more",Video.class);
-            more.setAccessible(true);
-            more.invoke(idle,row);
+            idle.videoActions.more(row);
             View sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
             find(sheet,"Remove from Study").performClick();
             assertTrue(target.contains(row.videoId));
@@ -2374,14 +2540,12 @@ public class PhoneWatchTest {
         java.util.Set<String> ids=ReflectionHelpers.getField(screen,"ids");
         rows.add(row);
         ids.add(row.videoId);
-        Method remove=PhoneScreen.class.getDeclaredMethod("playlistRowRemoved",PhonePages.Page.class,String.class,Video.class);
-        remove.setAccessible(true);
-        remove.invoke(screen,watchLater,"WL",row);
+        screen.videoActions.playlistRowRemoved(watchLater,"WL",row);
         assertTrue(watchLater.items.isEmpty());
         assertSame(row,other.items.get(0));
         assertSame(row,rows.get(0));
         assertTrue(ids.contains(row.videoId));
-        remove.invoke(screen,other,second.getPlaylistId(),row);
+        screen.videoActions.playlistRowRemoved(other,second.getPlaylistId(),row);
         assertTrue(other.items.isEmpty());
         assertTrue(rows.isEmpty());
         assertTrue(ids.isEmpty());
@@ -2402,9 +2566,7 @@ public class PhoneWatchTest {
     @Test public void uploadAgeIsDirectEvenBeforeChannelMetadataAndSecondaryActionsHaveBack() throws Exception {
         Video video=Video.from("abcdefghijk");
         video.title="Example";
-        Method more=PhoneScreen.class.getDeclaredMethod("more",Video.class);
-        more.setAccessible(true);
-        more.invoke(screen,video);
+        screen.videoActions.more(video);
         View sheet=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
         assertNotNull(find(sheet,"Filter by upload age"));
         assertNotNull(find(sheet,"Add to queue"));
@@ -2532,7 +2694,7 @@ public class PhoneWatchTest {
         current.secondTitle="4.3k views · 55 minutes ago";
         android.widget.LinearLayout parent=new android.widget.LinearLayout(host);
         parent.setOrientation(android.widget.LinearLayout.VERTICAL);
-        PhoneScreen.WatchInfo info=screen.new WatchInfo(parent,current,()->{});
+        PhoneWatch.WatchInfo info=watchUi().new WatchInfo(parent,current,()->{});
         info.description(v->{});
         for(int width:new int[]{200,240,320,360}){
             measureUnboundedHeight(parent,width);
@@ -2596,9 +2758,8 @@ public class PhoneWatchTest {
         Field page=PhoneScreen.class.getDeclaredField("page"), first=PhoneScreen.class.getDeclaredField("first");
         page.setAccessible(true);first.setAccessible(true);
         page.setInt(screen,PhoneTabs.DOWNLOADS);first.setBoolean(screen,false);
-        for(String name:new String[]{"downloadsToolbar","renderDownloads"}){
-            Method render=PhoneScreen.class.getDeclaredMethod(name);render.setAccessible(true);render.invoke(screen);
-        }
+        screen.downloadPageUi.downloadsToolbar();
+        screen.downloadPageUi.renderDownloads();
         layout(360,740);
         View original=find(screen,"Reorder First video");
         assertNotNull(original);
@@ -2658,9 +2819,7 @@ public class PhoneWatchTest {
     }
 
     @Test public void chatCancelsThePendingFeedReconnect() throws Exception {
-        Method problem=PhoneScreen.class.getDeclaredMethod("connectionProblem",boolean.class);
-        problem.setAccessible(true);
-        problem.invoke(screen,true);
+        screen.feedLoader.connectionProblem(true);
         PhoneOffline connection=org.robolectric.util.ReflectionHelpers.getField(screen,"connection");
         assertEquals(View.VISIBLE,connection.banner.getVisibility());
         PhoneScreen.chat(host,new com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiverImpl());
@@ -2681,9 +2840,7 @@ public class PhoneWatchTest {
             a.title="First"; b.title="Second";
             list.setCurrent(a);
             list.schedule(b,false);
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);
-            expand.invoke(idle,true);
+            idle.queueUi.expandQueue(true);
             assertNull(find(idle,"Current video"));
             View shuffle=find(idle,"Shuffle upcoming videos");
             assertTrue(shuffle.isEnabled());
@@ -2719,7 +2876,7 @@ public class PhoneWatchTest {
             org.json.JSONObject first=new org.json.JSONObject().put("current",new org.json.JSONObject().put("id",a.videoId))
                     .put("queuePosition",1).put("receiver","tv").put("revision",7).put("playing",true).put("duration",60000);
             state.set(stub,first);
-            screen.updateControls(true, a, first);
+            screen.transportUi.updateControls(true, a, first);
             // The TV paused after the bar rendered, just as the connected watch screen opened.
             ReflectionHelpers.setField(stub,"castSession",new Object());
             android.app.Dialog page=castPage();
@@ -2735,7 +2892,7 @@ public class PhoneWatchTest {
                 state.set(stub,paused);
                 FeedOptions opts=ReflectionHelpers.getField(screen,"options");
                 opts.markers=true;
-                screen.updateControls(true, a, paused);
+                screen.transportUi.updateControls(true, a, paused);
                 refresh.invoke(page,paused);
                 View root=page.getWindow().getDecorView();
                 View loading = find(root, "Loading on TV");
@@ -2753,7 +2910,7 @@ public class PhoneWatchTest {
                 assertSame(NearbyTimeline.from(paused).marks,ReflectionHelpers.getField(bar,"marks"));
                 assertSame(NearbyTimeline.from(paused).marks,ReflectionHelpers.getField(full,"marks"));
                 opts.markers=false;
-                screen.updateControls(true, a, paused);
+                screen.transportUi.updateControls(true, a, paused);
                 refresh.invoke(page,paused);
                 assertTrue(((java.util.List<?>)ReflectionHelpers.getField(bar,"marks")).isEmpty());
                 assertTrue(((java.util.List<?>)ReflectionHelpers.getField(full,"marks")).isEmpty());
@@ -2795,7 +2952,7 @@ public class PhoneWatchTest {
                 assertTrue(scrub.isEnabled());
                 assertEquals(5000,scrub.getProgress());
                 assertTrue(queue.isEmpty());
-                screen.updateControls(true, a, changed);
+                screen.transportUi.updateControls(true, a, changed);
                 change.onProgressChanged(scrub,5500,true);
                 JSONObject keyboard=queue.remove();
                 assertEquals("seek",keyboard.getString("action"));
@@ -2803,7 +2960,7 @@ public class PhoneWatchTest {
             }finally{
                 page.dismiss();
                 state.set(stub,first);
-                screen.updateControls(true, a, first);
+                screen.transportUi.updateControls(true, a, first);
             }
             View next=find(screen,"Next"),pause=find(screen,"Pause");
             android.widget.SeekBar seek=(android.widget.SeekBar)find(screen,"Playback position");
@@ -2813,7 +2970,7 @@ public class PhoneWatchTest {
             listener.onStartTrackingTouch(seek);
             org.json.JSONObject progress=new org.json.JSONObject(first.toString()).put("position",7000);
             state.set(stub,progress);
-            screen.updateControls(true, a, progress);
+            screen.transportUi.updateControls(true, a, progress);
             assertSame(seek,find(screen,"Playback position"));
             listener.onStopTrackingTouch(seek);
             org.json.JSONObject jump=queue.remove();
@@ -2822,7 +2979,7 @@ public class PhoneWatchTest {
             pause.performClick();
             assertSame(pause,find(screen,"Play"));
             // A passive refresh while the first receipt is pending must not undo the tap.
-            screen.updateControls(true, a, progress);
+            screen.transportUi.updateControls(true, a, progress);
             pause.performClick();
             assertSame(pause,find(screen,"Pause"));
             assertEquals("pause",queue.remove().getString("action"));
@@ -2842,7 +2999,7 @@ public class PhoneWatchTest {
 
             // A drag begun on the stale UI must stay bound to the old occurrence even through repaint.
             listener.onStartTrackingTouch(seek);
-            screen.updateControls(true, a, duplicate);
+            screen.transportUi.updateControls(true, a, duplicate);
             assertSame(next,find(screen,"Next"));
             assertSame(seek,find(screen,"Playback position"));
             listener.onStopTrackingTouch(seek);
@@ -2872,9 +3029,7 @@ public class PhoneWatchTest {
         assertFalse(data.isAllSpeedEnabled());
 
         data.setSpeed("first",1.75f);
-        Method settings=PhoneScreen.class.getDeclaredMethod("settings");
-        settings.setAccessible(true);
-        settings.invoke(screen);
+        screen.settingsUi.settings();
         android.app.Dialog pages=org.robolectric.shadows.ShadowDialog.getLatestDialog();
         try {
             pages.getWindow().getDecorView().findViewWithTag("Playback speed").performClick();
@@ -2946,19 +3101,15 @@ public class PhoneWatchTest {
         destination.historyCursor=(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup)
                 Proxy.newProxyInstance(getClass().getClassLoader(),
                         new Class[]{com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.class},(p,m,a)->null);
-        Method refresh=PhoneScreen.class.getDeclaredMethod("refreshRecentHistory",PhonePages.Page.class);
-        Method append=PhoneScreen.class.getDeclaredMethod("loadHistory",PhonePages.Page.class);
-        refresh.setAccessible(true);
-        append.setAccessible(true);
         Field loading=PhoneScreen.class.getDeclaredField("loading");
         loading.setAccessible(true);
         io.reactivex.schedulers.TestScheduler worker=new io.reactivex.schedulers.TestScheduler();
         io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->worker);
         try {
-            refresh.invoke(screen,destination);
+            screen.historyUi.refreshRecentHistory(destination);
             io.reactivex.disposables.Disposable first=(io.reactivex.disposables.Disposable)loading.get(screen);
             assertFalse(first.isDisposed());
-            append.invoke(screen,destination);
+            screen.historyUi.loadHistory(destination);
             assertTrue(first.isDisposed());
             assertFalse(((io.reactivex.disposables.Disposable)loading.get(screen)).isDisposed());
         } finally {
@@ -2991,9 +3142,9 @@ public class PhoneWatchTest {
             PhoneCollapse collapse = new PhoneCollapse(screen, surface, player, new View(host),
                     new android.graphics.Rect(100, 500, 280, 600), () -> calls[0]++, () -> {
                         calls[1]++;
-                        ReflectionHelpers.setField(screen, "transition", null);
+                        ReflectionHelpers.setField(screen.playerWindow, "transition", null);
                     });
-            ReflectionHelpers.setField(screen, "transition", collapse);
+            ReflectionHelpers.setField(screen.playerWindow, "transition", collapse);
             collapse.drag(160);
             collapse.finish(true);
             org.robolectric.shadows.ShadowLooper main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
@@ -3093,7 +3244,7 @@ public class PhoneWatchTest {
             assertTrue(view.getPlayWhenReady());
             android.widget.ScrollView scroll=ReflectionHelpers.getField(screen,"scroll");
             ReflectionHelpers.setField(scroll,"mScrollY",640);
-            controls.invoke(screen,true,null);
+            screen.transportUi.controls(true,null);
             assertEquals(0,scroll.getScrollY());
             View nav=ReflectionHelpers.getField(screen,"nav");
             assertEquals(View.VISIBLE,nav.getVisibility());
@@ -3110,9 +3261,7 @@ public class PhoneWatchTest {
             list.setCurrent(b);
             list.schedule(c,false);
             long revision=list.orderRevision();
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);
-            expand.invoke(screen,true);
+            screen.queueUi.expandQueue(true);
             find(screen,"Queue options").performClick();
             find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),"Clear upcoming videos").performClick();
             android.app.Dialog confirm=org.robolectric.shadows.ShadowDialog.getLatestDialog();
@@ -3133,9 +3282,7 @@ public class PhoneWatchTest {
             Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
             list.setCurrent(a);
             list.schedule(b,false);
-            Method settings=PhoneScreen.class.getDeclaredMethod("queueSettings");
-            settings.setAccessible(true);
-            settings.invoke(screen);
+            queueActions(screen).queueSettings();
             find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),"Clear upcoming videos on phone").performClick();
             android.app.Dialog confirm=org.robolectric.shadows.ShadowDialog.getLatestDialog();
             list.schedule(c,true);
@@ -3159,9 +3306,7 @@ public class PhoneWatchTest {
             Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
             list.setCurrent(a);
             list.schedule(b,false);
-            Method schedule=PhoneScreen.class.getDeclaredMethod("schedule",Video.class,boolean.class);
-            schedule.setAccessible(true);
-            schedule.invoke(idle,c,true);
+            queueActions(idle).schedule(c,true);
             assertNull(list.getCurrent());
             assertEquals(java.util.Arrays.asList(c,a,b),list.getAll());
         } finally { list.clear(); }
@@ -3175,18 +3320,16 @@ public class PhoneWatchTest {
             Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
             ctor.setAccessible(true);
             PhoneScreen idle=ctor.newInstance(browse);
-            Method saved=PhoneScreen.class.getDeclaredMethod("savedQueue",int.class);
-            saved.setAccessible(true);
             Video a=Video.from("abcdefghij1"),b=Video.from("abcdefghij2"),c=Video.from("abcdefghij3");
             list.setCurrent(a);
             list.schedule(b,false);
-            saved.invoke(idle,4);
+            queueActions(idle).savedQueue(4);
             View save=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
             assertNotNull(find(save,"Save 2 videos on this phone?"));
             find(save,"Replace saved playlist").performClick();
             list.clear();
             list.setCurrent(c);
-            saved.invoke(idle,5);
+            queueActions(idle).savedQueue(5);
             View stale=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
             list.schedule(a,false);
             long revision=list.orderRevision();
@@ -3194,7 +3337,7 @@ public class PhoneWatchTest {
             assertEquals(revision,list.orderRevision());
             assertSame(c,list.getCurrent());
             assertSame(a,list.getNext());
-            saved.invoke(idle,5);
+            queueActions(idle).savedQueue(5);
             View restore=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
             find(restore,"Restore 2 videos").performClick();
             assertNull(list.getCurrent());
@@ -3217,7 +3360,7 @@ public class PhoneWatchTest {
             state.onNewVideo(video);
             presenter.onPlayClicked();
             assertEquals(Boolean.TRUE, org.robolectric.util.ReflectionHelpers.getField(state,"pendingPlay"));
-            controls.invoke(screen,true,null);
+            screen.transportUi.controls(true,null);
             assertEquals(Boolean.FALSE, org.robolectric.util.ReflectionHelpers.getField(state,"pendingPlay"));
         } finally {
             state.onFinish();

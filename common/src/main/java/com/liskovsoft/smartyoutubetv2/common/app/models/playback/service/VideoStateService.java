@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,11 +112,23 @@ public class VideoStateService implements ProfileChangeListener {
     public void mergeProgress(List<State> incoming, String activeId) {
         Map<String, State> byId = new LinkedHashMap<>();
         for (State state : mStates) byId.put(state.video.videoId, state);
-        boolean changed = false;
+        Map<State, State> repairs = new IdentityHashMap<>();
+        boolean progressChanged = false;
         for (State remote : incoming) {
             String id = remote.video.videoId;
             State local = byId.get(id);
-            if (id.equals(activeId) || (local != null && local.updatedAtMs >= remote.updatedAtMs)) continue;
+            if (id.equals(activeId) || (local != null && local.updatedAtMs > remote.updatedAtMs)) continue;
+            if (local != null && local.updatedAtMs == remote.updatedAtMs) {
+                // Earlier sync versions kept the completed playhead but dropped its measurement.
+                if (local.updatedAtMs <= 0 || local.positionMs != remote.positionMs || local.durationMs != remote.durationMs
+                        || local.measuredPositionMs != local.positionMs || remote.measuredPositionMs == remote.positionMs) continue;
+                State enriched = new State(local.video, local.positionMs, local.durationMs,
+                        local.speed, local.updatedAtMs, remote.measuredPositionMs, local.timestamp);
+                enriched.markWatched(local.watchedBy, local.watchedAt);
+                byId.put(id, enriched);
+                repairs.put(local, enriched);
+                continue;
+            }
             if (local != null) {
                 // Keep device-specific speed, metadata and account attribution local.
                 remote = new State(Video.from(local.video), remote.positionMs, remote.durationMs,
@@ -124,9 +137,18 @@ public class VideoStateService implements ProfileChangeListener {
             }
             remote.video.sync(remote);
             byId.put(id, remote);
-            changed = true;
+            progressChanged = true;
         }
-        if (!changed) return;
+        if (!progressChanged) {
+            if (repairs.isEmpty()) return;
+            // Only replace the exact last matching state. Preserve other card types and local history order.
+            for (int i = 0; i < mStates.size(); i++) {
+                State replacement = repairs.get(mStates.get(i));
+                if (replacement != null) mStates.set(i, replacement);
+            }
+            persistNow();
+            return;
+        }
         List<State> ordered = new ArrayList<>(byId.values());
         Collections.sort(ordered, (a, b) -> Long.compare(a.updatedAtMs, b.updatedAtMs));
         // Crash recovery reads the last item. Never displace the active session.
@@ -201,7 +223,7 @@ public class VideoStateService implements ProfileChangeListener {
         }
         public final long durationMs;
         public final float speed;
-        public final long timestamp = System.currentTimeMillis();
+        public final long timestamp;
         // Persisted resume-point revision. Legacy records have unknown recency (zero).
         public final long updatedAtMs;
         // Unlike timestamp, these survive restoration. Never infer a watch date from a resume point.
@@ -233,14 +255,22 @@ public class VideoStateService implements ProfileChangeListener {
             this(video, positionMs, durationMs, speed, updatedAtMs, positionMs);
         }
 
-        private State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs, long measured) {
+        public static boolean isCompletionMeasurement(long positionMs, long durationMs, long measured) {
+            return positionMs == durationMs && measured >= 0 && measured < durationMs && durationMs - measured <= 1_000;
+        }
+
+        public State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs, long measured) {
+            this(video, positionMs, durationMs, speed, updatedAtMs, measured, System.currentTimeMillis());
+        }
+
+        private State(Video video, long positionMs, long durationMs, float speed, long updatedAtMs, long measured, long timestamp) {
             this.video = video;
             this.positionMs = positionMs;
-            this.measuredPositionMs = positionMs == durationMs && measured >= 0 && measured < durationMs
-                    && durationMs - measured <= 1_000 ? measured : positionMs;
+            this.measuredPositionMs = isCompletionMeasurement(positionMs, durationMs, measured) ? measured : positionMs;
             this.durationMs = durationMs;
             this.speed = speed;
             this.updatedAtMs = updatedAtMs;
+            this.timestamp = timestamp;
         }
 
         public static State from(String spec) {

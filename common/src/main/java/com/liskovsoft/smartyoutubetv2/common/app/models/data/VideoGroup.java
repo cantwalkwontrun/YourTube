@@ -472,12 +472,16 @@ public class VideoGroup {
         add(size != -1 ? size : 0, video);
     }
 
-    public void add(int idx, Video video) {
+    public static boolean canAdd(Video video, MediaGroup group) {
         // Home decides film visibility per profile. Browse-only catalogue entries
         // still have no playable video ID and must stay out of the grid.
         boolean homeFilm = video != null && video.isMovie && video.videoId != null && !video.videoId.isEmpty()
-                && mMediaGroup != null && mMediaGroup.getType() == MediaGroup.TYPE_HOME;
-        if (video == null || (!homeFilm && video.isEmpty()) || isChannelBlocked(video)) {
+                && group != null && group.getType() == MediaGroup.TYPE_HOME;
+        return video != null && (homeFilm || !video.isEmpty()) && !isChannelBlocked(video);
+    }
+
+    public void add(int idx, Video video) {
+        if (!canAdd(video, mMediaGroup)) {
             return;
         }
 
@@ -499,7 +503,7 @@ public class VideoGroup {
         mVideos.add(idx, video);
     }
 
-    private boolean isChannelBlocked(Video video) {
+    private static boolean isChannelBlocked(Video video) {
         if (video.isChapter) {
             return false;
         }

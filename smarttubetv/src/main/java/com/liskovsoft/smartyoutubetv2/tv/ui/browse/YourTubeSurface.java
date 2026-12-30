@@ -405,22 +405,13 @@ final class YourTubeSurface extends LinearLayout {
         }
     }
     private final Map<ImageView,ArtworkAttempt> artworkUrls=new WeakHashMap<>();
-    private void load(ImageView image, String url) {
-        load(image,url,null);
-    }
-    private void load(ImageView image, String url, String fallback) {
+    private void load(ImageView image, String url, String fallback, String preview) {
         if (host.isFinishing() || host.isDestroyed()) return;
         String key=fallback==null ? url : url+"\n"+fallback;
         ArtworkAttempt attempt=artworkUrls.get(image);
         if(attempt==null){attempt=new ArtworkAttempt();artworkUrls.put(image,attempt);}
         if(!attempt.shouldLoad(key,image.getDrawable()!=null,android.os.SystemClock.elapsedRealtime()))return;
-        com.bumptech.glide.RequestManager manager=Glide.with(host);
-        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request=manager.load(url).centerCrop();
-        // Tie both loads to the same target so recycling a card also cancels the fallback.
-        if (!TextUtils.isEmpty(fallback)) request=request.error(manager.load(fallback).centerCrop());
-        if (YourTubeMotion.enabled(image)) request=request.transition(
-                com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(165));
-        request.into(image);
+        CardArtwork.request(Glide.with(host),image,url,fallback,preview,165).into(image);
     }
     void reset() {
         leave();
@@ -760,7 +751,6 @@ final class YourTubeSurface extends LinearLayout {
     boolean homeEmpty() {
         return grid==null || sectionId!=MediaGroup.TYPE_HOME || source.isEmpty();
     }
-    private final HomeLayoutPolicy.CardFilter homeFilter = this::matchesHome;
     private boolean matchesHome(Video v,long now) {
         return !v.isUnplayable && options.accept(v,now);
     }
@@ -834,6 +824,7 @@ final class YourTubeSurface extends LinearLayout {
             }
         }
         boolean appended=group.consumeHomeProgressChange();
+        HomeLayoutPolicy.CardFilter appendFilter=null;
         if (group.getSize()>0) for (Video v : group.getVideos()) {
             if (v == null || TextUtils.isEmpty(v.videoId)) continue;
             if (v.isUnplayable && group.getAction()==VideoGroup.ACTION_SYNC) {
@@ -847,7 +838,11 @@ final class YourTubeSurface extends LinearLayout {
                 Video existing=source.get(v.videoId);
                 if (existing==v) continue;
                 // Keep the preferred metadata, but never lose a stronger reading on another shelf.
-                if (!HomeLayoutPolicy.acceptAppend(existing,v,homeFilter)) {
+                if (existing!=null && appendFilter==null) {
+                    Map<String, VideoStateService.State> snapshot=options.progressSnapshot();
+                    appendFilter=(card,now)->!card.isUnplayable && options.accept(card,now,snapshot);
+                }
+                if (!HomeLayoutPolicy.acceptAppend(existing,v,appendFilter)) {
                     appended |= existing.mergeFeedProgress(v);
                     continue;
                 }
@@ -866,10 +861,19 @@ final class YourTubeSurface extends LinearLayout {
             }
             else if (!dismissals.contains(v.videoId,v.channelId) &&
                     (group.getAction() != VideoGroup.ACTION_SYNC || source.containsKey(v.videoId))) {
-                // Playback can sync a different object (for example, a queue entry).
+                // A queue entry can lack Home's channel, shelf and continuation group.
+                // Keep the Home card, including its pending artwork and title callbacks.
                 Video previous=source.get(v.videoId);
-                if (previous!=null && previous!=v && group.getAction()==VideoGroup.ACTION_SYNC)
-                    v.mergeFeedProgress(previous);
+                if (previous!=null && previous!=v && group.getAction()==VideoGroup.ACTION_SYNC) {
+                    previous.mergeFeedProgress(v);
+                    if (v.percentWatched>=0 && v.percentWatched<=100) previous.sync(v);
+                    if (TextUtils.isEmpty(previous.channelId)) previous.channelId=v.channelId;
+                    // A duplicate shelf may receive the first successful metadata response.
+                    if (TextUtils.isEmpty(previous.deArrowTitle)) previous.deArrowTitle=v.deArrowTitle;
+                    if (TextUtils.isEmpty(previous.altCardImageUrl)) previous.altCardImageUrl=v.altCardImageUrl;
+                    if (TextUtils.isEmpty(previous.unlocalizedTitle)) previous.unlocalizedTitle=v.unlocalizedTitle;
+                    continue;
+                }
                 source.put(v.videoId, v);
                 appended=true;
             }
@@ -1139,7 +1143,7 @@ final class YourTubeSurface extends LinearLayout {
         refreshTop.drawProgress(1,true);
         refreshEnd.setText(R.string.yt_ui_refreshing);
         homeReload=HomeRefresh.request(com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService(),
-                account!=null,previous,options)
+                account!=null,previous,options,VideoGroup::canAdd)
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .doFinally(()->{
                 if (grid==target && refreshTop!=null && refreshEnd!=null) {
@@ -1151,7 +1155,7 @@ final class YourTubeSurface extends LinearLayout {
                 if (paused || changingSection || grid!=target || !presenter.isHomeSection() ||
                     !Objects.equals(profile,AppPrefs.accountKey(MediaServiceManager.instance().getSelectedAccount())) ||
                     !scope.equals(options.prefs.activeScope()) || !AccountsData.instance(host).isPasswordAccepted()) return;
-                if (!hasHomeResult(batch)) {
+                if (!batch.hasRecommendation(options,VideoGroup::canAdd)) {
                     Toast.makeText(host,batch.groups.isEmpty()?"Could not refresh Home. Keeping your previous videos.":
                             "No matching recommendations. Keeping your previous videos.",Toast.LENGTH_SHORT).show();
                     return;
@@ -1174,14 +1178,6 @@ final class YourTubeSurface extends LinearLayout {
                     previousFocus.requestFocus();
                 }
             },error->Toast.makeText(host,"Could not refresh Home. Keeping your previous videos.",Toast.LENGTH_SHORT).show());
-    }
-    private boolean hasHomeResult(HomeRefresh batch) {
-        long now=System.currentTimeMillis();
-        return batch.hasRecommendation((group,item)->{
-            Video video=Video.from(item);
-            video.homeShelfTitle=group.getTitle();
-            return video.hasVideo() && matchesHome(video,now);
-        });
     }
     private final Runnable refreshEdges=this::updateRefreshEdges;
 
@@ -1720,7 +1716,9 @@ final class YourTubeSurface extends LinearLayout {
         DeArrowData da=DeArrowData.instance(host);
         String primary=originalOnly ? original : ClickbaitRemover.updateThumbnail(item, original,
                 MainUIData.instance(host).getThumbQuality(), da.isDeArrowEnabled() && da.isReplaceThumbnailsEnabled());
-        load(target,primary,TextUtils.equals(primary,original) ? null : original);
+        String preview=!TextUtils.isEmpty(item.altCardImageUrl) && TextUtils.equals(primary,item.altCardImageUrl)
+                ? ClickbaitRemover.updateThumbnail(item,original,MainUIData.instance(host).getThumbQuality(),false) : null;
+        load(target,primary,TextUtils.equals(primary,original) ? null : original,preview);
     }
     private static void textIfChanged(TextView view,String text) {
         if (!TextUtils.equals(view.getText(),text)) view.setText(text);

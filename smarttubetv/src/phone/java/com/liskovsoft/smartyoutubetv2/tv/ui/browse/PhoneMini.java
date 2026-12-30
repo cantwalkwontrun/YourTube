@@ -22,6 +22,20 @@ import java.util.List;
 // Created only in code with required runtime dependencies. No XML inflation.
 @android.annotation.SuppressLint("ViewConstructor")
 final class PhoneMini extends FrameLayout implements VideoListener {
+    // Android can report PiP exit before onStop. Only a return to the foreground
+    // distinguishes an expansion from a dismissal in that callback order.
+    static final class MiniPipSession {
+        private boolean pending;
+        boolean isPending(){return pending;}
+        void changed(boolean enabled){if(enabled)pending=true;}
+        void resumed(){pending=false;}
+        boolean stopped(){
+            boolean dismiss=pending;
+            pending=false;
+            return dismiss;
+        }
+    }
+
     private final FrameLayout panel,overlay;
     private boolean revealed,lastPlaying;
     private final TextureView picture;
@@ -57,7 +71,7 @@ final class PhoneMini extends FrameLayout implements VideoListener {
         if(active!=null && active.getPlayWhenReady() && !drag && !pip)reveal(false);
     };
 
-    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private int dp(int n){return PhoneUi.dp(getContext(),n);}
     // touch() invokes performClick for taps.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     PhoneMini(Context context,Runnable expand){
@@ -129,7 +143,7 @@ final class PhoneMini extends FrameLayout implements VideoListener {
         overlay.animate().cancel();
         if(show)overlay.setVisibility(VISIBLE);
         if(YourTubeMotion.enabled(overlay)){
-            overlay.animate().alpha(show?1:0).setDuration(show?130:220).withEndAction(()->{
+            overlay.animate().alpha(show?1:0).setDuration(PhoneMotion.controlsDuration(show)).withEndAction(()->{
                 if(!revealed)overlay.setVisibility(INVISIBLE);
             }).start();
         }else{

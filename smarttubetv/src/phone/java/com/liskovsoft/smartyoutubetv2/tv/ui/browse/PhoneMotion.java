@@ -19,6 +19,21 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 
 /** Avoid creating and running scale animators for every off-screen row on each refresh. */
 final class PhoneMotion {
+    static void revealIfPending(View view){
+        view.setVisibility(View.INVISIBLE);
+        view.postDelayed(()->{
+            if(view.getParent()==null || view.getVisibility()!=View.INVISIBLE)return;
+            view.setVisibility(View.VISIBLE);
+            if(YourTubeMotion.enabled(view)){
+                view.setAlpha(0f);
+                view.animate().alpha(1f).setDuration(120).start();
+            }
+        },220);
+    }
+
+
+    static int controlsDuration(boolean showing){return showing?140:200;}
+
     private PhoneMotion() {}
 
     // A drag can interrupt either the entrance fade or a previous return animation.

@@ -11,6 +11,34 @@ import java.util.Objects;
 
 /** The fields that require rebuilding the player controls or queue, excluding progress. */
 final class PhonePlaybackState {
+    static String castTitle(String id,String receiver,String details){
+        String current=receiver==null?"":receiver.trim();
+        String update=details==null?"":details.trim();
+        if(update.isEmpty() || update.equals(id))return current;
+        if(current.isEmpty() || current.equals(id))return update;
+        if(update.length()<=current.length())return current;
+        // An isolated run can be one word. A match inside a different word is unrelated.
+        String part=current.toLowerCase(java.util.Locale.ROOT),full=update.toLowerCase(java.util.Locale.ROOT);
+        for(int start=full.indexOf(part);start>=0;start=full.indexOf(part,start+1)){
+            int end=start+part.length();
+            if((start==0 || !Character.isLetterOrDigit(full.codePointBefore(start))) &&
+                    (end==full.length() || !Character.isLetterOrDigit(full.codePointAt(end))))return update;
+        }
+        return current;
+    }
+
+    static Video unpack(JSONObject item) {
+        Video v=Video.from(item.optString("id"));
+        v.title=item.optString("title");
+        v.author=item.optString("author",null);
+        v.isAuthorVerified=item.optBoolean("verified");
+        v.isLive=item.optBoolean("live");
+        v.secondTitle=item.optString("stats",null);
+        v.badge=item.optString("badge",null);
+        v.channelId=item.optString("channel",null);
+        return v;
+    }
+
     private boolean bound, remote, compact, downloadQueue, autoplayAvailable, hasVideo, verified, download;
     private int page, hiddenRevision;
     private String videoId, title, author, channelId, avatar;
@@ -82,6 +110,18 @@ final class PhonePlaybackState {
             count = remote ? (entries == null ? 0 : entries.length()) : local.queueSize();
             videoId = current == null ? null : current.videoId;
             title = current == null ? null : current.getTitle();
+        }
+
+        boolean atLastVideo() {
+            return full && position==count && count>0 && !looping;
+        }
+
+        String previewTitle() {
+            if (entries == null || count == 0 || full && (position < 1 || position > count)) return "";
+            int next = full ? position : 0;
+            JSONObject entry = entries.optJSONObject(atLastVideo() ? count - 1 : next % count);
+            String name = entry == null ? "" : entry.optString("title", "").trim();
+            return name;
         }
 
         boolean sameSource(Queue other) {

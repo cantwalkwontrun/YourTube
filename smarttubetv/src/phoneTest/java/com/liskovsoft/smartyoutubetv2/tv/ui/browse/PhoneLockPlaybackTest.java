@@ -45,7 +45,7 @@ public class PhoneLockPlaybackTest {
     }
 
     @Test public void miniPipDismissalSurvivesEitherCallbackOrderButNotExpansion(){
-        PhoneScreen.MiniPipSession pip=new PhoneScreen.MiniPipSession();
+        PhoneMini.MiniPipSession pip=new PhoneMini.MiniPipSession();
         pip.changed(true);
         pip.changed(false);
         assertTrue(pip.stopped());

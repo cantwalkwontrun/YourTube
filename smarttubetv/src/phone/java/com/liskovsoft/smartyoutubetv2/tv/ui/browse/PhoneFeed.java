@@ -55,6 +55,7 @@ final class PhoneFeed {
         private final int before;
         private final long now=System.currentTimeMillis();
         private Map<String,VideoStateService.State> history;
+        boolean visibilityChanged;
         final SortedMap<Integer,Video> replaced=new TreeMap<>();
 
         Merge(Rows rows,Set<String> ids,FeedOptions options){
@@ -82,12 +83,22 @@ final class PhoneFeed {
                 rows.append(video);
                 return;
             }
-            if(options==null || video.isUnplayable || !options.accept(video,now,history()))return;
+            if(options==null || video.isUnplayable)return;
             Integer index=rows.position(video.videoId);
             if(index==null)return;
             // A hidden shelf can precede the same ID in ordinary recommendations.
             Video old=rows.get(index);
-            if(old.isUnplayable || !options.accept(old,now,history())){
+            if(old==video)return;
+            boolean visible=!old.isUnplayable && options.accept(old,now,history());
+            if(!old.isUnplayable){
+                if(old.mergeFeedProgress(video) && visible && index<before && !options.accept(old,now,history())){
+                    visibilityChanged=true;
+                    replaced.remove(index);
+                }
+                if(visible)return;
+                video.mergeFeedProgress(old);
+            }
+            if(options.accept(video,now,history())){
                 rows.set(index,video);
                 // New rows already belong to the append range.
                 if(index<before)replaced.put(index,video);
@@ -159,6 +170,7 @@ final class PhoneFeed {
     private final Set<String> keys=new HashSet<>();
     int start;
     boolean extended;
+    boolean recoveredEmptyHome;
 
     // Keep one previous screenful of rows (at least a full page) when trimming.
     static int trimRows(int rendered,int columns){
@@ -184,6 +196,7 @@ final class PhoneFeed {
     void reset(){
         start=0;
         extended=false;
+        recoveredEmptyHome=false;
         cursors.clear();
         keys.clear();
     }

@@ -35,13 +35,21 @@ public class PhoneProfileTest {
     }
 
     @Test public void extraHomeShelfKeepsBoundCardAndQueuesOnlyNewRows(){
+        checkAppend(0);
+    }
+
+    @Test public void extraChannelShelfKeepsBoundCardAndQueuesOnlyNewRows(){
+        checkAppend(4);
+    }
+
+    private void checkAppend(int page){
         Activity host=Robolectric.buildActivity(Activity.class).get();
         host.setContentView(new FrameLayout(host));
         GlobalPreferences.instance(host);
         PhoneScreen screen=ReflectionHelpers.callConstructor(PhoneScreen.class,from(Activity.class,host));
         PhonePages pages=ReflectionHelpers.getField(screen,"pages");
-        pages.visit(0,"");
-        ReflectionHelpers.setField(screen,"page",0);
+        pages.visit(page,"");
+        ReflectionHelpers.setField(screen,"page",page);
         ReflectionHelpers.setField(screen,"query","");
         java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> videos=ReflectionHelpers.getField(screen,"videos");
         java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> visible=ReflectionHelpers.getField(screen,"visibleFeed");
@@ -55,7 +63,7 @@ public class PhoneProfileTest {
         View original=new View(host);
         feed.addView(original);
         ReflectionHelpers.setField(screen,"renderedEnd",1);
-        ReflectionHelpers.callInstanceMethod(screen,"appendHomeShelf",from(int.class,1));
+        screen.feedWindow.appendShelf(1);
         assertSame(original,feed.getChildAt(0));
         java.util.Collection<?> pending=ReflectionHelpers.getField(screen,"pendingCards");
         assertEquals(2,pending.size());
@@ -75,10 +83,8 @@ public class PhoneProfileTest {
         pages.visit(HistorySearch.PAGE,"saved video");
         assertSame(history,pages.back(3));
         assertSame(profile,pages.back(0));
-        LinearLayout recent=ReflectionHelpers.callInstanceMethod(screen,"profileSection",
-                from(String.class,"History"),from(int.class,3));
-        LinearLayout lists=ReflectionHelpers.callInstanceMethod(screen,"profileSection",
-                from(String.class,"Playlists"),from(int.class,2));
+        LinearLayout recent=screen.profileUi.profileSection("History",3);
+        LinearLayout lists=screen.profileUi.profileSection("Playlists",2);
         assertEquals(147,recent.getMinimumHeight());
         assertEquals(127,lists.getMinimumHeight());
         assertFalse(pages.hasParent());
@@ -93,8 +99,7 @@ public class PhoneProfileTest {
         ReflectionHelpers.setField(screen,"page",PhoneTabs.PROFILE);
         HomePull pull=ReflectionHelpers.getField(screen,"pull");
         for(String title:new String[]{"History","Playlists"}){
-            LinearLayout cards=ReflectionHelpers.callInstanceMethod(screen,"profileSection",
-                    from(String.class,title),from(int.class,title.equals("History")?3:2));
+            LinearLayout cards=screen.profileUi.profileSection(title,title.equals("History")?3:2);
             HorizontalScrollView rail=(HorizontalScrollView)cards.getParent();
             int[] opens={0};
             for(int i=0;i<6;i++){

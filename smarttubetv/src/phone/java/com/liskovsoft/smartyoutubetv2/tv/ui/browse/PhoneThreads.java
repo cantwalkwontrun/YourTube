@@ -52,7 +52,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         receiver.setCallback(this);
         receiver.onStart();
     }
-    private int dp(int n){return Math.round(n*context.getResources().getDisplayMetrics().density);}
+    private int dp(int n){return PhoneUi.dp(context,n);}
     private int textSize(int size){
         return size+("1".equals(AppPrefs.instance(context).getProfileData("mobile.v1.large"))?2:0);
     }
@@ -324,25 +324,14 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         android.app.Dialog sheet=new android.app.Dialog(context,android.R.style.Theme_Material_Dialog_NoActionBar);
         optionsSheet=sheet;
         sheet.setOnDismissListener(dialog->{if(optionsSheet==sheet)optionsSheet=null;});
-        NearbyLink.routeVolumeKeys(sheet);
-        ScrollView scroll=new PhoneMenuSheet(context,sheet::dismiss);
-        LinearLayout items=new LinearLayout(context);
-        items.setOrientation(LinearLayout.VERTICAL);
-        items.setPadding(dp(12),dp(12),dp(12),dp(20));
-        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xff212121);bg.setCornerRadius(dp(20));items.setBackground(bg);
-        View grip=new View(context);
-        android.graphics.drawable.GradientDrawable line=new android.graphics.drawable.GradientDrawable();
-        line.setColor(0xff555555);line.setCornerRadius(dp(3));grip.setBackground(line);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(44),dp(4));
-        lp.gravity=Gravity.CENTER_HORIZONTAL;lp.bottomMargin=dp(6);items.addView(grip,lp);
+        LinearLayout items=PhoneActionSheet.items(context);
         for(String title:new String[]{"Copy comment","Share","Hide comment"}){
             if(TextUtils.isEmpty(item.getId()) && title.equals("Hide comment"))continue;
             TextView button=text(title,16,Color.WHITE);
             button.setGravity(Gravity.CENTER_VERTICAL);
             button.setPadding(dp(10),0,dp(10),0);
             MenuIcons.attach(button,title.startsWith("Hide")?"Hide":title,dp(21),dp(24));
-            button.setOnClickListener(view->{
+            PhoneUi.actionRow(button,()->{
                 sheet.dismiss();
                 if(requests.isDisposed())return;
                 switch(title){
@@ -358,19 +347,9 @@ final class PhoneThreads implements CommentsReceiver.Callback {
                     case "Hide comment":hideComment(item,row);break;
                 }
             });
-            PhoneMotion.responsive(button);
-            button.setMinHeight(dp(52));
             items.addView(button,-1,-2);
         }
-        scroll.addView(items);
-        sheet.setContentView(scroll);
-        Window window=sheet.getWindow();
-        window.setWindowAnimations(0);
-        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        window.setGravity(Gravity.BOTTOM);
-        window.setLayout(-1,-2);
-        sheet.show();
-        YourTubeMotion.enter(items,dp(16));
+        PhoneActionSheet.present(sheet,items);
     }
     private ThreadRow comment(CommentItem item,int depth){
         int avatar=depth==0?24:20;

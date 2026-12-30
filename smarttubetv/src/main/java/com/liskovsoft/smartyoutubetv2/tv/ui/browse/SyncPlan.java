@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
@@ -43,11 +44,24 @@ final class SyncPlan {
                 String id=row.getString("id");
                 JSONObject old=rows.get(id);
                 if(old==null || old.getLong("updatedAtMs")<row.getLong("updatedAtMs"))rows.put(id,row);
+                else if(fillsMissingMeasurement(old,row)){
+                    // Keep the peer's title and the original snapshot used for the conflict check.
+                    rows.put(id,new JSONObject(old.toString()).put("measuredPositionMs",row.getLong("measuredPositionMs")));
+                }
             }
         }
         java.util.List<JSONObject> sorted=new java.util.ArrayList<>(rows.values());
         java.util.Collections.sort(sorted,(a,b)->Long.compare(b.optLong("updatedAtMs"),a.optLong("updatedAtMs")));
         return new JSONObject().put("progress",new org.json.JSONArray(sorted.subList(0,Math.min(300,sorted.size()))));
+    }
+
+    private static boolean fillsMissingMeasurement(JSONObject old,JSONObject row)throws JSONException{
+        if(old.has("measuredPositionMs") || !row.has("measuredPositionMs"))return false;
+        long revision=row.getLong("updatedAtMs");
+        if(revision<=0 || revision!=old.getLong("updatedAtMs"))return false;
+        long position=row.getLong("positionMs"),duration=row.getLong("durationMs");
+        return position==old.getLong("positionMs") && duration==old.getLong("durationMs")
+                && State.isCompletionMeasurement(position,duration,row.getLong("measuredPositionMs"));
     }
 
     static final class Conflict extends Exception {}

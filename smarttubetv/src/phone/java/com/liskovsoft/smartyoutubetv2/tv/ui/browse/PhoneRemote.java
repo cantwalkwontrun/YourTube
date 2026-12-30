@@ -23,7 +23,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 /** One connected Cast card and its remote, bound to the TV that opened it. */
 final class PhoneRemote extends Dialog {
     private static final int VOICE=726;
-    private static final int WHITE=Color.WHITE, PANEL=0xff212121, RED=0xffff0033;
+    private static final int WHITE=Color.WHITE, PANEL=PhoneUi.SURFACE, RED=PhoneUi.RED;
     private final Activity host;
     private final Object session;
     private final String name;
@@ -60,12 +60,9 @@ final class PhoneRemote extends Dialog {
         connected();
     }
 
-    private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
+    private int dp(int n){return PhoneUi.dp(host,n);}
     private GradientDrawable shape(int color,int radius){
-        GradientDrawable g=new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(radius));
-        return g;
+        return PhoneUi.shape(host,color,radius);
     }
     private LinearLayout line(boolean vertical){
         LinearLayout l=new LinearLayout(host);
@@ -449,9 +446,7 @@ final class PhoneRemote extends Dialog {
     }
     private void typeSearch(){typeSearch("");}
     private void typeSearch(String draft){
-        EditText input=new EditText(host);
-        input.setHint("Search on TV");
-        input.setSingleLine();
+        EditText input=PhoneSearch.field(host,"Search on TV");
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
         input.setText(draft);
         input.setSelection(input.length());

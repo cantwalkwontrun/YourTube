@@ -593,15 +593,17 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendMarkAsWatchedButton() {
-        if (mVideo == null || !mVideo.hasVideo() || !mIsMarkAsWatchedButtonEnabled) {
+        if (mVideo == null || !mVideo.hasVideo() || mVideo.getDurationMs() <= 0 || !mIsMarkAsWatchedButtonEnabled) {
             return;
         }
 
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(getContext().getString(R.string.mark_as_watched), optionItem -> {
-                    MediaServiceManager.instance().updateHistory(mVideo, mVideo.getDurationMs());
+                    long duration = mVideo.getDurationMs();
+                    if (duration <= 0) return;
+                    MediaServiceManager.instance().updateHistory(mVideo, duration);
                     mVideo.markFullyViewed();
-                    VideoStateService.instance(getContext()).save(new State(mVideo, mVideo.getDurationMs(), mVideo.getDurationMs()));
+                    VideoStateService.instance(getContext()).save(new State(mVideo, duration, duration));
                     Playlist.instance().sync(mVideo);
                     mDialogPresenter.closeDialog();
                 }));

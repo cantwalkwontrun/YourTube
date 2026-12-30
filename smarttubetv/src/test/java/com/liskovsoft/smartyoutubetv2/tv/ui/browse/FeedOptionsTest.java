@@ -1,10 +1,17 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Application;
+import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import io.reactivex.Observable;
+import io.reactivex.subjects.PublishSubject;
+import java.util.Collections;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.youtubeapi.service.internal.MediaServiceData;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
 import java.lang.reflect.Field;
 import org.json.JSONObject;
 import org.junit.Before;
@@ -61,6 +68,24 @@ public class FeedOptionsTest {
         assertEquals(60000L,ChannelPicture.retryDelay(100));
     }
 
+    @Test public void sameChannelKeepsItsPortraitButARecycledOwnerClearsIt(){
+        ChannelPicture picture=new ChannelPicture(app);
+        Video first=Video.from("firstUpload"),next=Video.from("otherUpload");
+        first.channelId=next.channelId="creator";
+        picture.bind(first,"Creator");
+        android.widget.ImageView photo=org.robolectric.util.ReflectionHelpers.getField(picture,"image");
+        photo.setImageResource(android.R.drawable.ic_media_play);
+        org.robolectric.util.ReflectionHelpers.setField(picture,"loaded",true);
+        android.graphics.drawable.Drawable original=photo.getDrawable();
+        assertNotNull(original);
+        picture.bind(next,"Creator");
+        assertSame(original,photo.getDrawable());
+        assertEquals(next.videoId,org.robolectric.util.ReflectionHelpers.getField(picture,"videoId"));
+        next.channelId="someoneElse";
+        picture.bind(next,"Other");
+        assertNull(photo.getDrawable());
+    }
+
     @Test public void clippedAvatarWatchesForVisibilityUntilDetach() throws Exception {
         android.app.Activity activity=org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
         android.widget.FrameLayout frame=new android.widget.FrameLayout(activity);
@@ -85,6 +110,7 @@ public class FeedOptionsTest {
 
     @Before public void configure() {
         app = RuntimeEnvironment.getApplication();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(app);
         assertTrue(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app).setProfileData(FeedOptions.KEY,"{}"));
         options = new FeedOptions(app);
         options.f.hideWatched = false;
@@ -106,23 +132,133 @@ public class FeedOptionsTest {
         assertTrue(data.getBoolean("watched"));
     }
 
+    private static com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup progressShelf(int... progress) {
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group =
+                new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(0);
+        java.util.List<com.liskovsoft.mediaserviceinterfaces.data.MediaItem> videos=new java.util.ArrayList<>();
+        for (int i=0;i<progress.length;i++) {
+            com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem item =
+                    new com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem();
+            item.setVideoId("testVideo"+i);
+            item.setTitle("Synthetic");
+            item.setPercentWatched(progress[i]);
+            videos.add(item);
+        }
+        group.setMediaItems(videos);
+        return group;
+    }
+
+    @Test public void refreshBudgetReconcilesDuplicatesBeforeStopping() {
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        HomeRefresh.Candidates candidates=new HomeRefresh.Candidates(options,java.util.Collections.emptySet(),VideoGroup::canAdd);
+        assertFalse(candidates.enough(java.util.Arrays.asList(progressShelf(0,0),progressShelf(99)),2));
+        assertFalse(candidates.enough(java.util.Collections.singletonList(progressShelf(0)),2));
+        assertTrue(candidates.enough(java.util.Collections.singletonList(progressShelf(0,0,10)),2));
+        assertFalse(new HomeRefresh(java.util.Collections.singletonList(progressShelf(10)),
+                java.util.Collections.singletonList(progressShelf(99,0))).hasRecommendation(options,VideoGroup::canAdd));
+        assertFalse(new HomeRefresh(java.util.Collections.singletonList(progressShelf(99)),
+                java.util.Collections.singletonList(progressShelf(10,0))).hasRecommendation(options,VideoGroup::canAdd));
+    }
+
+    @Test public void refreshBudgetCountsOnlySettledRecommendations() {
+        options.f.freshOnly=false;
+        options.f.hideWatched=true;
+        options.f.threshold=90;
+        int[] fresh=new int[100];
+        int[] watched=new int[16];
+        java.util.Arrays.fill(watched,99);
+        int[] converted={0};
+        HomeRefresh.Eligibility eligible=(video,group)->{converted[0]++;return VideoGroup.canAdd(video,group);};
+        HomeRefresh.Candidates candidates=new HomeRefresh.Candidates(options,java.util.Collections.emptySet(),eligible);
+        assertFalse(candidates.enough(java.util.Collections.singletonList(progressShelf(new int[16])),
+                java.util.Collections.singletonList(progressShelf(watched)),16));
+        assertTrue(candidates.enough(java.util.Collections.singletonList(progressShelf(fresh)),16));
+        converted[0]=0;
+        assertTrue(new HomeRefresh(java.util.Collections.singletonList(progressShelf(fresh)),
+                java.util.Collections.emptyList()).hasRecommendation(options,eligible));
+        assertEquals(1,converted[0]);
+    }
+
+    @Test public void subscriptionProgressCanRequireAnotherHomeBatch() {
+        options.f.freshOnly=false;
+        options.f.hideWatched=true;
+        options.f.threshold=90;
+        int[] watched=new int[16];
+        java.util.Arrays.fill(watched,99);
+        MediaGroup uploads=progressShelf(watched);
+        for(boolean delayed : new boolean[]{false,true}) {
+            PublishSubject<MediaGroup> subscriptions=PublishSubject.create();
+            PublishSubject<java.util.List<MediaGroup>> home=PublishSubject.create();
+            ContentService api=(ContentService)java.lang.reflect.Proxy.newProxyInstance(
+                    ContentService.class.getClassLoader(),new Class[]{ContentService.class},(o,m,args)->{
+                        switch(m.getName()){
+                            case "getHomeObserve":return home;
+                            case "getSubscriptionsObserve":return subscriptions;
+                            default:throw new AssertionError(m.getName());
+                        }
+                    });
+            io.reactivex.observers.TestObserver<HomeRefresh> result=HomeRefresh.request(
+                    api,true,Collections.emptySet(),options,VideoGroup::canAdd).test();
+            try {
+                if(!delayed)subscriptions.onNext(uploads);
+                home.onNext(Collections.singletonList(progressShelf(new int[16])));
+                if(delayed)subscriptions.onNext(uploads);
+                result.assertNoValues();
+                assertTrue(home.hasObservers());
+                home.onNext(Collections.singletonList(progressShelf(new int[32])));
+                result.assertComplete().assertValueCount(1);
+                assertEquals(3,result.values().get(0).groups.size());
+                assertFalse(home.hasObservers());
+            } finally {
+                result.dispose();
+            }
+        }
+    }
+
+    @Test public void tvPreflightRetainsFirstSameShelfMetadata() {
+        options.f.upcoming=true;
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup shelf=progressShelf(0,0);
+        ((com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem)shelf.getMediaItems().get(0)).setUpcoming(true);
+        ((com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem)shelf.getMediaItems().get(1)).setVideoId("testVideo0");
+        HomeRefresh batch=new HomeRefresh(java.util.Collections.singletonList(shelf),java.util.Collections.emptyList());
+        assertFalse(batch.hasRecommendation(options,VideoGroup::canAdd));
+        assertTrue(batch.hasRecommendation(options,null));
+    }
+
+    @Test public void blockedOnlyRecommendationsCannotReplaceHome() {
+        BlockedChannelData blocked=BlockedChannelData.instance(app);
+        String id="UC1234567890123456789012";
+        com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group=progressShelf(0);
+        ((com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem)group.getMediaItems().get(0)).setChannelId(id);
+        HomeRefresh batch=new HomeRefresh(java.util.Collections.singletonList(group),java.util.Collections.emptyList());
+        assertTrue(batch.hasRecommendation(options,VideoGroup::canAdd));
+        blocked.addChannel(id,"Creator");
+        try {
+            assertFalse(batch.hasRecommendation(options,VideoGroup::canAdd));
+        } finally {
+            blocked.removeChannel(id,"Creator");
+        }
+    }
+
     @Test public void hiddenShelfDoesNotCountTowardsRefreshBudget() {
         com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group =
                 new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(0);
         group.setTitle("Podcasts");
         com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem item =
                 new com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem();
-        item.setVideoId("abcdefghijk");
+        item.setVideoId("testVideo0");
         item.setTitle("Synthetic");
         group.setMediaItems(java.util.Collections.singletonList(item));
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        HomeRefresh.Candidates candidates=new HomeRefresh.Candidates(options,java.util.Collections.emptySet(),VideoGroup::canAdd);
+        HomeRefresh batch=new HomeRefresh(java.util.Collections.singletonList(group),
+                java.util.Collections.singletonList(progressShelf(0,0)));
         options.home.set(HomeFilters.Rule.PODCASTS,true);
-        assertFalse(HomeRefresh.enough(java.util.Collections.singletonList(group),seen,
-                java.util.Collections.emptySet(),options,1));
-        assertTrue(seen.isEmpty());
+        assertFalse(candidates.enough(java.util.Collections.singletonList(group),1));
+        assertFalse(batch.hasRecommendation(options,VideoGroup::canAdd));
         group.setTitle("Recommendations");
-        assertTrue(HomeRefresh.enough(java.util.Collections.singletonList(group),seen,
-                java.util.Collections.emptySet(),options,1));
+        assertTrue(batch.hasRecommendation(options,VideoGroup::canAdd));
+        assertTrue(candidates.enough(java.util.Collections.singletonList(group),1));
     }
 
     @Test public void failedAvatarCanFallBackToDifferentCandidate() {
@@ -375,7 +511,7 @@ public class FeedOptionsTest {
         boolean previous=shared.isContentHidden(flag);
         try {
             Video v=clip("progress003",100_000);
-            for (int millis:new int[]{0,10_000,80_000,80_100,89_000,89_900,90_000,99_000,100_000}) {
+            for (int millis:new int[]{0,10_000,50_000,80_000,80_100,89_000,89_900,90_000,91_000,99_000,100_000}) {
                 options.history.save(new State(v,millis,100_000));
                 v.percentWatched=-1;
                 options.f.hideWatched=true;

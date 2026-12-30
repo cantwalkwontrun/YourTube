@@ -78,8 +78,8 @@ final class MobileResets {
                             break;
                         case "Video menu":
                             mobile(prefs,"order","");
-                            for(String action:PhoneScreen.ACTIONS){
-                                off(prefs,"hide."+action);mobile(prefs,"group."+action,PhoneScreen.defaultGroup(action));
+                            for(String action:PhoneSettings.ACTIONS){
+                                off(prefs,"hide."+action);mobile(prefs,"group."+action,PhoneSettings.defaultGroup(action));
                             }
                             break;
                         case "Appearance and accessibility":

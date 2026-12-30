@@ -77,7 +77,7 @@ public class PhoneCommentProfileTest {
     }
 
     @After public void tearDown(){
-        PhoneCommentProfile dialog=ReflectionHelpers.getField(screen,"commenter");
+        PhoneCommentProfile dialog=ReflectionHelpers.getField(screen.discussionUi,"commenter");
         if(dialog!=null)dialog.dismiss();
         RxJavaPlugins.setIoSchedulerHandler(original);
     }
@@ -106,7 +106,7 @@ public class PhoneCommentProfileTest {
 
     private PhoneCommentProfile tap(View photo){
         assertTrue(photo.performClick());
-        PhoneCommentProfile dialog=ReflectionHelpers.getField(screen,"commenter");
+        PhoneCommentProfile dialog=ReflectionHelpers.getField(screen.discussionUi,"commenter");
         assertNotNull(dialog);
         assertTrue(dialog.isShowing());
         assertEquals(0,pages.current.number);
@@ -149,12 +149,12 @@ public class PhoneCommentProfileTest {
     }
 
     @Test public void previewPhotoIsIndependentAndClosingThePreviewDismissesItsCard(){
-        LinearLayout box=new LinearLayout(host);
+        CommentPreview preview=new CommentPreview(host,false,false);
+        LinearLayout box=preview.box;
         feed.addView(box);
         box.setOnClickListener(v->fail("Avatar must not expand the thread"));
-        ReflectionHelpers.callInstanceMethod(screen,"showCommentPreview",from(LinearLayout.class,box),
-                from(CommentItem.class,comment("UCpreview")));
-        PhoneCommentProfile dialog=tap(((ViewGroup)box.getChildAt(0)).getChildAt(0));
+        preview.show(comment("UCpreview"));
+        PhoneCommentProfile dialog=tap(((ViewGroup)box.getChildAt(1)).getChildAt(0));
         feed.removeView(box);
         assertFalse(dialog.isShowing());
         assertEquals(0,pages.current.number);
@@ -200,10 +200,7 @@ public class PhoneCommentProfileTest {
     }
 
     @Test public void castProfileClosesNowPlayingAndOpensTheAuthorsChannel() throws Exception {
-        java.lang.reflect.Constructor<?> ctor=Class.forName(PhoneScreen.class.getName()+"$CastPage")
-                .getDeclaredConstructor(PhoneScreen.class);
-        ctor.setAccessible(true);
-        android.app.Dialog cast=(android.app.Dialog)ctor.newInstance(screen);
+        android.app.Dialog cast=screen.castingUi.new CastPage();
         ReflectionHelpers.setField(screen,"castPage",cast);
         cast.show();
         try{
@@ -280,10 +277,9 @@ public class PhoneCommentProfileTest {
             if(separateComments){
                 View source=new View(comments);
                 comments.setContentView(source);
-                ReflectionHelpers.callInstanceMethod(screen,"showCommentAuthor",from(Activity.class,comments),
-                        from(View.class,source),from(CommentItem.class,comment(author)));
+                screen.discussionUi.showCommentAuthor(comments,source,comment(author));
             }else tapCenter(portrait(0,author));
-            PhoneCommentProfile dialog=ReflectionHelpers.getField(screen,"commenter");
+            PhoneCommentProfile dialog=ReflectionHelpers.getField(screen.discussionUi,"commenter");
             assertTrue(dialog.isShowing());
             assertEquals(0,player.minimized);
             assertTrue(YourTubeMotion.enabled(surface));

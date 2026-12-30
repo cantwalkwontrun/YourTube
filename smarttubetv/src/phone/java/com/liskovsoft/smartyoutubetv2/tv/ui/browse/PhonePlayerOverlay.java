@@ -135,7 +135,7 @@ class PhonePlayerOverlay extends PhoneVideoFrame {
         chrome.animate().cancel();
         if(shown) chrome.setVisibility(VISIBLE);
         if(isLaidOut() && YourTubeMotion.enabled(this)){
-            chrome.animate().alpha(shown?1f:0f).setDuration(shown?140:200)
+            chrome.animate().alpha(shown?1f:0f).setDuration(PhoneMotion.controlsDuration(shown))
                     .withEndAction(()->{if(!shown)chrome.setVisibility(INVISIBLE);}).start();
         }else{
             chrome.setAlpha(shown?1f:0f);

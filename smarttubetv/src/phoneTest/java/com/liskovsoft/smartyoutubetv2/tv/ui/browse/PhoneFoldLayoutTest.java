@@ -7,12 +7,10 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
-import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import java.util.Deque;
 import org.junit.Before;
 import org.junit.Test;
@@ -86,14 +84,12 @@ public class PhoneFoldLayoutTest {
 
     @Test public void resizeKeepsTheSecondOfTwoSameTitlePlaylists() throws Exception {
         ReflectionHelpers.setField(screen,"page",2);
-        Method row=PhoneScreen.class.getDeclaredMethod("playlistRow",MediaItem.class);
-        row.setAccessible(true);
         for(int i=0;i<16;i++){
             Video list=Video.from("abcdefghijk");
             list.title=i==1 || i==7?"Music":"Playlist "+i;
             list.playlistId="PL"+i;
             list.cardImageUrl=null;
-            row.invoke(screen,SimpleMediaItem.from(list));
+            screen.profileUi.playlistRow(SimpleMediaItem.from(list));
         }
         layout(280,510);
         View second=feed.getChildAt(7);
@@ -132,13 +128,11 @@ public class PhoneFoldLayoutTest {
     }
 
     @Test public void compactCardsReflowAndLeaveSpaceForTitlesOnTheCover() throws Exception {
-        Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
-        card.setAccessible(true);
         for(String id:new String[]{"abcdefghijk","12345678901"}){
             Video video=Video.from(id);
             video.title="A long title on a cover display";
             video.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
-            card.invoke(screen,video,true);
+            screen.feedCards.card(video,true);
         }
         layout(280,720);
         ViewGroup row=(ViewGroup)feed.getChildAt(0);

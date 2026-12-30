@@ -202,7 +202,7 @@ final class PhoneChannelHeader extends LinearLayout {
         if(getPaddingBottom()!=dp(8)-gap)setPadding(getPaddingLeft(),0,getPaddingRight(),dp(8)-gap);
     }
 
-    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private int dp(int value){return PhoneUi.dp(getContext(),value);}
     private TextView text(int size,int color){
         TextView view=new TextView(host);
         view.setTextSize(size);
@@ -216,25 +216,13 @@ final class PhoneChannelHeader extends LinearLayout {
         follow.setVisibility(state==null?GONE:VISIBLE);
         spaceSubscription();
         if(state==null)return;
-        GradientDrawable pill=new GradientDrawable();
-        pill.setCornerRadius(dp(21));
-        pill.setColor(state?0xff292929:0xffffffff);
-        follow.setBackground(new android.graphics.drawable.InsetDrawable(pill,0,dp(5),0,dp(5)));
-        follow.setTextColor(state?0xffffffff:0xff101010);
         subscribed=state;
         updateLabel();
         follow.setOnClickListener(listener);
     }
 
     private void updateLabel(){
-        if(follow.isEnabled())follow.setText(subscribed?R.string.yt_channel_subscribed:R.string.yt_channel_subscribe);
-        else follow.setText(subscribed?R.string.yt_channel_unsubscribing:R.string.yt_channel_subscribing);
-        boolean check=subscribed && follow.isEnabled();
-        android.graphics.drawable.Drawable icon=check?androidx.core.content.ContextCompat.getDrawable(host,R.drawable.phone_subscribed):null;
-        if(icon!=null)icon.setBounds(0,0,dp(20),dp(20));
-        follow.setCompoundDrawablesRelative(null,null,icon,null);
-        follow.setCompoundDrawablePadding(check?dp(6):0);
-        if(!check)follow.setPaddingRelative(dp(15),0,dp(15),0);
+        SubscriptionButton.bind(follow,subscribed,!follow.isEnabled());
     }
 
     boolean hasDescription(){return !summary.isEmpty();}

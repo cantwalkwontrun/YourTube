@@ -106,6 +106,14 @@ public final class ChannelPicture extends FrameLayout {
         letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
         if(video!=null && videoId!=null && videoId.equals(video.videoId)
                 && TextUtils.equals(channelId,video.channelId) && TextUtils.equals(supplied,video.authorImageUrl))return;
+        // A recycled tile can show a different upload by the same creator.
+        // Keep the decoded portrait until either its source or the owner changes.
+        if(loaded && video!=null && !TextUtils.isEmpty(video.videoId) && !TextUtils.isEmpty(channelId)
+                && channelId.equals(video.channelId) && TextUtils.equals(supplied,video.authorImageUrl)){
+            videoId=video.videoId;
+            setVisibility(VISIBLE);
+            return;
+        }
         supplied=video==null?null:video.authorImageUrl;
         removeCallbacks(lookup);
         loaded=false;
@@ -230,8 +238,11 @@ public final class ChannelPicture extends FrameLayout {
     }
     private void load(String url){
         String bound=key;
-        Glide.with(getContext().getApplicationContext()).load(url.startsWith("//")?"https:"+url:url)
-            .circleCrop().listener(new RequestListener<Drawable>(){
+        com.bumptech.glide.RequestBuilder<Drawable> request=Glide.with(getContext().getApplicationContext())
+                .load(url.startsWith("//")?"https:"+url:url).circleCrop();
+        if(com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(this))
+            request=request.transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(145));
+        request.listener(new RequestListener<Drawable>(){
                 @Override public boolean onLoadFailed(GlideException e,Object model,Target<Drawable> target,boolean first){
                     if(bound.equals(key)){
                         if(url.equals(CACHE.get(bound)))CACHE.remove(bound);

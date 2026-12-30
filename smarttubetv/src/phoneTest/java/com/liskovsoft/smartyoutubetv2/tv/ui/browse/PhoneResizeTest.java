@@ -116,9 +116,7 @@ public class PhoneResizeTest {
         org.robolectric.util.ReflectionHelpers.setField(screen,"page",PhoneTabs.DOWNLOADS);
         PhonePages pages=(PhonePages)field("pages");
         PhonePages.Page origin=pages.visit(PhoneTabs.DOWNLOADS,"");
-        Method toolbar=PhoneScreen.class.getDeclaredMethod("downloadsToolbar");
-        toolbar.setAccessible(true);
-        toolbar.invoke(screen);
+        screen.downloadPageUi.downloadsToolbar();
         ViewGroup header=(ViewGroup)field("header");
         header.getChildAt(header.getChildCount()-1).performClick();
         android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();
@@ -145,8 +143,6 @@ public class PhoneResizeTest {
     @Test public void sponsorRefreshSurvivesDownloadListRebuilds() throws Exception {
         Map<String,PhoneDownloads.Job> jobs=org.robolectric.util.ReflectionHelpers.getStaticField(PhoneDownloads.class,"active");
         String owner=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.owner()+":";
-        Method render=PhoneScreen.class.getDeclaredMethod("filterDownloads");
-        render.setAccessible(true);
         try{
             jobs.put(owner+"repair",PhoneDownloads.Job.REPAIR);
             jobs.put(owner+"refresh1",PhoneDownloads.Job.SPONSOR);
@@ -155,19 +151,19 @@ public class PhoneResizeTest {
             jobs.put(owner+"transfer",PhoneDownloads.Job.DOWNLOAD);
             jobs.put("foreign:refresh",PhoneDownloads.Job.SPONSOR);
             for(String key:new String[]{"refresh1","refresh2"}){
-                render.invoke(screen);
+                screen.downloadPageUi.filterDownloads();
                 TextView status=(TextView)field("transfer");
                 assertEquals("Active refresh must be visible before the next poll",View.VISIBLE,status.getVisibility());
                 assertEquals("Updating SponsorBlock…",status.getText().toString());
                 jobs.remove(owner+key);
             }
-            render.invoke(screen);
+            screen.downloadPageUi.filterDownloads();
             assertEquals("Repairing download…",((TextView)field("transfer")).getText().toString());
             jobs.remove(owner+"repair");
-            render.invoke(screen);
+            screen.downloadPageUi.filterDownloads();
             assertEquals(View.GONE,((TextView)field("transfer")).getVisibility());
             jobs.remove(owner+"automatic");
-            render.invoke(screen);
+            screen.downloadPageUi.filterDownloads();
             assertEquals(View.GONE,((TextView)field("transfer")).getVisibility());
         }finally{
             for(String key:new String[]{"refresh1","refresh2","automatic","transfer","repair"})jobs.remove(owner+key);
@@ -188,9 +184,7 @@ public class PhoneResizeTest {
         String key=com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore.owner()+":refreshTest";
         jobs.put(key,PhoneDownloads.Job.SPONSOR);
         try{
-            Method render=PhoneScreen.class.getDeclaredMethod("filterDownloads");
-            render.setAccessible(true);
-            render.invoke(screen);
+            screen.downloadPageUi.filterDownloads();
             TextView status=(TextView)field("transfer");
             status.setTextSize(34);
             measure((View)status.getParent(),260);
@@ -198,12 +192,10 @@ public class PhoneResizeTest {
             assertTrue(status.getHeight()>=48);
             assertTrue(status.getLayout().getHeight()<=status.getHeight()-status.getPaddingTop()-status.getPaddingBottom());
             assertNull(status.getEllipsize());
-            Method bind=PhoneScreen.class.getDeclaredMethod("bindDownloadStatus");
-            bind.setAccessible(true);
-            bind.invoke(screen);
+            screen.downloadPageUi.bindDownloadStatus();
             assertFalse(status.isLayoutRequested());
             jobs.remove(key);
-            bind.invoke(screen);
+            screen.downloadPageUi.bindDownloadStatus();
             assertEquals(View.GONE,status.getVisibility());
         }finally{jobs.remove(key);}
     }
@@ -211,7 +203,7 @@ public class PhoneResizeTest {
     @Test public void browseTabsKeepTouchTargetsWithOptionalDestinations()throws Exception{
         Field navigation=PhoneScreen.class.getDeclaredField("navigation");
         navigation.setAccessible(true);navigation.set(screen,new PhoneTabs("0,11,1,13,12"));
-        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");tabs.setAccessible(true);tabs.invoke(screen);
+        screen.navigationUi.tabs();
         ViewGroup nav=(ViewGroup)field("nav");
         nav.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(56,View.MeasureSpec.EXACTLY));
@@ -226,12 +218,10 @@ public class PhoneResizeTest {
     }
     @Test public void optionalTabsHighlightOnlyTheActiveIcon() throws Exception {
         org.robolectric.util.ReflectionHelpers.setField(screen,"navigation",new PhoneTabs("11,12,13"));
-        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");
-        tabs.setAccessible(true);
         ViewGroup nav=(ViewGroup)field("nav");
         for(int selected=0;selected<3;selected++){
             org.robolectric.util.ReflectionHelpers.setField(screen,"page",11+selected);
-            tabs.invoke(screen);
+            screen.navigationUi.tabs();
             for(int i=0;i<3;i++){
                 ViewGroup button=(ViewGroup)nav.getChildAt(i);
                 View icon=button.getChildAt(0);
@@ -248,7 +238,7 @@ public class PhoneResizeTest {
         Field page=PhoneScreen.class.getDeclaredField("page");
         page.setAccessible(true);
         page.setInt(screen,PhoneTabs.TRENDING);
-        Method tabs=PhoneScreen.class.getDeclaredMethod("tabs");tabs.setAccessible(true);tabs.invoke(screen);
+        screen.navigationUi.tabs();
         HorizontalScrollView strip=(HorizontalScrollView)field("navStrip");
         ViewGroup nav=(ViewGroup)field("nav");
         for(int width:new int[]{320,720,360}){
@@ -270,8 +260,7 @@ public class PhoneResizeTest {
         settings.set(screen,panel);
         panel.root(new FrameLayout(host));
         try{
-            Method tv=PhoneScreen.class.getDeclaredMethod("watchOnTV");tv.setAccessible(true);
-            tv.invoke(screen);
+            screen.settingsUi.watchOnTV();
             View decor=panel.getWindow().getDecorView();
             TextView options=decor.findViewWithTag("pairing-options");
             assertEquals("Pairing options",options.getText());
@@ -337,8 +326,7 @@ public class PhoneResizeTest {
     }
 
     @Test public void homeAspectAfterResize()throws Exception{
-        Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
-        card.setAccessible(true);card.invoke(screen,sample(1),false);
+        screen.feedCards.card(sample(1),false);
         ViewGroup item=(ViewGroup)feed.getChildAt(0);View frame=item.getChildAt(0);
         ArrayList<View> buttons=new ArrayList<>();
         item.findViewsWithText(buttons,"Add to queue",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
@@ -350,16 +338,14 @@ public class PhoneResizeTest {
     }
     @Test public void downloadRefreshOnlyRebuildsChangedCards() throws Exception {
         java.util.List<Video> saved=(java.util.List<Video>)field("downloads");
-        Method render=PhoneScreen.class.getDeclaredMethod("renderDownloads");
-        render.setAccessible(true);
         for(int i=0;i<20;i++)saved.add(sample(i));
-        render.invoke(screen);
+        screen.downloadPageUi.renderDownloads();
         List<View> original=new ArrayList<>();
         for(int i=0;i<20;i++)original.add(feed.findViewWithTag(saved.get(i).videoId));
         saved.clear();
         for(int i=0;i<20;i++)saved.add(sample(i));
         saved.get(5).title="Updated title";
-        render.invoke(screen);
+        screen.downloadPageUi.renderDownloads();
         int reused=0;
         for(int i=0;i<20;i++){
             View after=feed.findViewWithTag(saved.get(i).videoId);
@@ -371,9 +357,7 @@ public class PhoneResizeTest {
     }
 
     @Test public void clearSearchKeepsTheFieldAndDestination() throws Exception {
-        Method open=PhoneScreen.class.getDeclaredMethod("openSearch");
-        open.setAccessible(true);
-        open.invoke(screen);
+        screen.searchUi.openSearch();
         EditText input=(EditText)field("searchInput");
         ViewGroup box=(ViewGroup)input.getParent();
         View clear=box.getChildAt(1);
@@ -387,9 +371,7 @@ public class PhoneResizeTest {
 
     @Test public void profileLinksHaveLeadingIconsAndTouchTargets()throws Exception{
         PhonePages pages=(PhonePages)field("pages");
-        Method profile=PhoneScreen.class.getDeclaredMethod("profilePage",PhonePages.Page.class);
-        profile.setAccessible(true);
-        profile.invoke(screen,pages.visit(PhoneTabs.PROFILE,""));
+        screen.profileUi.profilePage(pages.visit(PhoneTabs.PROFILE,""));
         Set<String> links=new HashSet<>(Arrays.asList("Account settings","Downloads","Subscriptions","Shorts"));
         for(int i=0;i<feed.getChildCount();i++){
             if(!(feed.getChildAt(i) instanceof TextView))continue;
@@ -430,8 +412,7 @@ public class PhoneResizeTest {
             queue.setCurrent(queue.getAll().get(3));
             int width=View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY);
             screen.measure(width,View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));screen.layout(0,0,360,800);
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);expand.invoke(screen,true);
+            screen.queueUi.expandQueue(true);
             View nav=(View)field("nav");
             screen.measure(width,View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));screen.layout(0,0,360,800);
             assertTrue(nav.getBottom()<=800 && nav.getHeight()>=48);
@@ -450,9 +431,7 @@ public class PhoneResizeTest {
         Video row=sample(0);
         row.isShorts=true;
         ((List<Video>)field("videos")).add(row);
-        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
-        render.setAccessible(true);
-        render.invoke(screen);
+        screen.feedWindow.renderWindow();
         assertTrue(((List<?>)field("visibleFeed")).isEmpty());
 
         android.net.ConnectivityManager cm=host.getSystemService(android.net.ConnectivityManager.class);
@@ -495,9 +474,7 @@ public class PhoneResizeTest {
         }
 
         PhonePages pages=(PhonePages)field("pages");
-        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class,boolean.class);
-        display.setAccessible(true);
-        display.invoke(screen,pages.visit(0,""),false);
+        screen.navigationUi.display(pages.visit(0,""),false);
         ArrayList<View> actions=new ArrayList<>();
         feed.findViewsWithText(actions,host.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.yt_offline_downloads),
                 View.FIND_VIEWS_WITH_TEXT);
@@ -520,20 +497,18 @@ public class PhoneResizeTest {
     @Test public void retryKeepsTheSearchDraftUntilNavigation() throws Exception {
         Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
         PhonePages pages=(PhonePages)field("pages");
-        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class,boolean.class);
-        display.setAccessible(true);
         PhonePages.Page page=pages.visit(0,"submitted");
-        display.invoke(screen,page,false);
+        screen.navigationUi.display(page,false);
         assertEquals(Boolean.TRUE,field("waitingForNetwork"));
         EditText draft=(EditText)field("searchInput");
         draft.setText("draft query");
         draft.setSelection(3);
-        display.invoke(screen,page,true);
+        screen.navigationUi.display(page,true);
         assertSame(draft,field("searchInput"));
         assertEquals("draft query",draft.getText().toString());
         assertEquals(3,draft.getSelectionStart());
         assertEquals("submitted",field("query"));
-        display.invoke(screen,pages.visit(0,""),false);
+        screen.navigationUi.display(pages.visit(0,""),false);
         assertNull(field("searchInput"));
     }
 
@@ -581,12 +556,8 @@ public class PhoneResizeTest {
                 libraryItem("WL",null,"Watch Later",null,"116 videos"),
                 libraryItem("PL1",null,"Sleep","76",null),
                 libraryItem("PL2",null,"History Podcast","432 episodes",null));
-        Method show=PhoneScreen.class.getDeclaredMethod("profileCards",PhonePages.Page.class,LinearLayout.class,List.class,boolean.class);
-        show.setAccessible(true);
-        show.invoke(screen,profile,cards,items,true);
-        Method row=PhoneScreen.class.getDeclaredMethod("playlistRow",MediaItem.class);
-        row.setAccessible(true);
-        for(MediaItem item:items)row.invoke(screen,item);
+        screen.profileUi.profileCards(profile,cards,items,true);
+        for(MediaItem item:items)screen.profileUi.playlistRow(item);
         assertEquals(4,cards.getChildCount());
         String[] counts={"257","116","76","432"};
         for(ViewGroup list:new ViewGroup[]{cards,feed}){
@@ -613,14 +584,12 @@ public class PhoneResizeTest {
         Shadows.shadowOf(host.getSystemService(android.net.ConnectivityManager.class)).clearAllNetworks();
         PhonePages pages=(PhonePages)field("pages");
         PhonePages.Page results=pages.visit(2,"");
-        Method row=PhoneScreen.class.getDeclaredMethod("playlistRow",com.liskovsoft.mediaserviceinterfaces.data.MediaItem.class);
-        row.setAccessible(true);
         for(int i=0;i<3;i++){
             Video list=sample(i);
             list.cardImageUrl=null;
             list.title=i<2?"Mix":"Other";
             list.playlistId="PL"+i;
-            row.invoke(screen,com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(list));
+            screen.profileUi.playlistRow(com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(list));
         }
         View first=feed.getChildAt(0),second=feed.getChildAt(1),third=feed.getChildAt(2);
         first.performClick();
@@ -648,14 +617,12 @@ public class PhoneResizeTest {
         header.getChildAt(3).setEnabled(false);
         org.robolectric.util.ReflectionHelpers.setField(screen,"channelHeader",header);
         io.reactivex.disposables.Disposable pending=io.reactivex.disposables.Disposables.empty();
-        org.robolectric.util.ReflectionHelpers.setField(screen,"channelStatus",pending);
+        org.robolectric.util.ReflectionHelpers.setField(screen.channelUi,"channelStatus",pending);
         Video item=sample(5);
         item.channelId="UCoriginal";
         item.author="Creator";
         ((List<Video>)field("videos")).add(item);
-        Method resolve=PhoneScreen.class.getDeclaredMethod("resolveSubscriptionChannel",PhonePages.Page.class);
-        resolve.setAccessible(true);
-        resolve.invoke(screen,page);
+        screen.channelUi.resolveSubscriptionChannel(page);
         assertFalse(pending.isDisposed());
         assertNull(page.channel.videoId);
         assertEquals("UCoriginal",page.channel.id);
@@ -663,7 +630,7 @@ public class PhoneResizeTest {
         pending.dispose();
         header.getChildAt(3).setEnabled(true);
         item.channelId="UCdifferent";
-        resolve.invoke(screen,page);
+        screen.channelUi.resolveSubscriptionChannel(page);
         assertEquals("UCoriginal",page.channel.id);
         assertNull(page.channel.videoId);
     }
@@ -684,22 +651,20 @@ public class PhoneResizeTest {
         channel.channel.videoId="abcdefghijk";
         channel.items.add(sample(0));
         pages.visit(4,"UCother");
-        Method display=PhoneScreen.class.getDeclaredMethod("display",PhonePages.Page.class);
-        display.setAccessible(true);
         io.reactivex.schedulers.TestScheduler paused=new io.reactivex.schedulers.TestScheduler();
         io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
                 io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
         try {
             io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->paused);
-            display.invoke(screen,pages.back(0));
+            screen.navigationUi.display(pages.back(0));
             assertSame(channel,pages.current);
             assertEquals("video:abcdefghijk",channel.query);
             assertNull(field("loading"));
-            assertNotNull("The new header needs the current subscription state",field("channelStatus"));
+            assertNotNull("The new header needs the current subscription state",screen.channelUi.channelStatus);
         } finally {
             io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);
-            for(String name:new String[]{"channelStatus","channelRequest","branding","loading"}){
-                io.reactivex.disposables.Disposable d=(io.reactivex.disposables.Disposable)field(name);
+            for(io.reactivex.disposables.Disposable d:new io.reactivex.disposables.Disposable[]{
+                    screen.channelUi.channelStatus,screen.channelRequest,screen.branding,screen.loading}){
                 if(d!=null)d.dispose();
             }
         }
@@ -715,9 +680,7 @@ public class PhoneResizeTest {
             ViewGroup transport=(ViewGroup)field("transport");
             transport.addView(new View(host),-1,54);
             transport.addView(new View(host),-1,28);
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);
-            expand.invoke(screen,true);
+            screen.queueUi.expandQueue(true);
             View nav=(View)field("nav"),header=(View)field("header");
             ScrollView rows=(ScrollView)field("queueScroll");
             ViewGroup channels=(ViewGroup)field("channelPanel");
@@ -770,23 +733,18 @@ public class PhoneResizeTest {
         PhonePages.Page channel=pages.visit(4,"UCcreator");
         List<Video> live=(List<Video>)field("videos");
         Collections.addAll(live,rejected,sibling);
-        Method done=PhoneScreen.class.getDeclaredMethod("completeFeedback",
-                String.class,PhonePages.Page.class,Video.class,boolean.class);
-        done.setAccessible(true);
-        done.invoke(screen,"different-account",home,rejected,true);
+        screen.videoActions.completeFeedback("different-account",home,rejected,true);
         assertEquals(3,home.items.size());
-        done.invoke(screen,field("owner"),home,rejected,false);
+        screen.videoActions.completeFeedback(screen.boundOwner(),home,rejected,false);
         assertEquals(Arrays.asList(sibling,other),home.items);
-        done.invoke(screen,field("owner"),home,rejected,true);
+        screen.videoActions.completeFeedback(screen.boundOwner(),home,rejected,true);
         assertEquals(Arrays.asList(rejected,sibling),live);
         assertSame(channel,pages.current);
         assertEquals(Collections.singletonList(other),pages.back(0).items);
     }
 
     @Test public void avatarHasAnIndependentTouchTargetInsideTheVideo() throws Exception {
-        Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
-        card.setAccessible(true);
-        card.invoke(screen,sample(1),false);
+        screen.feedCards.card(sample(1),false);
         ViewGroup item=(ViewGroup)feed.getChildAt(0);
         // Android posts clicks to the window's handler. Detached cards retain them until attach.
         feed.removeView(item);
@@ -825,9 +783,7 @@ public class PhoneResizeTest {
         try{
             for(int i=0;i<32;i++)queue.schedule(sample(i),false);
             queue.setCurrent(queue.getAll().get(0));
-            Method expand=PhoneScreen.class.getDeclaredMethod("expandQueue",boolean.class);
-            expand.setAccessible(true);
-            expand.invoke(screen,true);
+            screen.queueUi.expandQueue(true);
             ViewGroup rows=(ViewGroup)field("queueRows");
             ScrollView scroll=(ScrollView)field("queueScroll");
             int initialHeight=0;
@@ -851,18 +807,14 @@ public class PhoneResizeTest {
     }
 
     @Test public void guestHistorySearchUsesGeneralSearch()throws Exception{
-        Method show=PhoneScreen.class.getDeclaredMethod("show",int.class,String.class);
-        show.setAccessible(true);
-        show.invoke(screen,3,"");
-        Method search=PhoneScreen.class.getDeclaredMethod("search");
-        search.setAccessible(true);
-        search.invoke(screen);
+        screen.navigationUi.show(3,"");
+        screen.searchUi.search();
         assertEquals("Search YouTube",((EditText)field("searchInput")).getHint().toString());
         host.setContentView(screen);
         assertTrue(PhoneScreen.back(host));
         assertNull(field("searchInput"));
         assertEquals(3,field("page"));
-        search.invoke(screen);
+        screen.searchUi.search();
         ((EditText)field("searchInput")).onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         assertNull(field("searchInput"));
         assertEquals(3,field("page"));

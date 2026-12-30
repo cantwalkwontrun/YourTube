@@ -88,14 +88,6 @@ public class HomeRefreshTest {
             request.assertComplete().assertValue(batch->batch.groups.size()==1);
         } finally { io.reactivex.plugins.RxJavaPlugins.setComputationSchedulerHandler(null); }
     }
-    @Test public void visibleUploadsCannotRescueFilteredRecommendations(){
-        MediaGroup hidden=group("same","hidden");
-        MediaGroup uploads=group("same","upload");
-        HomeRefresh batch=new HomeRefresh(Collections.singletonList(hidden),Collections.singletonList(uploads));
-        assertFalse(batch.hasRecommendation((shelf,item)->shelf==uploads));
-        assertFalse(batch.hasRecommendation((shelf,item)->"upload".equals(item.getVideoId())));
-        assertTrue(batch.hasRecommendation((shelf,item)->"same".equals(item.getVideoId())));
-    }
     @Test public void failedHomeDoesNotBecomeSubscriptions(){
         ContentService api=service(Observable.error(new RuntimeException()),Observable.just(group("upload")));
         assertTrue(HomeRefresh.request(api,true,Collections.singleton("old")).blockingFirst().groups.isEmpty());

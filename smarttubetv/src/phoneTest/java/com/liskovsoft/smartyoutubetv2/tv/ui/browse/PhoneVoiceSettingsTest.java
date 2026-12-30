@@ -79,7 +79,7 @@ public class PhoneVoiceSettingsTest {
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);
         PhoneScreen screen=ctor.newInstance(host);
-        ReflectionHelpers.callInstanceMethod(screen,"openSearch");
+        screen.searchUi.openSearch();
         EditText input=ReflectionHelpers.getField(screen,"searchInput");
         input.setText("my draft");
         View mic=screen.findViewWithTag("searchVoice");

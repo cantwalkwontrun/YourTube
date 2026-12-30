@@ -82,6 +82,9 @@ final class MobileSettingsPages extends Dialog {
         searchField.setTextSize(large?18:16);
         searchField.setHintTextColor(contrast?Color.WHITE:0xffb7bcc8);
     }
+    TextView searchSuggestion(String completion){
+        return PhoneUi.label(getContext(),completion,14,Color.WHITE,large,contrast);
+    }
     // Keep the filtered list, scroll position and focus targets when returning from Appearance.
     private void refreshRoot(View view){
         if(view==searchField)styleSearch();
@@ -95,7 +98,7 @@ final class MobileSettingsPages extends Dialog {
                 label.setTextSize(Math.round(sp)+(large?2:-2));
             }
             if("No matching settings".contentEquals(label.getText()))
-                label.setTextColor(contrast?Color.WHITE:0xffdedfe4);
+                label.setTextColor(contrast?Color.WHITE:PhoneUi.INK);
         }else if(view instanceof ViewGroup){
             ViewGroup group=(ViewGroup)view;
             for(int i=0;i<group.getChildCount();i++)refreshRoot(group.getChildAt(i));
@@ -113,7 +116,7 @@ final class MobileSettingsPages extends Dialog {
         }
     }
     void describe(String key,String text){descriptions.put(title(key),text);}
-    private int dp(int value){return Math.round(value*getContext().getResources().getDisplayMetrics().density);}
+    private int dp(int value){return PhoneUi.dp(getContext(),value);}
     @Override public void onBackPressed(){
         if(stack.size()<2){dismiss();return;}
         stack.pop();

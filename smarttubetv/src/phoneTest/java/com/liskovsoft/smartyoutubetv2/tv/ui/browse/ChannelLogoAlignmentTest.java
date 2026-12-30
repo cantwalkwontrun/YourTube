@@ -10,7 +10,6 @@ import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.tv.ui.channel.TvChannelHeader;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -47,9 +46,7 @@ public class ChannelLogoAlignmentTest {
         video.author="Example";
         video.title="A short title";
         video.cardImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
-        Method card=PhoneScreen.class.getDeclaredMethod("card",Video.class,boolean.class);
-        card.setAccessible(true);
-        card.invoke(screen,video,false);
+        screen.feedCards.card(video,false);
         ViewGroup feed=ReflectionHelpers.getField(screen,"feed");
         ViewGroup item=(ViewGroup)feed.getChildAt(0);
         ViewGroup details=(ViewGroup)item.getChildAt(1);

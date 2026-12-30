@@ -11,7 +11,7 @@ import java.util.List;
 
 /** One drawable keeps the seek track and markers aligned beneath the native thumb. */
 final class PhoneTimeline extends Drawable {
-    static final int RED=0xffff0033;
+    static final int RED=PhoneUi.RED;
     interface Marks { List<SeekBarSegment> current(); }
     private final Marks marks;
     private final int thickness;

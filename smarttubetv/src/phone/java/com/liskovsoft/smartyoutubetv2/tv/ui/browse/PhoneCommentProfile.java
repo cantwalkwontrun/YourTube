@@ -153,12 +153,9 @@ final class PhoneCommentProfile extends Dialog implements View.OnAttachStateChan
         bind(null);
     }
 
-    private int dp(int value){return Math.round(value*host.getResources().getDisplayMetrics().density);}
+    private int dp(int value){return PhoneUi.dp(host,value);}
     private GradientDrawable shape(int color,int radius){
-        GradientDrawable shape=new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(radius));
-        return shape;
+        return PhoneUi.shape(host,color,radius);
     }
     private TextView text(int size,int color,boolean bold){
         TextView v=new TextView(host);
@@ -288,14 +285,7 @@ final class PhoneCommentProfile extends Dialog implements View.OnAttachStateChan
     private void subscription(boolean subscribed){
         follow.setVisibility(View.VISIBLE);
         follow.setEnabled(true);
-        follow.setText(subscribed?R.string.yt_channel_subscribed:R.string.yt_channel_subscribe);
-        android.graphics.drawable.Drawable check=subscribed?
-                androidx.core.content.ContextCompat.getDrawable(host,R.drawable.phone_subscribed):null;
-        if(check!=null)check.setBounds(0,0,dp(18),dp(18));
-        follow.setCompoundDrawablesRelative(null,null,check,null);
-        follow.setCompoundDrawablePadding(dp(4));
-        follow.setTextColor(subscribed?Color.WHITE:Color.BLACK);
-        follow.setBackground(shape(subscribed?0xff393939:Color.WHITE,32));
+        SubscriptionButton.bind(follow,subscribed,false);
         follow.setOnClickListener(v->{
             if(!active() || !canSubscribe())return;
             if(!subscribed)changeSubscription(false);
@@ -307,10 +297,8 @@ final class PhoneCommentProfile extends Dialog implements View.OnAttachStateChan
     private void changeSubscription(boolean subscribed){
         if(!active() || !canSubscribe() || !follow.isEnabled())return;
         follow.setEnabled(false);
-        follow.setText(subscribed?R.string.yt_channel_unsubscribing:R.string.yt_channel_subscribing);
-        com.liskovsoft.mediaserviceinterfaces.MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
-        requests.add((subscribed?api.unsubscribeObserve(data.id):api.subscribeObserve(data.id))
-                .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).ignoreElements()
+        SubscriptionButton.bind(follow,subscribed,true);
+        requests.add(ChannelSubscription.toggle(data.id,subscribed)
                 .subscribe(()->{if(active())subscription(!subscribed);},error->{
                     if(!active())return;
                     subscription(subscribed);

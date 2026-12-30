@@ -13,6 +13,31 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28,application=Application.class)
 public class PhoneTimelineTest {
+    @Test public void customMarkerAcceptsPickerSizeAndRejectsCorruptOrOversizedData(){
+        assertNull(TimelineMarker.decode(null));
+        assertNull(TimelineMarker.decode(""));
+        assertNull(TimelineMarker.decode("A"));
+        // Single-colour PNG fixtures keep this test independent of the platform encoder.
+        assertNull(TimelineMarker.decode("iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQAAAAB0CZXLAAAAH0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAvg0hAAAB8Wch7gAAAABJRU5ErkJggg==")); // 256 x 256
+        String png="iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQAAAACCEkxzAAAAD0lEQVR4nGNgGAWjgHwAAAJAAAFZNqEDAAAAAElFTkSuQmCC"; // 64 x 64
+        Bitmap decoded=TimelineMarker.decode(png);
+        assertNotNull(decoded);
+        assertEquals(64,decoded.getWidth());
+        assertEquals(64,decoded.getHeight());
+        // Base64 ignores newlines, so only the encoded length changes at the limit.
+        char[] padding=new char[65536-png.length()];
+        Arrays.fill(padding,'\n');
+        String atLimit=png+new String(padding);
+        assertNotNull(TimelineMarker.decode(atLimit));
+        assertNull(TimelineMarker.decode(atLimit+"\n"));
+    }
+
+    @Test public void brokenCustomMarkerFallsBackToRed(){
+        android.widget.SeekBar seek=new android.widget.SeekBar(org.robolectric.RuntimeEnvironment.getApplication());
+        TimelineMarker.apply(seek,"Custom","A");
+        assertEquals(PhoneTimeline.RED,seek.getThumbTintList().getDefaultColor());
+    }
+
     @Test public void spansAndPointMarkersUseTheExactProgressTrack(){
         SeekBarSegment span=new SeekBarSegment(),point=new SeekBarSegment();
         span.startProgress=.25f;

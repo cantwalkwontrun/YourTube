@@ -7,8 +7,10 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SponsorBlockController;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorBlockData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorRules;
+import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.view.*;
 import android.widget.*;
 import java.lang.reflect.*;
@@ -88,11 +90,11 @@ public class MobileSettingsTest {
     }
     private MobileSettingsPages openSettings() throws Exception {
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
         Constructor<PhoneScreen> ctor=PhoneScreen.class.getDeclaredConstructor(Activity.class);
         ctor.setAccessible(true);
         PhoneScreen screen=ctor.newInstance(host);
-        Method open=PhoneScreen.class.getDeclaredMethod("settings");
-        open.setAccessible(true);open.invoke(screen);
+        screen.settingsUi.settings();
         return (MobileSettingsPages)org.robolectric.shadows.ShadowDialog.getLatestDialog();
     }
     private TextView settingText(View root,String name){
@@ -117,6 +119,46 @@ public class MobileSettingsTest {
             }finally{actions.dismiss();}
         }finally{pages.dismiss();}
     }
+    @Test public void childModeWarningAppearsInTheSettingsWindow() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        GeneralData general=GeneralData.instance(pages.getContext());
+        try{
+            assertTrue(general.setSettingsPassword("mock"));
+            assertTrue(general.setChildModeEnabled(true));
+            View root=pages.getWindow().getDecorView();
+            root.findViewWithTag("Nearby link").performClick();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertTrue(((View)settingText(root,RemoteSetup.SCAN).getParent()).performClick());
+            TextView notice=root.findViewWithTag("phone.notice");
+            assertNotNull(notice);
+            assertEquals("Linking is unavailable in child mode",notice.getText().toString());
+        }finally{
+            general.setChildModeEnabled(false);
+            general.setSettingsPassword(null);
+            pages.dismiss();
+        }
+    }
+    @Test public void invalidSubmenuFeedbackAppearsOnTheVideoMenu() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        try{
+            View root=pages.getWindow().getDecorView();
+            root.findViewWithTag("Video menu").performClick();
+            ((View)settingText(root,"Play next").getParent()).performClick();
+            Dialog actions=org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            try{
+                settingText(actions.getWindow().getDecorView(),"Choose submenu").performClick();
+                YourTubeDialog editor=(YourTubeDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                try{
+                    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                    search(editor.getWindow().getDecorView()).setText("a/b/c/d");
+                    editor.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+                    TextView notice=root.findViewWithTag("phone.notice");
+                    assertNotNull(notice);
+                    assertEquals("Choose up to three levels",notice.getText().toString());
+                }finally{editor.dismiss();}
+            }finally{actions.dismiss();}
+        }finally{pages.dismiss();}
+    }
     @Test public void appearanceUpdatesSettingsTextAndHintImmediately() throws Exception {
         MobileSettingsPages pages=openSettings();
         try{
@@ -125,6 +167,8 @@ public class MobileSettingsTest {
             float rowSize=launch.getTextSize();
             EditText filter=search(root);
             int hintColor=filter.getCurrentHintTextColor();
+            filter.setText("larg");
+            float suggestionSize=settingText(root,"Larger text").getTextSize();
             filter.setText("appearance");
             launch.performClick();
             String hint="Compact feed, text size, contrast and motion";
@@ -144,12 +188,14 @@ public class MobileSettingsTest {
             assertEquals(android.graphics.Color.WHITE,filter.getCurrentHintTextColor());
             filter.setText("zzzzzz");
             assertEquals(android.graphics.Color.WHITE,settingText(root,"No matching settings").getCurrentTextColor());
-            filter.setText("");
+            filter.setText("larg");
+            assertTrue(settingText(root,"Larger text").getTextSize()>suggestionSize);
             launch.performClick();
             ((View)settingText(root,"High contrast").getParent()).performClick();
             ((View)settingText(root,"Larger text").getParent()).performClick();
             pages.onBackPressed();
             assertEquals(rowSize,launch.getTextSize(),.01f);
+            assertEquals(suggestionSize,settingText(root,"Larger text").getTextSize(),.01f);
             assertEquals(hintColor,filter.getCurrentHintTextColor());
             filter.setText("zzzzzz");
             assertNotEquals(android.graphics.Color.WHITE,settingText(root,"No matching settings").getCurrentTextColor());
@@ -206,6 +252,44 @@ public class MobileSettingsTest {
             pages.onBackPressed();assertSame(search,search(root));
         }finally{pages.dismiss();}
     }
+    @Test public void editingNavigationOnlyCommitsTheSavedDraft(){
+        Activity host=Robolectric.buildActivity(Activity.class).setup().get();
+        com.liskovsoft.sharedutils.prefs.GlobalPreferences.instance(host);
+        MobileSettingsPages pages=new MobileSettingsPages(host);
+        PhoneTabs original=new PhoneTabs("0,1,3");
+        PhoneTabs[] result={null};
+        try{
+            pages.root(new LinearLayout(host));
+            PhoneTabEditor editor=new PhoneTabEditor(host,false,false);
+            for(String action:new String[]{"Cancel","Save"}){
+                editor.show(original,pages,draft->result[0]=draft);
+                View root=pages.getWindow().getDecorView();
+                java.util.ArrayList<View> moves=new java.util.ArrayList<>();
+                root.findViewsWithText(moves,"Move Home later",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                assertEquals(1,moves.size());
+                assertTrue(moves.get(0).performClick());
+                assertNull(result[0]);
+                assertTrue(settingText(root,action).performClick());
+                if(action.equals("Cancel"))assertNull(result[0]);
+                assertEquals("0,1,3",original.save());
+            }
+            assertEquals("1,0,3",result[0].save());
+        }finally{pages.dismiss();}
+    }
+
+    @Test public void searchHintsStayWithTheirDestination() throws Exception {
+        MobileSettingsPages pages=openSettings();
+        try{
+            View root=pages.getWindow().getDecorView();
+            search(root).setText("metered");
+            assertEquals(View.VISIBLE,root.findViewWithTag("Downloads").getVisibility());
+            assertEquals(View.GONE,root.findViewWithTag("Video menu").getVisibility());
+            search(root).setText("contributor");
+            assertEquals(View.VISIBLE,root.findViewWithTag("SponsorBlock").getVisibility());
+            assertEquals(View.GONE,root.findViewWithTag("Downloads").getVisibility());
+        }finally{pages.dismiss();}
+    }
+
     private EditText search(View view){
         if(view instanceof EditText)return (EditText)view;
         if(view instanceof ViewGroup){

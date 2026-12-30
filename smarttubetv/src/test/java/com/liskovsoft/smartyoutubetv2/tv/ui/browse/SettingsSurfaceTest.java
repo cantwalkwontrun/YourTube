@@ -142,12 +142,13 @@ public class SettingsSurfaceTest {
 
     @Test public void homeThresholdAndFreshOnlyReachGridAndRecycledTiles() throws Exception {
         Video[] batch={watched("zero",0),watched("ten",10),watched("below",89),watched("near",89.9f),
-                watched("exact",90),watched("above",99),watched("end",100),watched("unknown",-1)};
+                watched("exact",90),watched("above",99),watched("end",100),watched("unknown",-1),
+                watched("half",50),watched("over",91)};
         surface.options.f.freshOnly=false;
         surface.options.markers=true;
         assertTrue(surface.options.save(surface.host));
         homeBatch(VideoGroup.ACTION_REPLACE,batch);
-        assertEquals(java.util.Arrays.asList(batch[0],batch[1],batch[2],batch[3],batch[7]),surface.cards);
+        assertEquals(java.util.Arrays.asList(batch[0],batch[1],batch[2],batch[3],batch[7],batch[8]),surface.cards);
         android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
         View tile=grid.getAdapter().getView(3,null,grid);
         android.widget.ProgressBar bar=org.robolectric.util.ReflectionHelpers.getField(tile,"watched");
@@ -157,6 +158,15 @@ public class SettingsSurfaceTest {
         assertEquals(View.GONE,bar.getVisibility());
         assertEquals(0,bar.getProgress());
         assertFalse(tile.getContentDescription().toString().contains("% watched"));
+        surface.options.f.threshold=50;
+        assertTrue(surface.options.save(surface.host));
+        surface.pause();
+        surface.resume();
+        assertEquals(java.util.Arrays.asList(batch[0],batch[1],batch[7]),surface.cards);
+        surface.options.f.threshold=100;
+        surface.filter();
+        assertEquals(9,surface.cards.size());
+        assertFalse(surface.cards.contains(batch[6]));
         surface.options.f.freshOnly=true;
         surface.filter();
         assertEquals(java.util.Arrays.asList(batch[0],batch[7]),surface.cards);
@@ -187,6 +197,49 @@ public class SettingsSurfaceTest {
         android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
         View tile=grid.getAdapter().getView(0,null,grid);
         assertFalse(tile.getContentDescription().toString().contains("% watched"));
+    }
+
+    @Test public void playbackSyncPreservesHomeMetadataAndChannelRules() throws Exception {
+        surface.options.f.freshOnly=false;
+        surface.options.rules.put("blocked",new org.json.JSONObject().put("age",-1));
+        assertTrue(surface.options.save(surface.host));
+        Video hidden=watched("hidden001",0), card=watched("visible001",40);
+        hidden.channelId="blocked";
+        card.homeShelfTitle="Recommendations";
+        card.deArrowTitle="Edited title";
+        Video unknown=watched("unknown001",20);
+        VideoGroup shelf=homeBatch(VideoGroup.ACTION_REPLACE,hidden,card,unknown);
+        assertEquals(java.util.Arrays.asList(card,unknown),surface.cards);
+        surface.pause();
+        surface.resume();
+        Video resolved=Video.from(unknown.videoId);
+        resolved.channelId="blocked";
+        VideoGroup sync=VideoGroup.from(java.util.Arrays.asList(Video.from(hidden.videoId),watched(card.videoId,10),resolved));
+        sync.setAction(VideoGroup.ACTION_SYNC);
+        surface.update(sync);
+        org.robolectric.shadows.ShadowLooper clock=org.robolectric.shadows.ShadowLooper.shadowMainLooper();
+        clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(1,surface.cards.size());
+        assertSame(hidden,surface.source.get(hidden.videoId));
+        assertEquals("blocked",unknown.channelId);
+        assertEquals(20f,unknown.percentWatched,0f);
+        assertSame(card,surface.cards.get(0));
+        assertSame(shelf,card.getGroup());
+        assertEquals("Recommendations",card.homeShelfTitle);
+        assertEquals("Edited title",card.deArrowTitle);
+        assertEquals(40f,card.getFeedProgress(),0f);
+        assertEquals(10f,card.percentWatched,0f);
+
+        Video duplicate=watched(card.videoId,95);
+        duplicate.unlocalizedTitle="Original title";
+        sync=VideoGroup.from(Collections.singletonList(duplicate));
+        sync.setAction(VideoGroup.ACTION_SYNC);
+        surface.update(sync);
+        clock.idleFor(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(surface.cards.isEmpty());
+        assertSame(card,surface.source.get(card.videoId));
+        assertEquals("Original title",card.unlocalizedTitle);
+        assertEquals(95f,card.getFeedProgress(),0f);
     }
 
     @Test public void fullGridRechecksDuplicateOnlyPagesAndQueueSyncWithoutManualRefresh() throws Exception {
@@ -325,7 +378,8 @@ public class SettingsSurfaceTest {
     public static class RefreshProbe {
         static int calls;
         @org.robolectric.annotation.Implementation protected static io.reactivex.Observable<HomeRefresh> request(
-                com.liskovsoft.mediaserviceinterfaces.ContentService service,boolean signedIn,java.util.Set<String> previous,FeedOptions options){
+                com.liskovsoft.mediaserviceinterfaces.ContentService service,boolean signedIn,java.util.Set<String> previous,FeedOptions options,
+                HomeRefresh.Eligibility eligibility){
             calls++;
             return io.reactivex.Observable.never();
         }

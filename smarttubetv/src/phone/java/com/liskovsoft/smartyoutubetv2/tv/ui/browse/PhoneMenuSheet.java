@@ -20,6 +20,7 @@ final class PhoneMenuSheet extends MenuScrollView {
         this.dismiss = dismiss;
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         threshold = Math.round(48 * getResources().getDisplayMetrics().density);
+        setVerticalScrollBarEnabled(false);
         setOverScrollMode(OVER_SCROLL_NEVER);
     }
 

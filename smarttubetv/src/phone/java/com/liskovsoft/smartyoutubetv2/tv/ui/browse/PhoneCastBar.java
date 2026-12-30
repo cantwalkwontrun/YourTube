@@ -1,30 +1,28 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import com.liskovsoft.smartyoutubetv2.tv.R;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** The cast transport is also the collapsed queue. The seek bar stays outside its drag area. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class PhoneCastBar extends LinearLayout {
-    private final PhoneScreen.QueueDock dock;
+    private final QueueDock dock;
     private final LinearLayout info;
-    private final TextView title, count;
+    private final TextView title;
+    private final PhoneQueueBar count;
     private final ImageView next;
     private final ImageView thumbnail;
     private boolean queueAvailable, forward, captured;
 
-    PhoneCastBar(Context context, PhoneScreen.QueueDock dock, ImageView thumb, TextView title,
+    PhoneCastBar(Context context, QueueDock dock, ImageView thumb, TextView title,
                  TextView time, ImageView pause, ImageView next, Runnable toggle, Runnable nowPlaying) {
         super(context);
         this.dock=dock;
@@ -52,17 +50,7 @@ final class PhoneCastBar extends LinearLayout {
         time.setPadding(0,0,0,0);
         info.addView(title,-1,-2);
 
-        count=new TextView(context);
-        count.setTextColor(Color.WHITE);
-        count.setTextSize(12);
-        count.setIncludeFontPadding(false);
-        count.setSingleLine();
-        count.setMinWidth(dp(48));
-        count.setMinHeight(dp(24));
-        count.setPaddingRelative(dp(4),0,dp(4),0);
-        count.setGravity(Gravity.CENTER_VERTICAL);
-        count.setCompoundDrawablesRelative(glyph(R.drawable.yt_action_next),null,glyph(R.drawable.yt_queue_expand),null);
-        count.setCompoundDrawablePadding(dp(3));
+        count=new PhoneQueueBar(context,PhoneQueueBar.Placement.INLINE,false,toggle);
         LinearLayout details=new LinearLayout(context){
             @Override protected void onMeasure(int w,int h){
                 // Keep long runtimes and large text legible on narrow phones.
@@ -88,8 +76,6 @@ final class PhoneCastBar extends LinearLayout {
         details.addView(count,-1,-2);
         info.addView(details,-1,-2);
         info.setOnClickListener(v->nowPlaying.run());
-        count.setOnClickListener(v->toggle.run());
-        PhoneMotion.responsive(count);
         PhoneMotion.responsive(thumb);
         thumb.setFocusable(false);
         PhoneMotion.responsive(info);
@@ -118,8 +104,7 @@ final class PhoneCastBar extends LinearLayout {
         updateNext(NearbyLink.state());
         queueAvailable=position!=null;
         count.setVisibility(queueAvailable && !expanded?VISIBLE:GONE);
-        count.setText(position);
-        count.setContentDescription(position==null?null:"Expand TV queue, "+position.replace("/", " of "));
+        if(queueAvailable)count.bindCast(position,null);
         info.setContentDescription("Now playing, "+title.getText());
     }
 
@@ -136,13 +121,7 @@ final class PhoneCastBar extends LinearLayout {
                 y+thumbnail.getHeight()-thumbnail.getPaddingBottom());
     }
 
-    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-    private Drawable glyph(int id){
-        Drawable icon=androidx.core.content.ContextCompat.getDrawable(getContext(),id).mutate();
-        icon.setBounds(0,0,dp(16),dp(16));
-        icon.setTint(Color.WHITE);
-        return icon;
-    }
+    private int dp(int value){return PhoneUi.dp(getContext(),value);}
 
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN){

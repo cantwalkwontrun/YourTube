@@ -70,13 +70,13 @@ public class WatchTimeSheetTest {
         try{
             data.setPlaybackMode(PlayerConstants.PLAYBACK_MODE_PAUSE);
             tweaks.setPlayerButtonDisabled(key);
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen,"openWatchTime");
-            sheet=org.robolectric.util.ReflectionHelpers.getField(screen,"watchDialog");
+            screen.profileUi.openWatchTime();
+            sheet=org.robolectric.util.ReflectionHelpers.getField(screen.profileUi,"watchDialog");
             assertNull(find("Auto-play on mobile/tablet"));
             sheet.dismiss();
             tweaks.setPlayerButtonEnabled(key);
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod(screen,"openWatchTime");
-            sheet=org.robolectric.util.ReflectionHelpers.getField(screen,"watchDialog");
+            screen.profileUi.openWatchTime();
+            sheet=org.robolectric.util.ReflectionHelpers.getField(screen.profileUi,"watchDialog");
             View toggle=find("Auto-play on mobile/tablet");
             assertNotNull(toggle);
             toggle.performClick();

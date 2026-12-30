@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 
@@ -26,17 +28,11 @@ final class HomeRefresh {
         subscriptionOnly.removeAll(home);
     }
 
-    interface Match { boolean accepts(MediaGroup shelf, MediaItem item); }
+    interface Eligibility { boolean accepts(Video video, MediaGroup group); }
 
-    boolean hasRecommendation(Match filter) {
-        for (MediaGroup shelf : recommendations) {
-            if (shelf == null || shelf.getMediaItems() == null) continue;
-            for (MediaItem item : shelf.getMediaItems()) {
-                if (item != null && item.getVideoId() != null && !item.getVideoId().isEmpty()
-                        && filter.accepts(shelf, item)) return true;
-            }
-        }
-        return false;
+    boolean hasRecommendation(FeedOptions options, Eligibility eligibility) {
+        Candidates cards = new Candidates(options, Collections.emptySet(), eligibility);
+        return cards.enough(recommendations,groups.subList(recommendations.size(),groups.size()),1);
     }
 
     private static void ids(MediaGroup group, Set<String> out) {
@@ -48,37 +44,125 @@ final class HomeRefresh {
     }
 
     static Observable<HomeRefresh> request(ContentService api, boolean signedIn, Set<String> previous) {
-        return request(api,signedIn,previous,null);
+        return request(api,signedIn,previous,null,null);
     }
 
-    static boolean enough(List<MediaGroup> batch, Set<String> found, Set<String> known, FeedOptions options, int limit) {
-        long now=System.currentTimeMillis();
-        for (MediaGroup group:batch) {
-            if(group==null || group.getMediaItems()==null)continue;
-            for(MediaItem item:group.getMediaItems()){
-                if(item==null)continue;
-                String id=item.getVideoId();
-                if(id==null || id.isEmpty() || known.contains(id) || found.contains(id))continue;
-                if(options!=null){
-                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Video v=
-                        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from(item);
-                    v.homeShelfTitle=group.getTitle();
-                    if(!v.hasVideo() || v.isUnplayable || !options.accept(v,now))continue;
-                }
-                found.add(id);
-                if(found.size()>=limit)return true;
+    /** One request at a time. Check the complete batch before deciding to stop paging. */
+    static final class Candidates {
+        private final FeedOptions options;
+        private final Set<String> known;
+        private final Set<String> visible = new HashSet<>();
+        private final Map<String,Video> cards = new HashMap<>();
+        private Map<String,VideoStateService.State> history;
+        private final long now = System.currentTimeMillis();
+
+        private final Eligibility eligibility;
+
+        Candidates(FeedOptions options, Set<String> known, Eligibility eligibility) {
+            this.eligibility = eligibility;
+            this.options = options;
+            this.known = known;
+        }
+
+        boolean enough(List<MediaGroup> batch, int limit) {
+            return enough(batch,Collections.emptyList(),limit);
+        }
+
+        // Index cheap IDs before converting cards. Each ID is safe to count only after
+        // its last copy, including subscription progress and later shelves in this batch.
+        boolean enough(List<MediaGroup> batch, List<MediaGroup> uploads, int limit) {
+            Map<String,Copy> byId = new LinkedHashMap<>();
+            index(byId,batch,true);
+            index(byId,uploads,false);
+            int settled = visible.size();
+            for (String id : byId.keySet()) if (visible.contains(id)) settled--;
+            for (Map.Entry<String,Copy> entry : byId.entrySet()) {
+                String id = entry.getKey();
+                if (options == null) visible.add(id);
+                else reconcile(id,entry.getValue());
+                if (visible.contains(id) && ++settled >= limit) return true;
+            }
+            return visible.size() >= limit;
+        }
+
+        private static final class Copy {
+            final MediaGroup group;
+            final MediaItem item;
+            final boolean recommendation;
+            List<Copy> duplicates;
+            Copy(MediaGroup group,MediaItem item,boolean recommendation) {
+                this.group=group;
+                this.item=item;
+                this.recommendation=recommendation;
             }
         }
-        return false;
+
+        private void index(Map<String,Copy> byId,List<MediaGroup> groups,boolean home) {
+            for (MediaGroup group : groups) {
+                if (group == null || group.getMediaItems() == null) continue;
+                for (MediaItem item : group.getMediaItems()) {
+                    String id = item == null ? null : item.getVideoId();
+                    if (id == null || id.isEmpty() || known.contains(id)) continue;
+                    // Uploads can invalidate an existing recommendation, never supply one.
+                    if (!home && !byId.containsKey(id) && !visible.contains(id)) continue;
+                    Copy copy=new Copy(group,item,home);
+                    Copy first=byId.get(id);
+                    if (first==null) byId.put(id,copy);
+                    else {
+                        if (first.duplicates==null) first.duplicates=new ArrayList<>(2);
+                        first.duplicates.add(copy);
+                    }
+                }
+            }
+        }
+
+        private void reconcile(String id,Copy initial) {
+            MediaGroup shelf=null;
+            Video first=null;
+            int count=initial.duplicates==null?1:1+initial.duplicates.size();
+            for (int i=0;i<count;i++) {
+                Copy copy=i==0?initial:initial.duplicates.get(i-1);
+                if (!copy.recommendation && !visible.contains(id)) break;
+                Video incoming=Video.from(copy.item);
+                if (!incoming.hasVideo() || incoming.isUnplayable ||
+                        (eligibility!=null && !eligibility.accepts(incoming,copy.group))) continue;
+                incoming.homeShelfTitle=copy.group.getTitle();
+                if (history==null) history=options.progressSnapshot();
+                Video old=cards.get(id);
+                // TV's VideoGroup retains the first equal card within a shelf.
+                boolean sameRow=eligibility!=null && shelf==copy.group && incoming.equals(first);
+                if (!sameRow) {
+                    shelf=copy.group;
+                    first=incoming;
+                }
+                if (old!=null && (sameRow || visible.contains(id))) {
+                    if (old.mergeFeedProgress(incoming) && !options.accept(old,now,history)) visible.remove(id);
+                } else {
+                    if (old!=null) incoming.mergeFeedProgress(old);
+                    cards.put(id,incoming);
+                    if (options.accept(incoming,now,history)) visible.add(id);
+                }
+            }
+        }
     }
 
-    static Observable<HomeRefresh> request(ContentService api, boolean signedIn, Set<String> previous, FeedOptions options) {
+    static Observable<HomeRefresh> request(ContentService api, boolean signedIn, Set<String> previous, FeedOptions options, Eligibility eligibility) {
         Set<String> known = new HashSet<>(previous);
         return Observable.defer(() -> {
-            Set<String> found = new HashSet<>();
+            Candidates candidates = new Candidates(options,known,eligibility);
+            java.util.concurrent.atomic.AtomicReference<List<MediaGroup>> pendingUploads =
+                    new java.util.concurrent.atomic.AtomicReference<>();
             // A paging token on a single shelf says nothing about later Home sections.
             Observable<List<MediaGroup>> home = Observable.defer(api::getHomeObserve)
-                .take(3).takeUntil(batch -> { return enough(batch,found,known,options,16); })
+                .take(3).takeUntil((List<MediaGroup> batch) -> {
+                    List<MediaGroup> uploads=pendingUploads.get();
+                    // While uploads are pending we cannot safely stop at the first 16.
+                    if (uploads==null && options!=null) {
+                        candidates.enough(batch,Integer.MAX_VALUE);
+                        return false;
+                    }
+                    return candidates.enough(batch,uploads==null?Collections.emptyList():uploads,16);
+                })
                 .takeUntil(Observable.timer(8, TimeUnit.SECONDS))
                 .onErrorResumeNext(Observable.<List<MediaGroup>>empty())
                 .<List<MediaGroup>>collect(ArrayList::new, (rows,batch) -> {
@@ -91,7 +175,7 @@ final class HomeRefresh {
                     .defaultIfEmpty(Collections.emptyList())
                 : Observable.just(Collections.emptyList());
             // An empty or failed recommendations request must not replace Home with just uploads.
-            return Observable.zip(home, subscriptions, (groups,uploads) ->
+            return Observable.zip(subscriptions.doOnNext(pendingUploads::set), home, (uploads,groups) ->
                     new HomeRefresh(groups, groups.isEmpty()?Collections.emptyList():uploads));
         });
     }

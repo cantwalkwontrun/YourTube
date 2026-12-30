@@ -40,8 +40,10 @@ final class SyncPlayback {
                 Video video = state.video;
                 if (!valid(video) || video.isLive || !validProgress(state.positionMs, state.durationMs, state.updatedAtMs)) continue;
                 if (!ids.add(video.videoId)) continue;
-                rows.put(card(video).put("positionMs", state.positionMs)
-                        .put("durationMs", state.durationMs).put("updatedAtMs", state.updatedAtMs));
+                JSONObject row = card(video).put("positionMs", state.positionMs)
+                        .put("durationMs", state.durationMs).put("updatedAtMs", state.updatedAtMs);
+                if (state.measuredPositionMs != state.positionMs) row.put("measuredPositionMs", state.measuredPositionMs);
+                rows.put(row);
             }
         } else if ("queue".equals(category)) {
             List<Video> tail = portableTail(Playlist.instance());
@@ -68,7 +70,10 @@ final class SyncPlayback {
                 long updated = number(row, "updatedAtMs");
                 if (!ids.add(video.videoId) || !validProgress(position, duration, updated))
                     throw new JSONException("Invalid progress");
-                incoming.add(new State(video, position, duration, 1f, updated));
+                long measured = row.has("measuredPositionMs") ? number(row, "measuredPositionMs") : position;
+                State state = new State(video, position, duration, 1f, updated, measured);
+                if (state.measuredPositionMs != measured) throw new JSONException("Invalid measured progress");
+                incoming.add(state);
             }
             Video current = playlist.getCurrent();
             VideoStateService.instance(c).mergeProgress(incoming, current == null ? null : current.videoId);

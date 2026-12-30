@@ -82,10 +82,10 @@ public class PhoneRemoteTest {
                 ReflectionHelpers.ClassParameter.from(Video.class,stream));
         JSONObject snapshot=new JSONObject().put("current",item).put("duration",60000);
         assertTrue(NearbyLink.isLive(snapshot));
-        assertTrue(PhoneScreen.unpack(item).isLive);
+        assertTrue(PhonePlaybackState.unpack(item).isLive);
         item.remove("live"); // Older receivers omit this flag.
         assertFalse(NearbyLink.isLive(snapshot));
-        assertFalse(PhoneScreen.unpack(item).isLive);
+        assertFalse(PhonePlaybackState.unpack(item).isLive);
     }
 
     @Test public void previousSelectionExpiresWhenTvAdvances(){

@@ -3,7 +3,6 @@ import com.liskovsoft.smartyoutubetv2.common.utils.MenuScrollView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import android.app.Activity;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.*;
 import android.view.*;
@@ -12,8 +11,6 @@ import android.text.*;
 import java.util.*;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.*;
-import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
-import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import static com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory.*;
 
 /** Touch renderer for the same presenter callbacks used by the television. */
@@ -45,7 +42,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         root.setFitsSystemWindows(true);
         host.setContentView(root);
     }
-    private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
+    private int dp(int n){return PhoneUi.dp(host,n);}
     private TextView text(CharSequence name,int size,int color) {
         TextView t=new TextView(host);
         t.setText(name);t.setTextColor(color);t.setTextSize(size);
@@ -55,7 +52,10 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
     private TextView action(LinearLayout list,CharSequence name,Runnable run) {
         TextView t=text(name,16,Color.WHITE);
         MenuIcons.attach(t,name,dp(21),dp(12));
-        t.setMinHeight(dp(54));PhoneMotion.responsive(t);t.setOnClickListener(v->run.run());list.addView(t,-1,-2);return t;
+        PhoneUi.actionRow(t,run);
+        t.setMinHeight(dp(54));
+        list.addView(t,-1,-2);
+        return t;
     }
     private void decorate(TextView row,int icon,int end,boolean checked) {
         if(row.getCompoundDrawablesRelative()[0]==null)
@@ -126,35 +126,9 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
         if(comments){
             root.setBackgroundColor(Color.TRANSPARENT);
             commentSheet=(LinearLayout)pages.peek();
-            commentSheet.setPadding(0,dp(7),0,0);
-            GradientDrawable panel=new GradientDrawable();
-            float r=dp(14);
-            panel.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-            panel.setColor(0xff0f0f0f);
-            commentSheet.setBackground(panel);
-            LinearLayout top=(LinearLayout)commentSheet.getChildAt(0);
-            top.removeAllViews();
-            top.setPadding(dp(16),0,dp(2),0);
-            TextView header=text("Comments",17,Color.WHITE);
-            header.setPadding(0,0,0,0);
-            header.setTypeface(Typeface.DEFAULT_BOLD);
-            top.addView(header,new LinearLayout.LayoutParams(0,-2,1));
-            ImageView info=headerButton(top,R.drawable.phone_comment_info,"About comments");
-            info.setOnClickListener(v->new YourTubeDialog.Builder(host).setTitle("Comments")
-                .setMessage("Comments appear in YouTube’s order. Tap a reply count to open the thread.")
-                .setNegativeButton("Close",null).show());
-            headerButton(top,R.drawable.phone_mini_close,"Close comments").setOnClickListener(v->goBack());
-            View handle=new View(host);
-            GradientDrawable bar=new GradientDrawable();
-            bar.setColor(0xff474747);
-            bar.setCornerRadius(dp(2));
-            handle.setBackground(bar);
-            LinearLayout.LayoutParams grip=new LinearLayout.LayoutParams(dp(40),dp(4));
-            grip.gravity=Gravity.CENTER_HORIZONTAL;
-            commentSheet.addView(handle,0,grip);
-            OnTouchListener drag=PhoneMotion.dragSheet(commentSheet,dp(60),140,this::goBack);
-            top.setOnTouchListener(drag);
-            handle.setOnTouchListener(drag);
+            commentSheet.setPadding(0,0,0,0);
+            commentSheet.removeViewAt(0);
+            CommentHeader.attach(commentSheet,false,this::goBack);
             commentSheet.setLayoutParams(new FrameLayout.LayoutParams(-1,-1,Gravity.BOTTOM));
             commentSheet.getChildAt(2).setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
         }

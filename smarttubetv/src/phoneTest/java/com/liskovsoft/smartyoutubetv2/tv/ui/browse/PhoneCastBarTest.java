@@ -22,13 +22,13 @@ public class PhoneCastBarTest {
     private ImageView pause,next;
     private int taps,pauses,skips,opens;
     private boolean open;
-    private PhoneScreen.QueueDock dock;
+    private QueueDock dock;
 
     @Before public void setup(){
         Activity host=Robolectric.buildActivity(Activity.class).setup().get();
         LinearLayout root=new LinearLayout(host);
         root.setOrientation(LinearLayout.VERTICAL);
-        dock=new PhoneScreen.QueueDock(host){
+        dock=new QueueDock(host){
             boolean isOpen(){return open;}
             boolean canSwipe(float y){return true;}
             void showQueue(boolean value){open=value;setVisibility(open?VISIBLE:GONE);}
@@ -57,7 +57,8 @@ public class PhoneCastBarTest {
                 View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         bar.layout(0,0,width,bar.getMeasuredHeight());
     }
-    private TextView count(){return (TextView)((LinearLayout)clock.getParent()).getChildAt(1);}
+    private PhoneQueueBar count(){return (PhoneQueueBar)((LinearLayout)clock.getParent()).getChildAt(1);}
+    private String countLabel(){return ((TextView)count().getChildAt(1)).getText().toString();}
     private void touch(int action,int x,int y){
         MotionEvent event=MotionEvent.obtain(0,20,action,x,y,0);
         bar.dispatchTouchEvent(event);
@@ -98,14 +99,14 @@ public class PhoneCastBarTest {
             assertEquals("The count must not add height to the player",bar.getHeight(),combined);
             bar.queue("28/28",false);
             layout(width);
-            assertEquals("28/28",count().getText().toString());
+            assertEquals("28/28",countLabel());
             assertEquals(View.VISIBLE,count().getVisibility());
             assertEquals(48,pause.getWidth());
             assertEquals(48,next.getWidth());
             assertTrue(count().getRight()<=((View)count().getParent()).getWidth());
         }
         bar.queue("28/29",false);
-        assertEquals("28/29",count().getText().toString());
+        assertEquals("28/29",countLabel());
         assertSame(pause,bar.getChildAt(2));
         bar.queue("28/29",true);
         assertEquals(View.GONE,count().getVisibility());

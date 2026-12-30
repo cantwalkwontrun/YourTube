@@ -2,12 +2,19 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.*;
 import android.view.*;
 import android.widget.*;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
-import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
+import io.reactivex.Observable;
+import io.reactivex.plugins.RxJavaPlugins;
+import io.reactivex.schedulers.TestScheduler;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.LooperMode;
 import java.util.*;
 import java.lang.reflect.*;
 import static org.junit.Assert.*;
@@ -38,11 +45,6 @@ public class AnchorCheckRegressionTest {
         f.setAccessible(true);
         f.set(screen,value);
     }
-    private void call(String name)throws Exception{
-        Method method=PhoneScreen.class.getDeclaredMethod(name);
-        method.setAccessible(true);
-        method.invoke(screen);
-    }
     private void layoutHome(int width){
         screen.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));
@@ -52,7 +54,7 @@ public class AnchorCheckRegressionTest {
     private void exerciseHome(int width,int columns)throws Exception{
         set("page",0);
         PhonePages.Page home=((PhonePages)field("pages")).visit(0,"");
-        call("tabs");
+        screen.navigationUi.tabs();
         List<Video> visible=(List<Video>)field("visibleFeed");
         for(int i=0;i<81;i++){
             Video video=sample(i);
@@ -80,7 +82,7 @@ public class AnchorCheckRegressionTest {
         scroll.scrollTo(0,feed.getHeight()-scroll.getHeight());
         View anchor=feed.getChildAt(78);
         int offset=anchor.getTop()-scroll.getScrollY();
-        call("extendFeed");
+        screen.feedWindow.extendFeed();
         layoutHome(width);
         assertTrue(home.feed.start>0);
         assertEquals(0,home.feed.start%columns);
@@ -90,6 +92,146 @@ public class AnchorCheckRegressionTest {
     }
     @Test public void phoneHomeRetapAndAppend()throws Exception{exerciseHome(400,1);}
     @Test public void tabletHomeRetapAndAppend()throws Exception{exerciseHome(1280,3);}
+
+    private void openHome(int count){
+        screen.page=0;
+        screen.pages.visit(0,"");
+        screen.options.f.hideWatched=true;
+        screen.options.f.freshOnly=false;
+        screen.options.f.threshold=90;
+        for(int i=0;i<count;i++){
+            Video video=sample(i);
+            video.percentWatched=10;
+            screen.videos.add(video);
+            screen.ids.add(video.videoId);
+        }
+    }
+
+    @Test public void watchedAnchorKeepsNextSurvivingCardAtSameOffset(){
+        openHome(80);
+        screen.restore=new PhonePages.Position(20000,sample(77).videoId,27);
+        PhoneFeed.Merge page=screen.feedLoader.merge(screen.videos,screen.ids);
+        for(int i=77;i<79;i++){
+            Video watched=sample(i);
+            watched.percentWatched=99;
+            page.add(watched);
+        }
+        for(int i=80;i<90;i++)page.add(sample(i));
+        assertTrue(page.visibilityChanged);
+        screen.feedWindow.renderWindow();
+        layoutHome(400);
+        View next=feed.findViewWithTag(sample(79).videoId);
+        assertNotNull(next);
+        assertEquals(27,screen.scroll.getScrollY()-next.getTop());
+        assertNull(feed.findViewWithTag(sample(77).videoId));
+    }
+
+    @Test public void watchedReplacementKeepsDisplayedSuccessorOnThreeColumnHome(){
+        openHome(82);
+        screen.options.f.shorts=true;
+        screen.videos.get(0).isShorts=true;
+        layoutHome(1280);
+        screen.feedWindow.renderWindow();
+        assertEquals(81,screen.visibleFeed.size());
+
+        // The ordinary copy of the hidden first item arrives after 27 displayed rows.
+        PhoneFeed.Merge next=screen.feedLoader.merge(screen.videos,screen.ids);
+        next.add(sample(0));
+        assertEquals(Collections.singleton(0),next.replaced.keySet());
+        screen.visibleFeed.addAll(next.replaced.values());
+        for(int i=82;i<100;i++){
+            Video video=sample(i);
+            next.add(video);
+            screen.visibleFeed.add(video);
+        }
+        screen.restore=new PhonePages.Position(8000,screen.visibleFeed.get(81).videoId,27);
+        PhoneFeed.Merge progress=screen.feedLoader.merge(screen.videos,screen.ids);
+        for(int i:new int[]{0,82,83}){
+            Video watched=sample(i);
+            watched.percentWatched=99;
+            progress.add(watched);
+        }
+        assertTrue(progress.visibilityChanged);
+        screen.feedWindow.renderWindow();
+        layoutHome(1280);
+        assertEquals(3,screen.feed.columns());
+        assertEquals(78,screen.pages.current.feed.start);
+        View successor=feed.findViewWithTag(sample(84).videoId);
+        assertNotNull(successor);
+        assertEquals(27,screen.scroll.getScrollY()-successor.getTop());
+    }
+
+    @Implements(className="com.liskovsoft.youtubeapi.service.YouTubeContentService",isInAndroidSdk=false)
+    public static class HomePages {
+        static int continuations,refreshes;
+        static MediaGroup terminal,fresh;
+        @Implementation public MediaGroup continueFeed(MediaGroup group){continuations++;return terminal;}
+        @Implementation public Observable<List<MediaGroup>> getHomeObserve(){
+            refreshes++;
+            return Observable.just(Collections.singletonList(fresh));
+        }
+    }
+
+    private MediaGroup shelf(String key,Video video){
+        return (MediaGroup)Proxy.newProxyInstance(MediaGroup.class.getClassLoader(),new Class[]{MediaGroup.class},(o,m,args)->{
+            switch(m.getName()){
+                case "getNextPageKey":return key;
+                case "getMediaItems":return Collections.singletonList(SimpleMediaItem.from(video));
+                case "isEmpty":return false;
+                default:return null;
+            }
+        });
+    }
+
+    @Test @Config(shadows={HomePages.class,PlaylistScrollingTest.Network.class})
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void terminalDuplicateHidingLastCardFetchesFreshHomeOnce(){
+        openHome(1);
+        screen.pages.current.feed.offer(shelf("last",screen.videos.get(0)));
+        Video watched=sample(0);
+        watched.percentWatched=99;
+        HomePages.continuations=HomePages.refreshes=0;
+        HomePages.terminal=shelf(null,watched);
+        HomePages.fresh=shelf("again",sample(1));
+        TestScheduler scheduler=new TestScheduler();
+        io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> original=
+                RxJavaPlugins.getIoSchedulerHandler();
+        try{
+            RxJavaPlugins.setIoSchedulerHandler(s->scheduler);
+            screen.feedWindow.renderWindow();
+            screen.feedWindow.extendFeed();
+            for(int i=0;i<3;i++){
+                scheduler.triggerActions();
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
+            assertEquals(1,HomePages.continuations);
+            assertEquals(1,HomePages.refreshes);
+            assertEquals(1,screen.visibleFeed.size());
+            assertEquals(sample(1).videoId,screen.visibleFeed.get(0).videoId);
+            assertNotNull(feed.findViewWithTag(sample(1).videoId));
+            assertNull(screen.footer);
+
+            Video alsoWatched=sample(1);
+            alsoWatched.percentWatched=99;
+            HomePages.terminal=shelf(null,alsoWatched);
+            HomePages.fresh=shelf(null,sample(2));
+            screen.feedWindow.extendFeed();
+            scheduler.triggerActions();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(2,HomePages.continuations);
+            assertEquals(1,HomePages.refreshes);
+            assertTrue(screen.feedWindow.retryFeedEnd);
+            assertFalse(screen.feedWindow.needsNextPage());
+            assertTrue(screen.footer.performClick());
+            scheduler.triggerActions();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(2,HomePages.refreshes);
+            assertNotNull(feed.findViewWithTag(sample(2).videoId));
+        }finally{
+            if(screen.loading!=null)screen.loading.dispose();
+            RxJavaPlugins.setIoSchedulerHandler(original);
+        }
+    }
 
     @Test public void homeReflowsAroundVisibleVideoWithoutReplacingCards() throws Exception {
         Field page=PhoneScreen.class.getDeclaredField("page");
@@ -127,7 +269,7 @@ public class AnchorCheckRegressionTest {
         }
         for(int index:new int[]{15,39}){
             set("restore",new PhonePages.Position(5000,videos.get(index).videoId,27));
-            call("renderWindow");
+            screen.feedWindow.renderWindow();
             layoutHome(400);
             ScrollView scroll=(ScrollView)field("scroll");
             View anchor=feed.findViewWithTag(videos.get(index).videoId);

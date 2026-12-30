@@ -5,6 +5,20 @@ import android.widget.*;
 
 /** Preview a drag locally, then commit a single relative move on release. */
 final class QueueDrag implements View.OnTouchListener, Runnable {
+    static void styleGrip(ImageView grip,boolean draggable){
+        android.content.Context context=grip.getContext();
+        int vertical=PhoneUi.dp(context,14);
+        grip.setPaddingRelative(PhoneUi.dp(context,10),vertical,PhoneUi.dp(context,4),vertical);
+        if(draggable && android.os.Build.VERSION.SDK_INT>=29){
+            int radius=PhoneUi.dp(context,24);
+            grip.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+                int centre=(b-t)/2;
+                view.setSystemGestureExclusionRects(java.util.Collections.singletonList(
+                        new android.graphics.Rect(0,Math.max(0,centre-radius),r-l,Math.min(b-t,centre+radius))));
+            });
+        }
+    }
+
     interface Move { void by(int delta); }
     private final ScrollView scroll;
     private final LinearLayout feed;

@@ -53,14 +53,14 @@ public class PhoneWatchReminderTest {
         GlobalPreferences.instance(host);
         screen = ReflectionHelpers.callConstructor(PhoneScreen.class, from(Activity.class, host));
         host.setContentView(screen);
-        screen.removeCallbacks(ReflectionHelpers.getField(screen, "tick"));
+        screen.removeCallbacks(screen.transportUi.tick);
         Object info = ReflectionHelpers.getField(screen, "mAttachInfo");
         ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE);
         ReflectionHelpers.setField(info, "mHasWindowFocus", true);
         store = host.getSharedPreferences("test_phone_watch_reminder", Context.MODE_PRIVATE);
         store.edit().clear().commit();
         watch = new WatchTime(store);
-        ReflectionHelpers.setField(screen, "watchTime", watch);
+        screen.profileUi.watchTime = watch;
         video = Video.from("abcdefghij1");
         attachPlayer();
     }
@@ -88,7 +88,7 @@ public class PhoneWatchReminderTest {
     }
 
     @After public void close() {
-        if (screen != null) ReflectionHelpers.callInstanceMethod(screen, "closeWatchTime");
+        if (screen != null) screen.profileUi.closeWatchTime();
         if (store != null) store.edit().clear().commit();
         if (host != null) {
             PlaybackPresenter.instance(host).setView(null);
@@ -98,7 +98,7 @@ public class PhoneWatchReminderTest {
 
     private void tick() {
         SystemClock.sleep(500);
-        ReflectionHelpers.callInstanceMethod(screen, "watchTick", from(PlaybackView.class, player));
+        screen.profileUi.watchTick(player);
     }
 
     private long total() {
@@ -185,7 +185,7 @@ public class PhoneWatchReminderTest {
         watch.setBedtime(now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE));
         tick();
         assertFalse(playing);
-        YourTubeDialog dialog = ReflectionHelpers.getField(screen, "watchDialog");
+        YourTubeDialog dialog = ReflectionHelpers.getField(screen.profileUi, "watchDialog");
         assertTrue(dialog.isShowing());
         tick();
         assertTrue("The reminder's own pause must leave the dialog open", dialog.isShowing());

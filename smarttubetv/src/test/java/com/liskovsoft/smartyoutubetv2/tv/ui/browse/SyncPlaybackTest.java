@@ -36,6 +36,26 @@ public class SyncPlaybackTest {
         service.clear();
     }
 
+    @Test public void syncPreservesMeasuredProgressNearEndAndLegacyCompletions() throws Exception {
+        FeedOptions options=new FeedOptions(context);
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        options.f.threshold=90;
+        service.save(State.completed(Video.from(A),7192,8000,1));
+        service.save(State.completed(Video.from(B),7200,8000,1));
+        service.save(new State(Video.from(C),8000,8000));
+        JSONObject data=SyncPlayback.capture(context,"progress");
+        service.clear();
+        SyncPlayback.apply(context,"progress",data);
+        service.beforeProfileChange();
+        service.onProfileChanged();
+        assertEquals(8000,service.getByVideoId(A).positionMs);
+        assertEquals(7192,service.getByVideoId(A).measuredPositionMs);
+        assertTrue(options.accept(Video.from(A),0));
+        assertFalse(options.accept(Video.from(B),0));
+        assertFalse(options.accept(Video.from(C),0));
+    }
+
     @Test public void progressSurvivesRestartButAccountAndTokensStayLocal() throws Exception {
         Video video = Video.from(A);
         video.playlistParams = "privateToken";
@@ -57,6 +77,80 @@ public class SyncPlaybackTest {
                 .put("durationMs", 500).put("updatedAtMs", time);
     }
 
+    private static JSONObject batch(JSONObject... rows) throws JSONException {
+        return new JSONObject().put("progress", new JSONArray(Arrays.asList(rows)));
+    }
+
+    @Test public void sameRevisionRepairsLegacyCompletionInEitherDirection() throws Exception {
+        Video card = Video.from(A);
+        card.title = "Local title";
+        State legacy = new State(card, 8000, 8000, 1.5f, 42);
+        legacy.markWatched("owner", 17);
+        service.save(legacy);
+        JSONObject before = SyncPlayback.capture(context, "progress");
+        JSONObject richer = batch(progress(A, 8000, 42).put("durationMs", 8000)
+                .put("measuredPositionMs", 7192).put("title", "Peer title"));
+        JSONObject push = SyncPlan.progress(before, richer);
+        JSONObject pull = SyncPlan.progress(richer, before);
+        assertFalse(before.getJSONArray("progress").getJSONObject(0).has("measuredPositionMs"));
+        assertEquals("Local title", push.getJSONArray("progress").getJSONObject(0).getString("title"));
+        for (JSONObject merged : Arrays.asList(push, pull)) {
+            assertEquals(7192, merged.getJSONArray("progress").getJSONObject(0).getLong("measuredPositionMs"));
+        }
+        SyncPlayback.apply(context, "progress", richer);
+        State result = service.getByVideoId(A);
+        assertEquals(7192, result.measuredPositionMs);
+        assertEquals(8000, result.positionMs);
+        assertEquals(42, result.updatedAtMs);
+        assertEquals(legacy.timestamp, result.timestamp);
+        assertEquals(1.5f, result.speed, 0f);
+        assertEquals(17, result.watchTime("owner"));
+        assertSame(card, result.video);
+        SyncPlayback.apply(context, "progress", before);
+        assertSame(result, service.getByVideoId(A));
+    }
+
+    @Test public void measurementRepairPreservesOtherCardTypesAndLocalSaveOrder() throws Exception {
+        State link = new State(Video.from(A), 8000, 8000, 1f, 42);
+        Video card = Video.from(A);
+        card.itemType = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_VIDEO;
+        State legacy = new State(card, 8000, 8000, 1.5f, 42);
+        State last = new State(Video.from(B), 100, 500, 1f, 10).withSpeed(1.25f);
+        service.save(link);
+        service.save(legacy);
+        service.save(last);
+
+        SyncPlayback.apply(context, "progress", batch(progress(A, 8000, 42)
+                .put("durationMs", 8000).put("measuredPositionMs", 7192)));
+
+        assertEquals(3, service.getStates().size());
+        assertSame(link, service.getStates().get(0));
+        State repaired = service.getStates().get(1);
+        assertSame(card, repaired.video);
+        assertEquals(7192, repaired.measuredPositionMs);
+        assertSame(last, service.getLastState());
+    }
+
+    @Test public void tiedMeasurementRequiresSameKnownCompletionAndSkipsActivePlayer() throws Exception {
+        JSONObject richer = batch(progress(A, 8000, 42).put("durationMs", 8000).put("measuredPositionMs", 7192));
+        for (State local : Arrays.asList(new State(Video.from(A), 7000, 8000, 1f, 42),
+                new State(Video.from(A), 8000, 9000, 1f, 42), new State(Video.from(A), 8000, 8000, 1f, 43),
+                new State(Video.from(A), 8000, 8000, 1f, 42, 7300), new State(Video.from(A), 8000, 8000, 1f, 0))) {
+            service.save(local);
+            richer.getJSONArray("progress").getJSONObject(0).put("updatedAtMs", local.updatedAtMs == 0 ? 0 : 42);
+            JSONObject before = SyncPlayback.capture(context, "progress");
+            assertEquals(before.toString(), SyncPlan.progress(before, richer).toString());
+            SyncPlayback.apply(context, "progress", richer);
+            assertSame(local, service.getByVideoId(A));
+        }
+        State active = new State(Video.from(A), 8000, 8000, 1f, 42);
+        service.save(active);
+        playlist.setCurrent(active.video);
+        richer.getJSONArray("progress").getJSONObject(0).put("updatedAtMs", 42);
+        SyncPlayback.apply(context, "progress", richer);
+        assertSame(active, service.getByVideoId(A));
+    }
+
     @Test public void newerRewindWinsWithoutDisturbingCurrentVideo() throws Exception {
         State first = new State(Video.from(A), 400, 500, 1.5f, 10);
         first.markWatched("owner", 9);
@@ -74,6 +168,19 @@ public class SyncPlaybackTest {
         assertEquals(250, service.getByVideoId(B).positionMs);
         assertEquals(100, service.getByVideoId(C).positionMs);
         assertEquals(C, service.getLastState().video.videoId);
+    }
+
+    @Test public void invalidMeasuredPositionRejectsEntireBatch() throws Exception {
+        for (long measured : new long[]{-1, 100, 8001}) {
+            JSONArray rows = new JSONArray().put(progress(A, 20, 10)).put(progress(B, 8000, 15)
+                    .put("durationMs",8000).put("measuredPositionMs",measured));
+            try {
+                SyncPlayback.apply(context, "progress", new JSONObject().put("progress", rows));
+                fail();
+            } catch (JSONException expected) {
+                assertTrue(service.isEmpty());
+            }
+        }
     }
 
     @Test public void badProgressRejectedBeforeChangingAnyVideo() throws Exception {
@@ -246,6 +353,11 @@ public class SyncPlaybackTest {
             JSONObject item=SyncPlayback.capture(context,"progress").getJSONArray("progress").getJSONObject(0);
             assertEquals(60000,item.getLong("positionMs"));
             assertEquals(60000,item.getLong("durationMs"));
+            FeedOptions options=new FeedOptions(context);
+            options.f.hideWatched=true;
+            options.f.freshOnly=false;
+            options.f.threshold=100;
+            assertFalse(options.accept(Video.from(A),System.currentTimeMillis()));
         }
     }
 

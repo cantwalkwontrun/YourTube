@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -10,6 +11,9 @@ final class PhoneTabs {
     static final int DOWNLOADS=7, SHORTS=11, PROFILE=12, TRENDING=13;
     static final List<Integer> ALL=Collections.unmodifiableList(Arrays.asList(0,1,2,3,DOWNLOADS,SHORTS,PROFILE,TRENDING));
     static final List<Integer> DEFAULTS=Collections.unmodifiableList(Arrays.asList(0,1,2,3,DOWNLOADS));
+    static final String[] TAB_NAMES={"Home","Subscriptions","Playlist","History","","","","Downloads","","","","Shorts","Profile","Trending"};
+    static final int[] TAB_ICONS={R.drawable.phone_tab_home,R.drawable.phone_tab_subs,R.drawable.phone_tab_queue,
+            R.drawable.phone_tab_history,0,0,0,R.drawable.phone_tab_downloads,0,0,0,R.drawable.phone_shorts,R.drawable.phone_profile,R.drawable.phone_trending};
     private final List<Integer> shown=new ArrayList<>();
     PhoneTabs(String saved){
         for(String token:saved.split(",")){

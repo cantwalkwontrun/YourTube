@@ -96,7 +96,7 @@ public class PlaylistScrollingTest {
             ids.add(v.videoId);
         }
         if(cursor!=null)playlist.feed.offer(page(cursor));
-        ReflectionHelpers.callInstanceMethod(screen,"renderWindow");
+        screen.feedWindow.renderWindow();
         frame();
     }
     private void frame(){

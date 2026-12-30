@@ -3,10 +3,14 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.Application;
 import android.view.MotionEvent;
 import android.view.View;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -14,6 +18,48 @@ import static org.junit.Assert.*;
 public class QueueDockTest {
     private boolean open,blocked;
     private int taps,toggles;
+
+    @Test public void settlingLocalQueueKeepsRowsUnlessTheQueueChangedOrRequestedRefresh(){
+        PlaybackActivity host=Robolectric.buildActivity(PlaybackActivity.class).get();
+        host.getWindow().setContentView(new android.widget.FrameLayout(host));
+        PhoneScreen screen=ReflectionHelpers.callConstructor(PhoneScreen.class,
+                ReflectionHelpers.ClassParameter.from(android.app.Activity.class,host));
+        Playlist list=Playlist.instance();
+        list.clear();
+        try{
+            list.schedule(Video.from("abcdefghij1"),false);
+            list.schedule(Video.from("abcdefghij2"),false);
+            View first=startOpening(screen);
+            assertEquals(View.VISIBLE,screen.scroll.getVisibility());
+            screen.dock.finish(true);
+            assertSame(first,screen.queueRows.getChildAt(0));
+            assertEquals(View.GONE,screen.scroll.getVisibility());
+
+            startOpening(screen);
+            list.schedule(Video.from("abcdefghij3"),false);
+            screen.dock.finish(true);
+            assertEquals(3,screen.queueRows.getChildCount());
+
+            first=startOpening(screen);
+            screen.queue();
+            assertSame(first,screen.queueRows.getChildAt(0));
+            screen.dock.finish(true);
+            assertNotSame(first,screen.queueRows.getChildAt(0));
+        }finally{list.clear();}
+    }
+
+    private View startOpening(PhoneScreen screen){
+        screen.queueUi.expandQueue(false);
+        QueueDock dock=screen.dock;
+        dock.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(60,View.MeasureSpec.EXACTLY));
+        dock.layout(0,0,360,60);
+        dispatch(dock,MotionEvent.ACTION_DOWN,40);
+        dispatch(dock,MotionEvent.ACTION_MOVE,-40);
+        assertTrue(dock.isResizing());
+        assertTrue(screen.queueRows.getChildCount()>0);
+        return screen.queueRows.getChildAt(0);
+    }
 
     @Test public void continuousPullFromVideoScrollsToTopThenCollapses(){
         android.app.Activity host=Robolectric.buildActivity(android.app.Activity.class).setup().get();
@@ -24,7 +70,7 @@ public class QueueDockTest {
         list.addView(row,300,900);
         list.setOverScrollMode(View.OVER_SCROLL_NEVER);
         open=true;
-        PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(host){
+        QueueDock dock=new QueueDock(host){
             @Override boolean isOpen(){return open;}
             @Override boolean canSwipe(float y){return !blocked && (y<25 || !list.canScrollVertically(-1));}
             @Override void showQueue(boolean value){open=value;}
@@ -65,7 +111,7 @@ public class QueueDockTest {
 
     @Test public void childTapsAndVerticalSwipesAreExclusive(){
         Application app=RuntimeEnvironment.getApplication();
-        PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(app){
+        QueueDock dock=new QueueDock(app){
             @Override boolean isOpen(){return open;}
             @Override boolean canSwipe(float y){return !blocked;}
             @Override void showQueue(boolean value){open=value;}
@@ -112,7 +158,7 @@ public class QueueDockTest {
     }
 
     @Test public void explicitCloseOverridesActiveGestureAndItsRelease(){
-        PhoneScreen.QueueDock dock=animatedDock();
+        QueueDock dock=animatedDock();
         android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
         dispatch(dock,MotionEvent.ACTION_DOWN,50);
         dispatch(dock,MotionEvent.ACTION_MOVE,-30);
@@ -131,7 +177,7 @@ public class QueueDockTest {
         float scale=android.animation.ValueAnimator.getDurationScale();
         try{
             prefs.setProfileData(key,"{\"reduceMotion\":false}");
-            PhoneScreen.QueueDock dock=animatedDock();
+            QueueDock dock=animatedDock();
             org.robolectric.shadows.ShadowValueAnimator.setDurationScale(1f);
             assertTrue(com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion.enabled(dock));
             android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
@@ -154,9 +200,9 @@ public class QueueDockTest {
         }
     }
 
-    private PhoneScreen.QueueDock animatedDock(){
+    private QueueDock animatedDock(){
         Application app=RuntimeEnvironment.getApplication();
-        PhoneScreen.QueueDock dock=new PhoneScreen.QueueDock(app){
+        QueueDock dock=new QueueDock(app){
             @Override boolean isOpen(){return open;}
             @Override boolean canSwipe(float y){return !blocked;}
             @Override void showQueue(boolean value){open=value;}
@@ -180,7 +226,7 @@ public class QueueDockTest {
 
     @Test public void reducedMotionSettlesSynchronously(){
         Application app=RuntimeEnvironment.getApplication();
-        PhoneScreen.QueueDock dock=animatedDock();
+        QueueDock dock=animatedDock();
         android.view.ViewGroup.LayoutParams original=dock.getLayoutParams();
         com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs=
             com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(app);

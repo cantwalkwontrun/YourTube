@@ -4,7 +4,6 @@ import android.view.*;
 import android.widget.*;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
-import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -43,23 +42,20 @@ public class FilterFlowRegressionTest {
         ((List<Video>)field("videos")).add(sample(1));
         FeedOptions options=(FeedOptions)field("options");
         FeedOptions external=new FeedOptions(host);
-        Method redraw=PhoneScreen.class.getDeclaredMethod("redraw");
-        Method poll=PhoneScreen.class.getDeclaredMethod("refreshFiltersIfChanged");
-        redraw.setAccessible(true);poll.setAccessible(true);
         options.save(host);
-        redraw.invoke(screen);
+        screen.feedLoader.redraw();
         View original=feed.getChildAt(0);
         assertNotNull(original);
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
         assertSame(original,feed.getChildAt(0));
         external.read();
         external.f.shorts=!external.f.shorts;
         external.save(host);
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
         View updated=feed.getChildAt(0);
         assertNotSame(original,updated);
         assertEquals(external.f.shorts,options.f.shorts);
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
         assertSame(updated,feed.getChildAt(0));
     }
 
@@ -72,22 +68,19 @@ public class FilterFlowRegressionTest {
         FeedOptions options=(FeedOptions)field("options");
         options.f.shorts=false;
         assertTrue(options.save(host));
-        Method poll=PhoneScreen.class.getDeclaredMethod("refreshFiltersIfChanged");
-        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
-        poll.setAccessible(true);render.setAccessible(true);
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
 
         FeedOptions external=new FeedOptions(host);
         external.f.shorts=true;
         assertTrue(external.save(host));
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
         Video hidden=sample(1),visible=sample(2);
         hidden.isShorts=true;
         ((List<Video>)field("videos")).addAll(Arrays.asList(hidden,visible));
-        render.invoke(screen);
+        screen.feedWindow.renderWindow();
         assertEquals(Collections.singletonList(visible),field("visibleFeed"));
         View first=feed.getChildAt(0);
-        poll.invoke(screen);
+        screen.feedLoader.refreshFiltersIfChanged();
         assertSame(first,feed.getChildAt(0));
         assertEquals(Collections.singletonList(visible),field("visibleFeed"));
     }
@@ -107,14 +100,12 @@ public class FilterFlowRegressionTest {
         raw.add(sample(1));
         Video hidden=sample(2),visible=sample(3);
         hidden.isShorts=true;
-        Method load=PhoneScreen.class.getDeclaredMethod("loadFeed",io.reactivex.Observable.class,boolean.class);
-        load.setAccessible(true);
         io.reactivex.subjects.PublishSubject<List<MediaGroup>> refresh=io.reactivex.subjects.PublishSubject.create();
         io.reactivex.functions.Function<? super io.reactivex.Scheduler,? extends io.reactivex.Scheduler> previous=
                 io.reactivex.plugins.RxJavaPlugins.getIoSchedulerHandler();
         try{
             io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(s->io.reactivex.schedulers.Schedulers.trampoline());
-            load.invoke(screen,refresh,true);
+            screen.feedLoader.loadFeed(refresh,true);
         }finally{io.reactivex.plugins.RxJavaPlugins.setIoSchedulerHandler(previous);}
         try{
             refresh.onNext(Collections.singletonList(shelf(hidden)));
@@ -138,25 +129,21 @@ public class FilterFlowRegressionTest {
         Video hidden=sample(1);
         hidden.isShorts=true;
         raw.add(hidden);
-        Method render=PhoneScreen.class.getDeclaredMethod("renderWindow");
-        render.setAccessible(true);render.invoke(screen);
-        Method needsPage=PhoneScreen.class.getDeclaredMethod("needsNextPage");
-        needsPage.setAccessible(true);
-        assertEquals(false,needsPage.invoke(screen));
+        screen.feedWindow.renderWindow();
+        assertEquals(false,screen.feedWindow.needsNextPage());
         MediaGroup shelf=(MediaGroup)Proxy.newProxyInstance(MediaGroup.class.getClassLoader(),
                 new Class[]{MediaGroup.class},(o,m,a)->m.getName().equals("getNextPageKey")?"next":null);
         window.offer(shelf);
-        assertEquals(true,needsPage.invoke(screen));
+        assertEquals(true,screen.feedWindow.needsNextPage());
         window.cursors.removeFirst();
         window.offer(shelf);
-        assertEquals(false,needsPage.invoke(screen));
+        assertEquals(false,screen.feedWindow.needsNextPage());
 
         Video match=sample(2);
         match.videoId="fixture-2";
         raw.add(match);
         ((List<Video>)field("visibleFeed")).add(match);
-        Method append=PhoneScreen.class.getDeclaredMethod("appendCards");
-        append.setAccessible(true);append.invoke(screen);
+        screen.feedWindow.appendCards();
         assertEquals(false,field("first"));
         assertEquals(1,feed.getChildCount());
         assertEquals(match.videoId,feed.getChildAt(0).getTag());
@@ -231,6 +218,48 @@ public class FilterFlowRegressionTest {
         assertFalse(rows.get(1).isShorts);
     }
 
+    @Test public void duplicateShelvesCannotResurrectWatchedVideos() throws Exception {
+        FeedOptions options=(FeedOptions)field("options");
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        options.f.threshold=90;
+        for(boolean highFirst:new boolean[]{true,false}){
+            PhoneFeed.Rows rows=new PhoneFeed.Rows();
+            java.util.Set<String> seen=new java.util.HashSet<>();
+            Video first=sample(1),second=sample(1);
+            first.percentWatched=highFirst?99:10;
+            second.percentWatched=highFirst?10:99;
+            new PhoneFeed.Merge(rows,seen,options).add(first);
+            PhoneFeed.Merge incoming=new PhoneFeed.Merge(rows,seen,options);
+            incoming.add(second);
+            assertEquals(1,rows.size());
+            assertFalse(options.accept(rows.get(0),0));
+            assertEquals(!highFirst,incoming.visibilityChanged);
+            options.f.hideWatched=false;
+            assertTrue(options.accept(rows.get(0),0));
+            options.f.hideWatched=true;
+        }
+    }
+
+    @Test public void onlyHomeMergesProgressWithinOneBatch() throws Exception {
+        FeedOptions options=(FeedOptions)field("options");
+        options.f.hideWatched=true;
+        options.f.freshOnly=false;
+        options.f.threshold=90;
+        for(boolean home:new boolean[]{true,false}){
+            PhoneFeed.Rows rows=new PhoneFeed.Rows();
+            PhoneFeed.Merge batch=new PhoneFeed.Merge(rows,new HashSet<>(),home?options:null);
+            Video first=sample(2),last=sample(2);
+            first.percentWatched=10;
+            last.percentWatched=90;
+            batch.add(first);
+            batch.add(last);
+            assertSame(first,rows.get(0));
+            assertEquals(home?90f:10f,first.getFeedProgress(),0f);
+            assertFalse(batch.visibilityChanged);
+        }
+    }
+
     @Test public void allFilteredDoesNotDropRawPage() throws Exception {
         Field page=PhoneScreen.class.getDeclaredField("page");
         page.setAccessible(true);page.setInt(screen,0);
@@ -242,9 +271,8 @@ public class FilterFlowRegressionTest {
         for(int i=0;i<60;i++){
             Video row=sample(i);row.isShorts=true;raw.add(row);if(i<40)home.items.add(row);
         }
-        for(String name:new String[]{"renderWindow","rememberPage"}){
-            Method method=PhoneScreen.class.getDeclaredMethod(name);method.setAccessible(true);method.invoke(screen);
-        }
+        screen.feedWindow.renderWindow();
+        screen.navigationUi.rememberPage();
         assertTrue(((List<?>)field("visibleFeed")).isEmpty());
         pages.visit(1,"");
         assertEquals("Tab return should retain the full raw list",60,pages.visit(0,"").items.size());
