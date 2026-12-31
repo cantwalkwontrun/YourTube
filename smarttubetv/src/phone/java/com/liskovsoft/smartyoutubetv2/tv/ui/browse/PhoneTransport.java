@@ -211,6 +211,13 @@ final class PhoneTransport {
         }else rootScreen.watchPage.watchControls(current);
         if(appearing)YourTubeMotion.enter(rootScreen.transport,rootScreen.dp(10));
     }
+    void syncMini(PlaybackView local,Video current,boolean remote){
+        if(!remote && local instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment && !rootScreen.flag("hideMini"))
+            rootScreen.mini.sync((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)local,current,
+                    rootScreen.getPaddingTop()+rootScreen.dp(52),rootScreen.playerWindow.miniBottomInset(),rootScreen.options.markers);
+        else rootScreen.mini.hide();
+    }
+
     final Runnable tick=new Runnable() {
         public void run() {
             if(!rootScreen.isAttachedToWindow()) return;
@@ -287,11 +294,7 @@ final class PhoneTransport {
                     !TextUtils.isEmpty(rootScreen.queueCurrent.channelId) && !Objects.equals(rootScreen.queueUi.playingRow.channelId,rootScreen.queueCurrent.channelId))){
                 rootScreen.queueUi.refreshPlayingRow.run();
             }
-            if(rootScreen.mini!=null){
-                if(!remote && local instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment && !rootScreen.flag("hideMini"))
-                    rootScreen.mini.sync((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)local,current,rootScreen.getPaddingTop()+rootScreen.dp(52),rootScreen.playerWindow.miniBottomInset(),rootScreen.options.markers);
-                else rootScreen.mini.hide();
-            }
+            if(rootScreen.mini!=null)syncMini(local,current,remote);
             updateControls(remote,current,state);
             if(rootScreen.castPage!=null)rootScreen.castPage.refresh(state);
             PlaybackView player=rootScreen.presenter.getPlayer();

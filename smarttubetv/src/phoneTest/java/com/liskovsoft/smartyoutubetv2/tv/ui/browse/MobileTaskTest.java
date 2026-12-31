@@ -55,6 +55,33 @@ public class MobileTaskTest {
         }
     }
 
+    @org.robolectric.annotation.Implements(value=com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.class,
+            isInAndroidSdk=false)
+    public static class BlockedPlayer {
+        @org.robolectric.annotation.Implementation protected boolean isEngineBlocked(){return true;}
+    }
+
+    @Config(shadows=BlockedPlayer.class)
+    @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    @Test public void deferredMinimiseSuppressesTheWindowSlideAtLaunch() throws Exception {
+        BrowseActivity home=Robolectric.buildActivity(BrowseActivity.class).get();
+        PlaybackActivity player=Robolectric.buildActivity(PlaybackActivity.class).get();
+        ViewManager views=ViewManager.instance(home);
+        views.setRoot(BrowseActivity.class);
+        views.register(BrowseView.class,BrowseActivity.class);
+        views.register(PlaybackView.class,PlaybackActivity.class,BrowseActivity.class);
+        views.addTop(home);
+        views.addTop(player);
+        player.overridePendingTransition(1,2);
+        views.startParentView(player);
+        assertNull(shadowOf(player).peekNextStartedActivity());
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNotNull(shadowOf(player).peekNextStartedActivityForResult().options);
+        assertTrue(shadowOf(player).hasCancelledPendingTransitions());
+        assertTrue((shadowOf(player).peekNextStartedActivity().getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION)!=0);
+        assertSamePane(player,BrowseActivity.class);
+    }
+
     private static void assertSamePane(Activity from, Class<?> target) throws Exception {
         Intent intent = shadowOf(from).getNextStartedActivity();
         assertNotNull(intent);

@@ -331,6 +331,10 @@ public final class PhoneScreen extends LinearLayout {
             if(profileUi.watchTime!=null)profileUi.watchTime.stop();
             PhoneNotice.background(host);
             returningFromCast=false;
+        }else if(mini!=null && !inPip && lockPanel==null && owner.equals(sessionOwner())){
+            // Attach the mini surface for the first browser frame, before focus and the next transport tick.
+            PlaybackView local=presenter.getPlayer();
+            if(local!=null && local.isEngineBlocked())transportUi.syncMini(local,local.getVideo(),NearbyLink.casting());
         }
         if(playerWindow.transition!=null)playerWindow.transition.reset();
     }

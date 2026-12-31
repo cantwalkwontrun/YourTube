@@ -100,10 +100,8 @@ final class PhonePlayerWindow {
                 || !com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager.instance(rootScreen.host).returnsTo(rootScreen.host,BrowseActivity.class))return false;
         Rect target=home.mini.destination(home.getWidth(),home.getHeight(),
                 home.getPaddingTop()+home.dp(52),home.playerWindow.miniBottomInset());
-        transition=new PhoneCollapse(home,rootScreen.videoSurface,rootScreen.spacer,rootScreen.belowVideo,target,()->{
-            rootScreen.playback.minimizeFromPhone();
-            rootScreen.playback.overridePendingTransition(0,0);
-        },()->transition=null);
+        transition=new PhoneCollapse(home,rootScreen.videoSurface,rootScreen.spacer,rootScreen.belowVideo,target,
+                rootScreen.playback::minimizeFromPhone,()->transition=null);
         return true;
     }
     boolean collapse(){

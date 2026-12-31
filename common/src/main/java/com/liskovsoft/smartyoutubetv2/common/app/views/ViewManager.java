@@ -434,7 +434,15 @@ public class ViewManager {
      */
     private void safeStartActivityInt(Context context, Intent intent) {
         try {
-            context.startActivity(intent);
+            // The phone player has already animated into the browser's miniplayer. The
+            // engine can defer this launch, so suppress the window slide here, at dispatch.
+            if (context instanceof Activity && (intent.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0) {
+                Activity from = (Activity) context;
+                from.startActivity(intent, android.app.ActivityOptions.makeCustomAnimation(from, 0, 0).toBundle());
+                from.overridePendingTransition(0, 0);
+            } else {
+                context.startActivity(intent);
+            }
         } catch (IllegalArgumentException | ActivityNotFoundException | IndexOutOfBoundsException | NullPointerException | SecurityException e) {
             // NPE: Attempt to write to field 'boolean com.android.server.am.ActivityStack.mConfigWillChange' on a null object reference
             Log.e(TAG, "Error when starting activity: %s", e.getMessage());
