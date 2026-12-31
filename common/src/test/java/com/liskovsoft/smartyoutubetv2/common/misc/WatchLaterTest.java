@@ -13,7 +13,8 @@ import static org.junit.Assert.*;
 
 public class WatchLaterTest {
     private final TestScheduler time = new TestScheduler();
-    private int writes, reads;
+    private int writes, reads, directReads;
+    private boolean foundInList;
     private boolean active = true;
 
     private TestObserver<PlaylistInfo> save(boolean lostReply, String... responses) {
@@ -23,6 +24,12 @@ public class WatchLaterTest {
     private TestObserver<PlaylistInfo> change(boolean selected, boolean lostReply, String... responses) {
         MediaItemService api = (MediaItemService) Proxy.newProxyInstance(MediaItemService.class.getClassLoader(),
                 new Class<?>[]{MediaItemService.class}, (proxy, method, args) -> {
+                    if ("watchLaterEntryObserve".equals(method.getName())) {
+                        assertEquals("video", args[0]);
+                        directReads++;
+                        return foundInList ? Observable.just(com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo.watchLaterEntry())
+                                : Observable.empty();
+                    }
                     assertEquals("getPlaylistsInfoObserve", method.getName());
                     assertEquals("video", args[0]);
                     return Observable.defer(() -> {
@@ -58,12 +65,34 @@ public class WatchLaterTest {
         assertEquals(3, reads);
     }
 
+    @Test public void realEntryConfirmsSaveWhenThePickerStaysStale() {
+        foundInList = true;
+        TestObserver<PlaylistInfo> result = save(false, "stale", "missing", "unknown", "error", "stale");
+        time.advanceTimeBy(4999, TimeUnit.MILLISECONDS);
+        assertEquals(0, directReads);
+        time.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+        result.assertValue(item -> "WL".equals(item.getPlaylistId()) && item.isSelected()).assertComplete();
+        assertEquals(1, directReads);
+        assertEquals(1, writes);
+    }
+
+    @Test public void realEntryCanConfirmLostReplyWithoutRepeatingTheSave() {
+        foundInList = true;
+        TestObserver<PlaylistInfo> result = save(true, "missing", "missing", "missing", "missing", "missing");
+        time.advanceTimeBy(1, TimeUnit.DAYS);
+        result.assertValue(PlaylistInfo::isSelected).assertComplete();
+        assertEquals(1, directReads);
+        assertEquals(1, writes);
+    }
+
     @Test public void unknownMembershipCannotConfirmFailedRemoval() {
+        foundInList = true;
         TestObserver<PlaylistInfo> result = change(false, true, "unknown", "unknown", "unknown", "unknown", "unknown");
         time.advanceTimeBy(5, TimeUnit.SECONDS);
         result.assertNoValues().assertError(java.util.NoSuchElementException.class);
         assertEquals(1, writes);
         assertEquals(5, reads);
+        assertEquals(0, directReads);
     }
 
     @Test public void membershipCannotProveThatAMoveSucceeded() {

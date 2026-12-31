@@ -77,6 +77,11 @@ public interface MediaItemService {
     Observable<Void> setDislikeObserve(MediaItem item);
     Observable<Void> removeDislikeObserve(MediaItem item);
     Observable<List<PlaylistInfo>> getPlaylistsInfoObserve(String videoId);
+
+    /** Positive evidence from the playlist itself. An empty result does not prove absence. */
+    default Observable<PlaylistInfo> watchLaterEntryObserve(String videoId) {
+        return Observable.empty();
+    }
     Observable<Void> addToPlaylistObserve(String playlistId, String videoId);
     Observable<Void> addToPlaylistObserve(String playlistId, MediaItem item);
     Observable<Void> removeFromPlaylistObserve(String playlistId, String videoId);

@@ -387,6 +387,11 @@ public class YouTubeMediaItemService implements MediaItemService {
     }
 
     @Override
+    public Observable<PlaylistInfo> watchLaterEntryObserve(String videoId) {
+        return RxHelper.fromCallable(PlaylistServiceWrapper.watchLaterEntry(videoId));
+    }
+
+    @Override
     public Observable<List<PlaylistInfo>> getPlaylistsInfoObserve(String videoId) {
         return RxHelper.fromCallable(() -> getPlaylistsInfo(videoId));
     }

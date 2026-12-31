@@ -255,7 +255,7 @@ final class PhoneOptions extends FrameLayout implements AppDialogView {
             }));
         }
         CommentsReceiver comments=option.getCommentsReceiver();
-        if(comments!=null)new PhoneThreads(list,comments);
+        if(comments!=null)new PhoneThreads(list,comments,VideoTimestamps.local(host));
     }
     public void finish(){if(!host.isFinishing())host.finish();}
     public void goBack(){if(!canGoBack()){finish();return;}revision++;pages.pop();display(true);}

@@ -46,7 +46,15 @@ public final class WatchLater {
                     .filter(item -> "WL".equals(item.getPlaylistId()) && Boolean.valueOf(selected).equals(item.getMembership()))
                     .firstOrError()
                     .onErrorResumeNext(error -> {
-                        if (attempt >= RECHECK_MS.length || !active.getAsBoolean()) return Single.error(error);
+                        if (!active.getAsBoolean()) return Single.error(error);
+                        if (attempt >= RECHECK_MS.length) {
+                            if (!selected) return Single.error(error);
+                            // A missing or stale checkbox can outlast all five reads. Only a real
+                            // entry in the account's Watch Later list can override it, never a local edit.
+                            return api.watchLaterEntryObserve(videoId)
+                                    .filter(item -> "WL".equals(item.getPlaylistId()) && Boolean.TRUE.equals(item.getMembership()))
+                                    .firstOrError().observeOn(scheduler);
+                        }
                         return Single.timer(RECHECK_MS[attempt], TimeUnit.MILLISECONDS, scheduler)
                                 .flatMap(tick -> confirm(api, videoId, active, selected, scheduler, attempt + 1));
                     })

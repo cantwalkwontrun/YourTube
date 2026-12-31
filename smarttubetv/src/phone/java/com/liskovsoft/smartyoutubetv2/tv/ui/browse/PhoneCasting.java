@@ -628,6 +628,15 @@ final class PhoneCasting {
             status.setOnClickListener(v->{if(current(target))bind(target);});
             PhoneMotion.responsive(status);
         }
+        private VideoTimestamps.Seek timestampSeek(){
+            Video target=video;
+            return millis->{
+                JSONObject state=displayed;
+                if(state!=null && current(target) && VideoTimestamps.inRange(millis,state.optLong("duration")))
+                    NearbyLink.transport(state,"seek",millis);
+            };
+        }
+
         private void details(MediaItemMetadata data,WatchInfo info){
             if(!TextUtils.isEmpty(data.getDescription())){
                 LinearLayout panel=rootScreen.watchPage.transparentRow();
@@ -646,6 +655,7 @@ final class PhoneCasting {
                 PhoneMotion.responsive(expand);
                 panel.addView(expand,-1,-2);
                 TextView description=rootScreen.label(data.getDescription(),14,INK);
+                VideoTimestamps.bind(description,timestampSeek());
                 description.setMaxLines(Integer.MAX_VALUE);
                 description.setLineSpacing(0,1.12f);
                 description.setPadding(rootScreen.dp(12),0,rootScreen.dp(12),rootScreen.dp(8));
@@ -657,7 +667,7 @@ final class PhoneCasting {
         }
         private void discussionPreview(MediaItemMetadata data){
             if(rootScreen.flag("hideChat"))return;
-            CommentPreview preview=new CommentPreview(rootScreen.host,rootScreen.largeText,rootScreen.options.highContrast);
+            CommentPreview preview=new CommentPreview(rootScreen.host,rootScreen.largeText,rootScreen.options.highContrast,timestampSeek());
             discussionCard=preview.box;
             LayoutParams card=new LayoutParams(-1,-2);
             card.setMargins(rootScreen.dp(12),rootScreen.dp(12),rootScreen.dp(12),rootScreen.dp(12));
@@ -675,7 +685,7 @@ final class PhoneCasting {
                 if(!current(target))return;
                 boolean firstOpen=commentsPanel==null;
                 openDiscussionPanel();
-                if(firstOpen)new PhoneThreads(threads,discussion.inlineComments());
+                if(firstOpen)new PhoneThreads(threads,discussion.inlineComments(),timestampSeek());
             });
             PhoneMotion.responsive(discussionCard);
         }

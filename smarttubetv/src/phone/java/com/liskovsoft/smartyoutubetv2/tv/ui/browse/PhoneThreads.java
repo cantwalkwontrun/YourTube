@@ -34,7 +34,14 @@ final class PhoneThreads implements CommentsReceiver.Callback {
     private final View loading;
     private CommentGroup previous;
     private int emptyPages;
+    private final VideoTimestamps.Seek seek;
+
     PhoneThreads(LinearLayout list,CommentsReceiver receiver){
+        this(list,receiver,null);
+    }
+
+    PhoneThreads(LinearLayout list,CommentsReceiver receiver,VideoTimestamps.Seek seek){
+        this.seek=seek;
         this.list=list;
         context=list.getContext();
         this.receiver=receiver;
@@ -393,6 +400,7 @@ final class PhoneThreads implements CommentsReceiver.Callback {
         byline.setMaxLines(2);byline.setEllipsize(TextUtils.TruncateAt.END);words.addView(byline);
         TextView content=text(item.getMessage(),compact?13:14,0xfff1f1f1);
         content.setPadding(0,dp(5),0,0);
+        VideoTimestamps.bind(content,seek);
         words.addView(content,-1,-2);
         body.addView(words,-1,-2);
         ImageView menu=new ImageView(context);

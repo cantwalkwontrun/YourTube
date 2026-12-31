@@ -140,6 +140,7 @@ final class PhoneCommentProfile extends Dialog implements View.OnAttachStateChan
             body.addView(title);
             TextView comment=text(14,0xffe6e6e6,false);
             comment.setText(item.getMessage());
+            VideoTimestamps.bind(comment,null);
             comment.setMaxLines(5);
             comment.setEllipsize(TextUtils.TruncateAt.END);
             body.addView(comment,-1,-2);

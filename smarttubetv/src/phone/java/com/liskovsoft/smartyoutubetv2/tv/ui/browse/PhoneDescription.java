@@ -8,7 +8,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.text.util.Linkify;
 import android.view.*;
 import android.widget.*;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
@@ -343,8 +342,7 @@ final class PhoneDescription {
             TextView copy=text(description,14,false);
             copy.setTextColor(0xfff6efe3);
             copy.setLineSpacing(0,1.12f);
-            copy.setLinkTextColor(0xff3ea6ff);
-            if(!GeneralData.instance(host).isChildModeEnabled())Linkify.addLinks(copy,Linkify.WEB_URLS);
+            VideoTimestamps.bind(copy,VideoTimestamps.local(host,video));
             copy.setMaxLines(6);
             copy.setEllipsize(TextUtils.TruncateAt.END);
             FrameLayout preview=new FrameLayout(host);

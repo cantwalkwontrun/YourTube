@@ -19,7 +19,14 @@ final class CommentPreview {
     private final TextView heading;
     private final boolean large,contrast;
 
+    private final VideoTimestamps.Seek seek;
+
     CommentPreview(Activity host,boolean large,boolean contrast){
+        this(host,large,contrast,null);
+    }
+
+    CommentPreview(Activity host,boolean large,boolean contrast,VideoTimestamps.Seek seek){
+        this.seek=seek;
         this.host=host;
         this.large=large;
         this.contrast=contrast;
@@ -76,6 +83,7 @@ final class CommentPreview {
         else Glide.with(host).load(photo.startsWith("//")?"https:"+photo:photo).circleCrop().error(R.drawable.phone_person).into(image);
         PhoneScreen.commentAuthor(image,item);
         TextView message=PhoneUi.label(host,item.getMessage(),13,PhoneUi.INK,large,contrast);
+        VideoTimestamps.bind(message,seek);
         message.setMaxLines(2);
         message.setEllipsize(TextUtils.TruncateAt.END);
         message.setPadding(dp(10),0,0,0);

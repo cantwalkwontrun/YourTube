@@ -1214,6 +1214,18 @@ public class PhoneWatchTest {
             ViewGroup root=ReflectionHelpers.getField(page,"root");
             ViewGroup dock=ReflectionHelpers.getField(screen,"dock");
             android.view.ViewParent original=dock.getParent();
+            if(!openChannel){
+                VideoTimestamps.Seek timestamp=ReflectionHelpers.callInstanceMethod(page,"timestampSeek");
+                java.util.Queue<JSONObject> commands=ReflectionHelpers.getField(stub,"commands");
+                timestamp.to(482000L);
+                JSONObject command=commands.remove();
+                assertEquals("seek",command.getString("action"));
+                assertEquals(482000L,command.getLong("value"));
+                ReflectionHelpers.setField(stub,"state",new JSONObject(state.toString()).put("revision",2L));
+                timestamp.to(398000L);
+                assertTrue(commands.isEmpty());
+                ReflectionHelpers.setField(stub,"state",state);
+            }
             PhoneQueueBar bar=ReflectionHelpers.getField(page,"queueBar");
             assertEquals(View.GONE,bar.getVisibility());
             state.getJSONArray("queue").put(next);

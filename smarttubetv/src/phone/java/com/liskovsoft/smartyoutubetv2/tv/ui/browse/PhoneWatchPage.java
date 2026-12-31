@@ -193,7 +193,7 @@ final class PhoneWatchPage {
                 PhoneMotion.responsive(comments);
                 rootScreen.transport.addView(comments,lp);
             }else{
-                CommentPreview preview=new CommentPreview(rootScreen.host,rootScreen.largeText,rootScreen.options.highContrast);
+                CommentPreview preview=new CommentPreview(rootScreen.host,rootScreen.largeText,rootScreen.options.highContrast,VideoTimestamps.local(rootScreen.host,current));
                 LinearLayout box=preview.box;
                 box.setOnClickListener(v->rootScreen.discussionUi.discuss());
                 PhoneMotion.responsive(box);

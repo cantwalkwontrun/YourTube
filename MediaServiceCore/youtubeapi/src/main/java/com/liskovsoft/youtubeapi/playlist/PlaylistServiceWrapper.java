@@ -257,15 +257,40 @@ public class PlaylistServiceWrapper extends PlaylistService {
     }
 
     // Capture the viewer before dispatch. Account refresh may replace its object without changing the selection.
-    public static Runnable pendingEdit(String playlistId, String videoId, @Nullable MediaItem video, boolean add) {
-        com.liskovsoft.youtubeapi.service.YouTubeSignInService signIn =
-                com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance();
+    private static Runnable accountGuard(com.liskovsoft.youtubeapi.service.YouTubeSignInService signIn, long owner) {
         long selection = signIn.selectionRevision();
-        long owner = profiles.getGeneration();
-        Runnable checkAccount = () -> {
+        return () -> {
             if (selection != signIn.selectionRevision() || owner != profiles.getGeneration())
                 throw new IllegalStateException("Playlist account changed");
         };
+    }
+
+    public static java.util.concurrent.Callable<PlaylistInfo> watchLaterEntry(String videoId) {
+        com.liskovsoft.youtubeapi.service.YouTubeSignInService signIn =
+                com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance();
+        long owner = profiles.getGeneration();
+        Runnable checkAccount = accountGuard(signIn, owner);
+        return () -> {
+            checkAccount.run();
+            Map<String, String> headers = signIn.headersFor(signIn.getSelectedAccount());
+            if (headers == null) throw new IllegalStateException("Playlist account unavailable");
+            // Bound the fallback, even when a large list is sorted oldest first.
+            int[] remaining = {3};
+            instance().findEntryId(headers, "WL", videoId, () -> {
+                checkAccount.run();
+                if (remaining[0]-- <= 0 || Thread.currentThread().isInterrupted())
+                    throw new IllegalStateException("Watch Later read limit reached");
+            });
+            checkAccount.run();
+            return YouTubePlaylistInfo.watchLaterEntry();
+        };
+    }
+
+    public static Runnable pendingEdit(String playlistId, String videoId, @Nullable MediaItem video, boolean add) {
+        com.liskovsoft.youtubeapi.service.YouTubeSignInService signIn =
+                com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance();
+        long owner = profiles.getGeneration();
+        Runnable checkAccount = accountGuard(signIn, owner);
         return () -> {
             if (playlistId == null || playlistId.isEmpty() || videoId == null || videoId.isEmpty())
                 throw new IllegalArgumentException("Missing playlist or video");

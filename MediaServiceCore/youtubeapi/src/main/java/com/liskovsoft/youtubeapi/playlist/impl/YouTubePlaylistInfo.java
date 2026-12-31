@@ -13,6 +13,14 @@ public class YouTubePlaylistInfo implements PlaylistInfo {
     private String mPlaylistId;
     private Boolean mMembership;
 
+    public static PlaylistInfo watchLaterEntry() {
+        YouTubePlaylistInfo info = new YouTubePlaylistInfo();
+        info.mTitle = "Watch Later";
+        info.mPlaylistId = "WL";
+        info.mMembership = true;
+        return info;
+    }
+
     public static List<PlaylistInfo> from(PlaylistsResult info) {
         if (info == null || info.getPlaylists() == null) {
             return null;
