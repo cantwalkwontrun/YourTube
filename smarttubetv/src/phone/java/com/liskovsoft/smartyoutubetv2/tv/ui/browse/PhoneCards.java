@@ -53,7 +53,7 @@ final class PhoneCards {
         PhoneThumbnail.cancel(image);
         PhoneThumbnail listener=new PhoneThumbnail(image);
         image.setTag(com.liskovsoft.smartyoutubetv2.tv.R.id.mobile_thumbnail_wait,listener);
-        request.listener(listener).into(image);
+        CardArtwork.timed(request.listener(listener),"card").into(image);
     }
     private final Set<WatchProgress> progressViews=new HashSet<>();
     private final Runnable updateProgress=new Runnable(){

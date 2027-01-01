@@ -5,6 +5,12 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 
 /** Grid navigation, pagination thresholds and formatting shared by TV cards and transport. */
 final class HomeLayoutPolicy {
+    static int nextRow(int first,int visible,int columns,int total){
+        if(first<0 || visible<=0 || columns<=0)return -1;
+        int next=((first+visible+columns-1)/columns)*columns;
+        return next<total?next:-1;
+    }
+
     private HomeLayoutPolicy() {}
     interface CardFilter { boolean matches(Video card,long now); }
     static boolean acceptAppend(Video existing,Video incoming,CardFilter filter) {

@@ -9,6 +9,7 @@ import android.widget.TextView;
 @android.annotation.SuppressLint("ViewConstructor")
 final class CardByline extends LinearLayout {
     private final TextView channel, stats;
+    private int measuredWidth=-1;
     private String full="", compact="", shortest="";
 
     CardByline(TextView channel,TextView stats){
@@ -25,6 +26,7 @@ final class CardByline extends LinearLayout {
     }
 
     void bind(CardMetadata meta){
+        measuredWidth=-1;
         VerifiedUploader.bind(channel,meta!=null && meta.verified);
         full=meta==null?"":meta.bylineStats(false,false);
         compact=meta==null?"":meta.bylineStats(true,false);
@@ -37,17 +39,19 @@ final class CardByline extends LinearLayout {
 
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int width=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
-        if(width>0 && MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
+        if(width>0 && width!=measuredWidth && MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED){
+            measuredWidth=width;
             int statPad=stats.getCompoundPaddingLeft()+stats.getCompoundPaddingRight();
             int channelPad=channel.getCompoundPaddingLeft()+channel.getCompoundPaddingRight();
             int desired=(int)Math.ceil(android.text.Layout.getDesiredWidth(channel.getText(),channel.getPaint()))+channelPad;
             int budget=Math.max(width*2/5,width-desired);
             String label=full;
-            if(stats.getPaint().measureText(label)+statPad>budget)label=compact;
-            if(stats.getPaint().measureText(label)+statPad>budget)label=shortest;
+            float textWidth=stats.getPaint().measureText(label);
+            if(textWidth+statPad>budget)textWidth=stats.getPaint().measureText(label=compact);
+            if(textWidth+statPad>budget)textWidth=stats.getPaint().measureText(label=shortest);
             if(!TextUtils.equals(label,stats.getText()))stats.setText(label);
             int used=label.isEmpty()?0:Math.min(Math.max(budget,width*3/5),
-                    statPad+(int)Math.ceil(stats.getPaint().measureText(label))+1);
+                    statPad+(int)Math.ceil(textWidth)+1);
             channel.getLayoutParams().width=label.isEmpty()?width:Math.max(1,Math.min(desired+1,width-used));
             stats.getLayoutParams().width=used;
         }

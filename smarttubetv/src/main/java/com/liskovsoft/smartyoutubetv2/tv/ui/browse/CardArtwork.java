@@ -13,6 +13,26 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 final class CardArtwork {
     private CardArtwork() {}
 
+    // Opt-in timing only. Never log the model, URL, video or account.
+    static RequestBuilder<Drawable> timed(RequestBuilder<Drawable> request,String kind){
+        if(!android.util.Log.isLoggable("YTArtwork",android.util.Log.DEBUG))return request;
+        long start=android.os.SystemClock.elapsedRealtime();
+        return request.addListener(new com.bumptech.glide.request.RequestListener<Drawable>(){
+            private boolean report(String result){
+                android.util.Log.d("YTArtwork",kind+" "+result+" "+(android.os.SystemClock.elapsedRealtime()-start)+"ms");
+                return false;
+            }
+            @Override public boolean onLoadFailed(com.bumptech.glide.load.engine.GlideException error,Object model,
+                    com.bumptech.glide.request.target.Target<Drawable> target,boolean first){
+                return report("failed");
+            }
+            @Override public boolean onResourceReady(Drawable resource,Object model,
+                    com.bumptech.glide.request.target.Target<Drawable> target,com.bumptech.glide.load.DataSource source,boolean first){
+                return report(source.name());
+            }
+        });
+    }
+
     static RequestBuilder<Drawable> request(RequestManager manager, ImageView image, String url,
                                             String original, String preview, int fadeMs) {
         RequestBuilder<Drawable> request=manager.load(url).centerCrop();

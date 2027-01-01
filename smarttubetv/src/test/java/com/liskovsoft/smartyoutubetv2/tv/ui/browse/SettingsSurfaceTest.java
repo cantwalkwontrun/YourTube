@@ -140,6 +140,22 @@ public class SettingsSurfaceTest {
         return v;
     }
 
+    @Test public void prefetchCoversOneUnseenRowAndClampsAtEnd(){
+        assertEquals(6,HomeLayoutPolicy.nextRow(0,6,3,25));
+        assertEquals(9,HomeLayoutPolicy.nextRow(3,5,3,25));
+        assertEquals(9,HomeLayoutPolicy.nextRow(3,6,3,10));
+        assertEquals(-1,HomeLayoutPolicy.nextRow(6,4,3,10));
+        assertEquals(-1,HomeLayoutPolicy.nextRow(0,0,3,25));
+        assertEquals(-1,HomeLayoutPolicy.nextRow(0,3,0,25));
+    }
+
+    @Test public void measurementTileHasItsOwnStableRecyclePool() throws Exception {
+        homeBatch(VideoGroup.ACTION_REPLACE,watched("alpha",0),watched("beta",0));
+        android.widget.GridView grid=org.robolectric.util.ReflectionHelpers.getField(surface,"grid");
+        assertEquals(2,grid.getAdapter().getViewTypeCount());
+        assertTrue(grid.getAdapter().getItemViewType(0)!=grid.getAdapter().getItemViewType(1));
+    }
+
     @Test public void homeThresholdAndFreshOnlyReachGridAndRecycledTiles() throws Exception {
         Video[] batch={watched("zero",0),watched("ten",10),watched("below",89),watched("near",89.9f),
                 watched("exact",90),watched("above",99),watched("end",100),watched("unknown",-1),

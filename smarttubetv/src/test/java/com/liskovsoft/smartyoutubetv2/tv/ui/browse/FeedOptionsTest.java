@@ -62,6 +62,40 @@ public class FeedOptionsTest {
     private Application app;
     private FeedOptions options;
 
+    @Test public void pendingPortraitsResumeOnceAndIgnoreCancelledRows(){
+        int[] resumed={0};
+        Runnable live=()->resumed[0]++;
+        Runnable gone=()->resumed[0]+=10;
+        String a="busyOwnerA",b="busyOwnerB";
+        try{
+            assertTrue(ChannelPicture.queueOwnerCheck(a,()->{}));
+            assertTrue(ChannelPicture.queueOwnerCheck(b,()->{}));
+            assertFalse(ChannelPicture.reserveOrWait(live));
+            assertFalse(ChannelPicture.reserveOrWait(live));
+            assertFalse(ChannelPicture.reserveOrWait(gone));
+            Video unknown=Video.from("unknownLogo");
+            assertFalse(ChannelPicture.prefetch(app,unknown,36,live));
+            Video supplied=Video.from("suppliedLogo");
+            supplied.authorImageUrl="android.resource://android/"+android.R.drawable.ic_media_play;
+            assertTrue(ChannelPicture.prefetch(app,supplied,36,live));
+            ChannelPicture.cancelPrefetch(gone);
+            ChannelPicture.finishOwnerCheck(a);
+            org.robolectric.util.ReflectionHelpers.callStaticMethod(ChannelPicture.class,"drainQueue");
+            assertEquals(1,resumed[0]);
+        }finally{
+            ChannelPicture.cancelPrefetch(live);
+            ChannelPicture.cancelPrefetch(gone);
+            ChannelPicture.finishOwnerCheck(b);
+        }
+    }
+
+    @Test public void speculativePortraitsReserveCapacityForVisibleCards(){
+        assertTrue(ChannelPicture.canPrefetch(0,false));
+        assertTrue(ChannelPicture.canPrefetch(1,false));
+        assertFalse(ChannelPicture.canPrefetch(2,false));
+        assertFalse(ChannelPicture.canPrefetch(0,true));
+    }
+
     @Test public void avatarRetrySurvivesLongerOutageWithoutBusyLoop(){
         assertEquals(2500L,ChannelPicture.retryDelay(0));
         assertEquals(20000L,ChannelPicture.retryDelay(3));

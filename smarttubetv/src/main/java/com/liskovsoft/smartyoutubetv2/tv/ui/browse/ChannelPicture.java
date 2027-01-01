@@ -36,6 +36,12 @@ public final class ChannelPicture extends FrameLayout {
     private final TextView letter;
     private final Rect visible=new Rect();
     private final Runnable lookup=this::request;
+    private final Runnable anticipate=this::anticipate;
+    private void anticipate(){
+        if(!active || !observing || !isShown() || loaded || getGlobalVisibleRect(visible))return;
+        if(candidate()!=null){retry(0);return;}
+        if(reserveOrWait(anticipate))request(true);
+    }
     private Runnable ownerCheck;
     private String key,videoId,channelId,lastAuthor;
     private boolean observing, windowed, active, hasRequest;
@@ -56,6 +62,7 @@ public final class ChannelPicture extends FrameLayout {
     private void cancelPending(){
         QUEUED.remove(this);
         removeCallbacks(lookup);
+        removeCallbacks(anticipate);
         stopObserving();
     }
     private void clearImage(){
@@ -76,14 +83,17 @@ public final class ChannelPicture extends FrameLayout {
         ViewTreeObserver tree=getViewTreeObserver();
         if(tree.isAlive())tree.removeOnPreDrawListener(whenVisible);
         observing=false;
+        removeCallbacks(anticipate);
+        cancelPrefetch(anticipate);
     }
     // Android can reuse a cached display list without calling dispatchDraw on scroll.
     private void awaitVisibility(){
         if(observing || loaded || !isAttachedToWindow() || TextUtils.isEmpty(videoId))return;
         if(windowed){
             if(!active)return;
-            // Prefetch known artwork only. Metadata lookups still require a visible logo.
+            // Allow a short fling to settle before spending a spare metadata slot.
             if(isShown() && candidate()!=null){retry(0);return;}
+            postDelayed(anticipate,120);
         }
         observing=true;
         getViewTreeObserver().addOnPreDrawListener(whenVisible);
@@ -96,7 +106,8 @@ public final class ChannelPicture extends FrameLayout {
     static long retryDelay(int failures){
         return Math.min(60000L,2500L << Math.min(7,Math.max(0,failures)));
     }
-    private String candidate(){
+    private String candidate(){return candidate(key,supplied);}
+    private static String candidate(String key,String supplied){
         String verified=VERIFIED.get(key);
         if(usable(verified))return verified;
         String known=CACHE.get(key);
@@ -192,7 +203,10 @@ public final class ChannelPicture extends FrameLayout {
         WORK.execute(()->{
             try { YouTubeMediaItemService.resolveCardChannel(id); }
             catch (RuntimeException unavailable) { /* Keep unverified cards visible offline. */ }
-            MAIN.post(()->finishOwnerCheck(id));
+            MAIN.post(()->{
+                finishOwnerCheck(id);
+                drainQueue();
+            });
         });
     }
 
@@ -222,10 +236,48 @@ public final class ChannelPicture extends FrameLayout {
         for (Runnable check:pending) check.run();
     }
 
-    private void request(){
+    // One callback per active portrait or TV row. Never poll a saturated pool.
+    private static final Set<Runnable> DEFERRED=new LinkedHashSet<>();
+    static void cancelPrefetch(Runnable task){DEFERRED.remove(task);}
+    static boolean reserveOrWait(Runnable task){
+        if(spareSlot())return true;
+        DEFERRED.add(task);
+        return false;
+    }
+    private static boolean spareSlot(){
+        return canPrefetch(WAITING.size()+OWNER_CHECKS.size(),!QUEUED.isEmpty());
+    }
+
+    static boolean canPrefetch(int busy,boolean visibleWaiting){
+        return !visibleWaiting && busy<MAX_LOOKUPS-1;
+    }
+
+    // TV has no attached views for the next row. Join the same per-owner
+    // lookup as visible tiles and keep at least one worker available.
+    static boolean prefetch(Context context,Video video,int size,Runnable resume){
+        if(TextUtils.isEmpty(video.videoId))return true;
+        String owner=TextUtils.isEmpty(video.channelId)?CardChannels.cached(video.videoId):video.channelId;
+        String key=TextUtils.isEmpty(owner)?"v:"+video.videoId:"c:"+owner;
+        String url=candidate(key,video.authorImageUrl);
+        if(url!=null){warm(context,url,size);return true;}
+        Long retry=RETRY.get(key);
+        if((retry!=null && retry>SystemClock.elapsedRealtime()) || WAITING.containsKey(key))return true;
+        if(!reserveOrWait(resume))return false;
+        WAITING.put(key,new ArrayList<>());
+        fetch(key,video.videoId,owner,context.getApplicationContext(),size);
+        return true;
+    }
+
+    private static void warm(Context context,String url,int size){
+        Glide.with(context.getApplicationContext()).load(url.startsWith("//")?"https:"+url:url)
+                .circleCrop().priority(com.bumptech.glide.Priority.LOW).preload(size,size);
+    }
+
+    private void request(){request(false);}
+    private void request(boolean speculative){
         if(loaded || (windowed && !active))return;
         String known=candidate();
-        if(!isShown() || ((!windowed || known==null) && !getGlobalVisibleRect(visible))){
+        if(!isShown() || (!speculative && (!windowed || known==null) && !getGlobalVisibleRect(visible))){
             awaitVisibility();
             return;
         }
@@ -248,7 +300,7 @@ public final class ChannelPicture extends FrameLayout {
         waiting=new ArrayList<>();
         waiting.add(new WeakReference<>(this));
         WAITING.put(key,waiting);
-        fetch(key,videoId,channelId);
+        fetch(key,videoId,channelId,null,0);
     }
     private static void drainQueue(){
         while(WAITING.size()<MAX_LOOKUPS && !QUEUED.isEmpty()){
@@ -256,12 +308,20 @@ public final class ChannelPicture extends FrameLayout {
             QUEUED.remove(next);
             if(next.isAttachedToWindow())next.request();
         }
+        while(!DEFERRED.isEmpty() && spareSlot()){
+            Runnable next=DEFERRED.iterator().next();
+            DEFERRED.remove(next);
+            next.run();
+        }
     }
-    private static void fetch(String key,String id,String channel){
+    private static void fetch(String key,String id,String channel,Context prefetchContext,int size){
         WORK.execute(()->{
+            long start=SystemClock.elapsedRealtime();
             String url=null;
             try{url=YouTubeMediaItemService.cardAvatar(id,channel);}
             catch(RuntimeException ignored){ /* Initial remains visible when offline. */ }
+            if(android.util.Log.isLoggable("YTArtwork",android.util.Log.DEBUG))
+                android.util.Log.d("YTArtwork","lookup "+(SystemClock.elapsedRealtime()-start)+"ms");
             final String result=url;
             MAIN.post(()->{
                 List<WeakReference<ChannelPicture>> views=WAITING.remove(key);
@@ -273,7 +333,8 @@ public final class ChannelPicture extends FrameLayout {
                     String owner=TextUtils.isEmpty(channel)?CardChannels.cached(id):null;
                     if(owner!=null)CACHE.put("c:"+owner,result);
                 }
-                long cooldown=0;
+                if(found && prefetchContext!=null && views.isEmpty())warm(prefetchContext,result,size);
+                long cooldown=!found && views.isEmpty()?retryDelay(0):0;
                 for(WeakReference<ChannelPicture> ref:views){
                     ChannelPicture tile=ref.get();
                     if(tile!=null && !tile.loaded && tile.isAttachedToWindow() && key.equals(tile.key)){
@@ -322,7 +383,8 @@ public final class ChannelPicture extends FrameLayout {
                     }
                     return false;
                 }
-            }).into(image);
+            });
+        CardArtwork.timed(request,"logo").into(image);
     }
     @Override protected void onDetachedFromWindow(){
         cancelPending();

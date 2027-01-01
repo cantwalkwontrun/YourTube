@@ -415,7 +415,7 @@ final class YourTubeSurface extends LinearLayout {
                 CardArtwork.request(Glide.with(host),image,url,fallback,preview,165);
         // GridView can hand us an image still measured for the previous column width.
         if(tileWidth>0)request.override(tileWidth,Math.max(1,tileWidth*9/16));
-        request.into(image);
+        CardArtwork.timed(request,"card").into(image);
     }
     void reset() {
         leave();
@@ -449,6 +449,8 @@ final class YourTubeSurface extends LinearLayout {
     }
     void leave() { leave(false); }
     private void leave(boolean keepFeed) {
+        stopWarmup();
+        metadata.evictAll();
         cancelReload();
         removeCallbacks(refreshEdges);
         refreshTop=null;refreshEnd=null;searchTarget=null;
@@ -492,6 +494,7 @@ final class YourTubeSurface extends LinearLayout {
         host.surface = null;
     }
     void pause() {
+        stopWarmup();
         cancelReload();
         paused = true;
         if(rail!=null && main!=null)finishSidebarSlide();
@@ -818,6 +821,7 @@ final class YourTubeSurface extends LinearLayout {
                 boolean included=visibleIds.contains(v.videoId);
                 if (visible==included) {
                     cardRevision++;
+                    metadata.remove(v);
                     if (visible) for(int i=0;i<grid.getChildCount();i++) {
                         View child=grid.getChildAt(i);
                         if(child instanceof Tile && child.getTag()==v)
@@ -1258,6 +1262,14 @@ final class YourTubeSurface extends LinearLayout {
         feed.addView(empty, MATCH_PARENT, px(65));
 
         grid = new GridView(host) {
+            @Override protected void layoutChildren(){
+                // A layout can bind a whole row. Read history once for those
+                // cards, then drop the snapshot before playback/profile changes.
+                bindingGrid=true;
+                try {super.layoutChildren();}
+                finally {bindingGrid=false; rowProgress=null;}
+                if(this==grid && getChildCount()>0)scheduleWarmup();
+            }
             @Override protected void onMeasure(int width, int height) {
                 measuringGrid = true;
                 try {
@@ -1414,6 +1426,8 @@ final class YourTubeSurface extends LinearLayout {
     void filter() {
         if (paused || changingSection || grid==null || presenter.getCurrentSection()==null || sectionId!=presenter.getCurrentSection().getId()) return;
         cardRevision++;
+        stopWarmup();
+        metadata.evictAll();
         boolean initial = (!previewSection && first==null && currentNav.hasFocus()) || empty.hasFocus() || grid.hasFocus();
         cards.clear();
         visibleIds.clear();
@@ -1468,6 +1482,75 @@ final class YourTubeSurface extends LinearLayout {
             if (!requestPage(null)) fillBudget++;
         }
     }
+    private boolean bindingGrid;
+    private Map<String,VideoStateService.State> rowProgress;
+    private float tileProgress(Video video,boolean library){
+        if(!options.markers || TextUtils.isEmpty(video.videoId))return 0;
+        if(library)return options.progress(video);
+        if(bindingGrid && rowProgress==null)rowProgress=options.progressSnapshot();
+        return options.homeProgress(video,rowProgress);
+    }
+
+    private static final class PreparedText {
+        final Video video;
+        final CardMetadata text;
+        final long created=android.os.SystemClock.elapsedRealtime();
+        PreparedText(Video video){this.video=video;text=new CardMetadata(video);}
+    }
+    private final android.util.LruCache<Video,PreparedText> metadata=new android.util.LruCache<>(24);
+    private CardMetadata homeText(Video video){
+        PreparedText entry=metadata.get(video);
+        if(entry==null || entry.video!=video || android.os.SystemClock.elapsedRealtime()-entry.created>=30000){
+            entry=new PreparedText(video);
+            metadata.put(video,entry);
+        }
+        return entry.text;
+    }
+
+    private int warmStart=-1,warmIndex,warmWidth;
+    private final ArrayDeque<Video> pendingPortraits=new ArrayDeque<>();
+    private final Runnable warmPortraits=this::warmPortraits;
+    private final Runnable warmStep=this::warmOne;
+    private void stopWarmup(){
+        removeCallbacks(warmStep);
+        ChannelPicture.cancelPrefetch(warmPortraits);
+        pendingPortraits.clear();
+        warmStart=-1;
+    }
+    private void scheduleWarmup(){
+        if(grid==null || paused || libraryPage() || !presenter.isHomeSection())return;
+        int start=HomeLayoutPolicy.nextRow(grid.getFirstVisiblePosition(),grid.getChildCount(),
+                grid.getNumColumns(),cards.size());
+        int width=grid.getColumnWidth()-px(10);
+        if(start==warmStart && width==warmWidth)return;
+        stopWarmup();
+        if(start<0 || width<=0)return;
+        warmStart=warmIndex=start;
+        warmWidth=width;
+        postDelayed(warmStep,100);
+    }
+    // Only the next row, one card per frame after focus settles.
+    private void warmOne(){
+        if(grid==null || paused || changingSection || !isShown() || host.isDestroyed() ||
+                host.isFinishing() || libraryPage() || !presenter.isHomeSection() ||
+                warmIndex>=cards.size() || warmIndex>=warmStart+grid.getNumColumns())return;
+        Video video=cards.get(warmIndex++);
+        homeText(video);
+        artwork(null,video,false,warmWidth);
+        // Known URLs can start immediately even when an earlier logo needs a lookup.
+        if(video.hasVideo() && !ChannelPicture.prefetch(host,video,px(36),warmPortraits))
+            pendingPortraits.addLast(video);
+        if(warmIndex<warmStart+grid.getNumColumns())postOnAnimation(warmStep);
+    }
+
+    private void warmPortraits(){
+        if(grid==null || paused || changingSection || !isShown() || warmStart<0 || !presenter.isHomeSection())return;
+        while(!pendingPortraits.isEmpty()){
+            if(!ChannelPicture.prefetch(host,pendingPortraits.peekFirst(),px(36),warmPortraits))return;
+            pendingPortraits.removeFirst();
+        }
+    }
+
     private class Tile extends LinearLayout {
         final ProgressBar watched = new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
         final ImageView photo = image(10);
@@ -1553,7 +1636,7 @@ final class YourTubeSurface extends LinearLayout {
                     MainUIData.instance(host).isUnlocalizedTitlesEnabled() ? v.unlocalizedTitle : null;
             title.setText(TextUtils.isEmpty(replacement) ? v.title : replacement);
             VerifiedUploader.bind(title,v.isChannel() && v.isAuthorVerified);
-            CardMetadata meta = new CardMetadata(v);
+            CardMetadata meta = library?new CardMetadata(v):homeText(v);
             creator.bind(v.hasVideo()?v:null,meta.channel);
             if (!library && presenter.isHomeSection()) options.verifyHomeCard(v,meta.channel,creator,()->{
                 if (!paused && !settings && grid!=null && presenter.isHomeSection() && source.get(v.videoId)==v)
@@ -1564,8 +1647,7 @@ final class YourTubeSurface extends LinearLayout {
             badge.setText(v.isLive ? "LIVE" : v.isUpcoming ? "Upcoming" :
                     HomeLayoutPolicy.runtimeBadge(v.badge,v.getDurationMs()));
             badge.setVisibility(badge.length()>0 ? VISIBLE : GONE);
-            float progress = !options.markers || TextUtils.isEmpty(v.videoId) ? 0 :
-                    library ? options.progress(v) : options.homeProgress(v,null);
+            float progress = tileProgress(v,library);
             // Never round a visible Home card up to the exclusion threshold.
             int percent = library ? Math.round(progress) : (int)progress;
             watched.setVisibility(progress>0 ? VISIBLE : GONE);
@@ -1586,6 +1668,9 @@ final class YourTubeSurface extends LinearLayout {
             return prepared.size()<6;
         }
         public int getCount() { return cards.size(); }
+        // Keep the position-zero measurement probe out of the scrolling scrap pool.
+        @Override public int getViewTypeCount(){return 2;}
+        @Override public int getItemViewType(int position){return position==0?1:0;}
         public Video getItem(int i) { return cards.get(i); }
         public long getItemId(int i) { return i; }
         public View getView(int i, View old, ViewGroup parent) {
@@ -1716,13 +1801,18 @@ final class YourTubeSurface extends LinearLayout {
         artwork(target,item,originalOnly,0);
     }
     private void artwork(ImageView target,Video item,boolean originalOnly,int tileWidth) {
-        SponsorBadge.bind(target,item.videoId,item.channelId);
+        if(target!=null)SponsorBadge.bind(target,item.videoId,item.channelId);
         String original=item.cardImageUrl;
         if (TextUtils.isEmpty(original) && !TextUtils.isEmpty(item.videoId))
             original="https://i.ytimg.com/vi/"+item.videoId+"/hqdefault.jpg";
         DeArrowData da=DeArrowData.instance(host);
         String primary=originalOnly ? original : ClickbaitRemover.updateThumbnail(item, original,
                 MainUIData.instance(host).getThumbQuality(), da.isDeArrowEnabled() && da.isReplaceThumbnailsEnabled());
+        if(target==null){
+            if(!TextUtils.isEmpty(primary))CardArtwork.timed(Glide.with(host).load(primary).centerCrop()
+                    .priority(com.bumptech.glide.Priority.LOW),"ahead").preload(tileWidth,Math.max(1,tileWidth*9/16));
+            return;
+        }
         String preview=!TextUtils.isEmpty(item.altCardImageUrl) && TextUtils.equals(primary,item.altCardImageUrl)
                 ? ClickbaitRemover.updateThumbnail(item,original,MainUIData.instance(host).getThumbQuality(),false) : null;
         load(target,primary,TextUtils.equals(primary,original) ? null : original,preview,tileWidth);
