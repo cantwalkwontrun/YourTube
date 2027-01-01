@@ -4,6 +4,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaSubtitle;
 import java.util.List;
 import java.util.Locale;
 
+/** Scores candidate subtitle tracks before the transcript request starts. */
 public final class TranscriptTracks {
     private TranscriptTracks() {}
 

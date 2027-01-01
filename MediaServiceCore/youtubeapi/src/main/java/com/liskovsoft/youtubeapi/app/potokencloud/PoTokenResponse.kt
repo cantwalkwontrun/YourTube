@@ -4,6 +4,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers
 
 private const val DELIM: String = "%pot%"
 
+/** Represents the response returned by this token provider. */
 internal data class PoTokenResponse(
     var visitorData: String?,
     val placeholderPoToken: String?,

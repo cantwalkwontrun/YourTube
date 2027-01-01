@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.youtubeapi.app.models.AppInfo;
 
+/** Serializes application metadata for reuse across requests. */
 public class AppInfoCached extends AppInfo {
     private static final String DELIM = "%aic%";
     private final String mPlayerUrl;

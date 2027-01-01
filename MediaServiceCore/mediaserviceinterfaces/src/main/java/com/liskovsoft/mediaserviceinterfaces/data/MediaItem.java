@@ -2,6 +2,7 @@ package com.liskovsoft.mediaserviceinterfaces.data;
 
 import android.media.Rating;
 
+/** Browse entry with display metadata and identifiers for supported actions. */
 public interface MediaItem {
     int TYPE_UNDEFINED = -1;
     int TYPE_VIDEO = 0;

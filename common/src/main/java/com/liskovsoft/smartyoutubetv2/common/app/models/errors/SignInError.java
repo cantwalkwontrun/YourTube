@@ -4,6 +4,7 @@ import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
 
+/** Offers account sign-in when a section requires authentication. */
 public class SignInError implements ErrorFragmentData {
     private final Context mContext;
 

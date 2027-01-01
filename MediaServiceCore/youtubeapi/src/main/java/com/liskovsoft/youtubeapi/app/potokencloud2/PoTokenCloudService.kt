@@ -5,6 +5,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
+/** Maintains retry timing and token lifetime for the cloud provider. */
 internal object PoTokenCloudService {
     private const val RETRY_DELAY_MS: Long = 20_000
     private const val PO_TOKEN_LIFETIME_MS: Long = 12 * 60 * 60 * 1_000

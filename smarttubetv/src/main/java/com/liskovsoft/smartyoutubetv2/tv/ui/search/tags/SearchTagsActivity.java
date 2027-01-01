@@ -5,6 +5,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
+/** Hosts the search suggestions screen. */
 public class SearchTagsActivity extends LeanbackActivity {
     private SearchTagsFragment mFragment;
 

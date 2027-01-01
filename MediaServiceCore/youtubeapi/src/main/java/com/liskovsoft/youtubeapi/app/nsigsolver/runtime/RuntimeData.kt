@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.nsigsolver.runtime
 
 import java.security.MessageDigest
 
+/** Groups script resources used by the player runtime. */
 internal enum class ScriptType(val value: String) {
     LIB("lib"),
     CORE("core");

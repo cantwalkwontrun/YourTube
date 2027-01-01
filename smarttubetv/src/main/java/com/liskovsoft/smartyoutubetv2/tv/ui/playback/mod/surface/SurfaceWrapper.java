@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.playback.mod.surface;
 import android.view.SurfaceHolder;
 import android.view.View;
 
+/** Provides a common view and surface callback contract for both rendering backends. */
 public interface SurfaceWrapper {
     int SURFACE_NOT_CREATED = 0;
     int SURFACE_CREATED = 1;

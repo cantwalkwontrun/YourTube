@@ -7,6 +7,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Lists notifications and submits requests to hide individual entries. */
 @WithGson
 internal interface NotificationsApi {
     @Headers("Content-Type: application/json")

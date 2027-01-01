@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.lounge.models.commands;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Identifies the remote device associated with the session. */
 public class RemoteParams {
     private static final String PAIRING_TYPE_MANUAL = "manual";
 

@@ -1,5 +1,6 @@
 package com.liskovsoft.youtubeapi.dearrow.data
 
+/** Groups the available replacement titles and thumbnails. */
 internal data class BrandingList(
     val titles: List<Title?>?,
     val thumbnails: List<Thumbnail?>?,

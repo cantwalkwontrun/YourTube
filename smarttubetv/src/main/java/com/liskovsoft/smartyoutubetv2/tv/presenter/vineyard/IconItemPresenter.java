@@ -8,6 +8,7 @@ import androidx.leanback.widget.Presenter;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Option;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.vineyard.IconCardView;
 
+/** Binds an option label and icon to a search card. */
 public class IconItemPresenter extends Presenter {
     
     private static int GRID_ITEM_WIDTH = 350;

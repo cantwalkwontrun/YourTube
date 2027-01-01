@@ -4,6 +4,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers
 
 private const val DELIM: String = "%nsd%"
 
+/** Stores player-specific data for later playback requests. */
 internal data class NSigData(
     val nFuncPlayerUrl: String,
     val nFuncParams: List<String>,

@@ -8,6 +8,7 @@ import android.speech.SpeechRecognizer;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.FeedOptions;
 
+/** Checks recognizer availability separately from the user's voice search preference. */
 public final class VoiceSearch {
     private VoiceSearch() {}
 

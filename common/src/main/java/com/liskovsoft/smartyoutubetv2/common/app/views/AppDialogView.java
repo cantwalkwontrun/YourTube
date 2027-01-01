@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCatego
 
 import java.util.List;
 
+/** Page revisions invalidate delayed picker responses after navigation, including Back. */
 public interface AppDialogView {
     void show(List<OptionCategory> categories, CharSequence title, boolean isExpandable, boolean isTransparent, boolean isOverlay, int id);
     void finish();

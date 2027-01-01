@@ -13,6 +13,7 @@ import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Shows the upgrade message once per application version. */
 final class UpdateWelcome {
     static void show(Activity host) {
         SharedPreferences prefs=host.getSharedPreferences("yourtube_updates",0);

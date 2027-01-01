@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.views;
 
+/** Displays the approval URL and device authorization code. */
 public interface SignInView {
     void showCode(String userCode, String signInUrl);
     void showCode(String userCode, String signInUrl, String fullSignInUrl);

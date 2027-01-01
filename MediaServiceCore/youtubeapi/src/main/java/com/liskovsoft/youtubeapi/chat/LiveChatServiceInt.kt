@@ -10,6 +10,7 @@ import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 
+/** Polling and callbacks run on the caller's thread until interrupted. */
 internal object LiveChatServiceInt {
     private val TAG = LiveChatServiceInt::class.simpleName
     private val mApi = RetrofitHelper.create(LiveChatApi::class.java)

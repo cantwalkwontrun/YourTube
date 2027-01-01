@@ -2,6 +2,7 @@ package com.liskovsoft.mediaserviceinterfaces.data;
 
 import java.util.List;
 
+/** A stream variant with encoding, addressing and segment details. */
 public interface MediaFormat extends Comparable<MediaFormat> {
     int FORMAT_TYPE_DASH = 0;
     int FORMAT_TYPE_REGULAR = 1;

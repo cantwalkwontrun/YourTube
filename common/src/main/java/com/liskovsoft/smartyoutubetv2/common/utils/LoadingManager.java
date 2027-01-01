@@ -14,6 +14,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SearchView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 
+/** The overload taking a view class checks that the expected screen type is still on top. */
 public class LoadingManager {
     public static void showLoading(Context context, boolean show, Class<?> view) {
         Class<?> topView = ViewManager.instance(context).getTopView();

@@ -10,6 +10,7 @@ import android.view.View;
 import androidx.leanback.widget.BaseCardView;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Displays progress in the same row as result cards. */
 public class LoadingCardView extends BaseCardView {
 
     private View mProgressBar;

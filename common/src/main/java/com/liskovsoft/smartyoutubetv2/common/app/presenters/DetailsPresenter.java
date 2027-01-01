@@ -7,6 +7,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.DetailsView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 
+/** Forwards the selected video to the details view when it becomes available. */
 public class DetailsPresenter extends BasePresenter<DetailsView> {
     @SuppressLint("StaticFieldLeak")
     private static DetailsPresenter sInstance;

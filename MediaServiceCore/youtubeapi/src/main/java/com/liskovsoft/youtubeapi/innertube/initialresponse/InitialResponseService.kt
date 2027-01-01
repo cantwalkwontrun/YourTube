@@ -14,6 +14,7 @@ import com.liskovsoft.youtubeapi.innertube.models.PlayerResult
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfo
 import java.util.regex.Pattern
 
+/** Reads embedded playback data from the initial watch response. */
 internal object InitialResponseService {
     private val YT_INITIAL_PLAYER_RESPONSE_RE: Pattern = Pattern.compile("""ytInitialPlayerResponse\s*=""")
 

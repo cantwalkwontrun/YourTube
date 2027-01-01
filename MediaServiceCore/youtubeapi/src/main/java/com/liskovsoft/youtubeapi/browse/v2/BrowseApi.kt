@@ -9,6 +9,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Declares browse requests for the supported client layouts. */
 @WithGson
 internal interface BrowseApi {
     @Headers(

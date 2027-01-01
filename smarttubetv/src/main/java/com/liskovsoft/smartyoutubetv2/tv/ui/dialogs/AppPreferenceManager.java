@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/** Maps option categories to Android preferences and routes changes to option callbacks. */
 public class AppPreferenceManager {
     private final Context mContext;
     private final Runnable mOnChange;

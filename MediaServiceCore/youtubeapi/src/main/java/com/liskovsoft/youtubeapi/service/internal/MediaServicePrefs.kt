@@ -12,6 +12,7 @@ import com.liskovsoft.youtubeapi.service.YouTubeSignInService
 
 private const val PREF_NAME = "yt_service_prefs"
 
+/** Listeners may flush pending writes before the generation advances and reload after the profile switch. */
 @SuppressLint("StaticFieldLeak")
 internal object MediaServicePrefs: SharedPreferencesBase(AppService.instance().context, PREF_NAME), OnAccountChange {
     private const val ANONYMOUS_PROFILE_NAME = "anonymous"

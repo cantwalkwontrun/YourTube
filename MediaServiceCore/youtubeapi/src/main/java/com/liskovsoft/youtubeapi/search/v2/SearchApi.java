@@ -10,6 +10,7 @@ import retrofit2.http.Header;
 import retrofit2.http.Headers;
 import retrofit2.http.POST;
 
+/** Declares search requests for this version of the results layout. */
 @WithGson
 public interface SearchApi {
     String SEARCH_URL = "https://www.youtube.com/youtubei/v1/search";

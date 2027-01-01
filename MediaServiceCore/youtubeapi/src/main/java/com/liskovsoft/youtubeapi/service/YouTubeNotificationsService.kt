@@ -9,6 +9,7 @@ import com.liskovsoft.youtubeapi.notifications.NotificationsServiceInt
 import com.liskovsoft.youtubeapi.notifications.NotificationsServiceIntWrapper
 import io.reactivex.Observable
 
+/** Checks authentication before reading notifications or submitting changes. */
 internal object YouTubeNotificationsService: NotificationsService {
     override fun getNotificationItems(): MediaGroup? {
         checkSigned()

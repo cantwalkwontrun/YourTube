@@ -387,6 +387,16 @@ public class YouTubeMediaItemService implements MediaItemService {
     }
 
     @Override
+    public Boolean recentWatchLaterEdit(String videoId) {
+        return PlaylistServiceWrapper.instance().recentWatchLaterEdit(videoId);
+    }
+
+    @Override
+    public Observable<Boolean> saveWatchLaterObserve(String videoId, MediaItem item) {
+        return RxHelper.fromCallable(PlaylistServiceWrapper.pendingEdit("WL", videoId, item, true)::execute);
+    }
+
+    @Override
     public Observable<PlaylistInfo> watchLaterEntryObserve(String videoId) {
         return RxHelper.fromCallable(PlaylistServiceWrapper.watchLaterEntry(videoId));
     }

@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Holds the accounts returned by the account selection endpoint. */
 public class AccountsList {
     @JsonPath("$.contents[0].accountSectionListRenderer.contents[0].accountItemSectionRenderer.contents[*].accountItem")
     private List<AccountInt> mAccounts;

@@ -28,6 +28,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/** Binds web links and playback timestamps without replacing existing clickable spans. */
 final class VideoTimestamps {
     interface Seek { void to(long millis); }
 

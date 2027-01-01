@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import android.app.Activity;
+/** TV builds use local playback. Mobile-only dialog and listener hooks may return null. */
 public final class PhoneScreen {
     public static com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView dialog(Activity a) { return null; }
     public static void chat(Activity host,com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver chat) {}

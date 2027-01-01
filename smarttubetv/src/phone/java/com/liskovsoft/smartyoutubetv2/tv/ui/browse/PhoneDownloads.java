@@ -5,7 +5,7 @@ import android.media.MediaExtractor;
 import android.media.MediaMetadataRetriever;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
-import com.liskovsoft.youtubeapi.formatbuilders.utils.MediaFormatUtils;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadFormats.Variant;
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs;
 import android.os.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.DownloadStore;
@@ -23,6 +23,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
+/** Coordinates offline transfers, persisted retry requests and per-profile download metadata. */
 final class PhoneDownloads {
     static volatile long revision;
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
@@ -58,6 +59,10 @@ final class PhoneDownloads {
         int height;
         long nextCheck;
         boolean temporaryFailure;
+        void recordFailure(Exception error){
+            // Connectivity may stay up when a CDN times out. Still try the remaining formats.
+            if(error instanceof java.net.SocketTimeoutException)temporaryFailure=true;
+        }
         void checkResponse(int status)throws IOException{
             if(status==200)return;
             // Keep trying other formats. Pause only if none of them succeeds.
@@ -503,103 +508,25 @@ final class PhoneDownloads {
     }
     interface QualityCallback {void accept(Map<Integer,Long> choices);}
 
-    static int quality(String label,int width,int height){
-        if(label!=null){
-            java.util.regex.Matcher match=RESOLUTION.matcher(label);
-            if(match.find())return Integer.parseInt(match.group(1));
+    private static void save(Variant variant,File output,Transfer transfer)throws IOException{
+        MediaFormat video=variant.video,audio=variant.audio;
+        if(audio==null)copy(video.getUrl(),output,transfer,0,0);
+        else{
+            File v=new File(output+".video"),a=new File(output+".audio");
+            try{
+                long bytes=variant.size();
+                if(bytes>0)checkAdaptiveSpace(new android.os.StatFs(output.getParent()).getAvailableBytes(),bytes);
+                copy(video.getUrl(),v,transfer,0,bytes);
+                transfer.checkOwner();
+                copy(audio.getUrl(),a,transfer,v.length(),bytes);
+                if(v.length()+a.length()>budget(new android.os.StatFs(output.getParent()).getAvailableBytes()))throw new StorageFull();
+                if(output.exists() && !output.delete())throw new IOException();
+                transfer.progress(Stage.COMBINE,0);
+                DownloadMux.join(v,a,output,transfer::checkOwner,value->transfer.progress(Stage.COMBINE,value));
+            }finally{v.delete();a.delete();}
         }
-        return width>0 && width<height?width:Math.max(0,height);
-    }
-    private static final java.util.regex.Pattern RESOLUTION=java.util.regex.Pattern.compile("^([1-9][0-9]{1,4})[pP]");
-    private static final class Variant {
-        final MediaItemFormatInfo source;
-        final MediaFormat video,audio;
-        Variant(MediaItemFormatInfo source,MediaFormat video,MediaFormat audio){
-            this.source=source;this.video=video;this.audio=audio;
-        }
-        int getHeight(){return quality(video.getQualityLabel(),video.getWidth(),video.getHeight());}
-        long size(){
-            long v=sizeOf(video);
-            if(audio==null)return v;
-            long a=sizeOf(audio);
-            return a>0 && v>0 && v<Long.MAX_VALUE-a?v+a:-1;
-        }
-        void save(File output,Transfer transfer)throws IOException{
-            if(audio==null)copy(video.getUrl(),output,transfer,0,0);
-            else{
-                File v=new File(output+".video"),a=new File(output+".audio");
-                try{
-                    long bytes=size();
-                    if(bytes>0)checkAdaptiveSpace(new android.os.StatFs(output.getParent()).getAvailableBytes(),bytes);
-                    copy(video.getUrl(),v,transfer,0,bytes);
-                    transfer.checkOwner();
-                    copy(audio.getUrl(),a,transfer,v.length(),bytes);
-                    if(v.length()+a.length()>budget(new android.os.StatFs(output.getParent()).getAvailableBytes()))throw new StorageFull();
-                    if(output.exists() && !output.delete())throw new IOException();
-                    transfer.progress(Stage.COMBINE,0);
-                    DownloadMux.join(v,a,output,transfer::checkOwner,value->transfer.progress(Stage.COMBINE,value));
-                }finally{v.delete();a.delete();}
-            }
-            transfer.progress(Stage.SAVE,-2);
-            validate(output);
-        }
-    }
-    private static boolean direct(MediaFormat f){
-        return f!=null && !f.isOtf() && f.getFormatType()!=MediaFormat.FORMAT_TYPE_SABR &&
-            f.getUrl()!=null && f.getUrl().startsWith("https://");
-    }
-    // The service appends the track role to the BCP 47 language, e.g. de-DE (original).
-    static int audioRank(String preferred,String language,String trackId,String itag){
-        String tag=language==null?"":language.trim().toLowerCase(Locale.ROOT);
-        boolean original=tag.contains("(original)") || trackId!=null && trackId.endsWith(".4");
-        boolean descriptive=tag.contains("(descriptive)") || trackId!=null && trackId.endsWith(".2");
-        String code=tag.split(" ",2)[0];
-        if(code.isEmpty() && trackId!=null)code=trackId.split("[.]",2)[0];
-        code=code.replace('_','-').toLowerCase(Locale.ROOT);
-        String wanted=preferred==null?"":preferred.trim().replace('_','-').toLowerCase(Locale.ROOT);
-        int match=0;
-        if(!wanted.isEmpty() && !descriptive){
-            if(wanted.equals(code))match=2;
-            else if(wanted.split("-",2)[0].equals(code.split("-",2)[0]))match=1;
-        }
-        int role=original?4:descriptive?0:tag.contains("(dubbed-auto)")?1:tag.contains("(dubbed)")?2:3;
-        return match*10+role*2+("140".equals(itag)?1:0);
-    }
-    private static int audioRank(String preferred,MediaFormat f){
-        return f==null?-1:audioRank(preferred,f.getLanguage(),f.getAudioTrackId(),f.getITag());
-    }
-    private static List<Variant> formats(MediaItemFormatInfo info,String preferred){
-        List<Variant> list=new ArrayList<>();
-        if(info==null)return list;
-        if(info.containsUrlFormats()){
-            for(MediaFormat f:info.getUrlFormats())
-                if(direct(f) && !MediaFormatUtils.isDash(f))list.add(new Variant(info,f,null));
-        }
-        List<MediaFormat> tracks=info.getAdaptiveFormats();
-        if(tracks!=null){
-            MediaFormat audio=null;
-            List<MediaFormat> videos=new ArrayList<>();
-            for(MediaFormat f:tracks){
-                if(f==null || f.getMimeType()==null)continue;
-                String mime=f.getMimeType();
-                if(mime.startsWith("audio/mp4") && mime.contains("mp4a") && direct(f)){
-                    if(audioRank(preferred,f)>audioRank(preferred,audio))audio=f;
-                }else if(mime.startsWith("video/mp4") && mime.contains("avc1") && direct(f))videos.add(f);
-            }
-            if(audio!=null)for(MediaFormat f:videos)list.add(new Variant(info,f,audio));
-        }
-        return list;
-    }
-    static boolean discoverMore(Set<Integer> qualities,int cap,int exact){
-        if(cap<0)return false;
-        if(exact>0)return DownloadNetwork.allowed(cap,exact) && !qualities.contains(exact);
-        int count=0;
-        for(int h:qualities)if(h>0 && DownloadNetwork.allowed(cap,h))count++;
-        return count<2;
-    }
-    static boolean discoverMore(Set<Integer> qualities,int cap,int height,boolean exact){
-        int target=!exact && cap>0 ? Math.min(height,cap) : height;
-        return discoverMore(qualities,cap,target);
+        transfer.progress(Stage.SAVE,-2);
+        validate(output);
     }
     private static List<Variant> resolve(String id,Transfer request,int height,boolean exact) throws StaleTransfer {
         String preferred=PlayerData.instance(request.app).getAudioLanguage();
@@ -607,35 +534,21 @@ final class PhoneDownloads {
         Set<Integer> qualities=new HashSet<>();
         for(int attempt=0;attempt<3;attempt++){
             request.checkOwner();
-            if(!discoverMore(qualities,DownloadNetwork.limit(request.app),height,exact))break;
+            if(!DownloadFormats.discoverMore(qualities,DownloadNetwork.limit(request.app),height,exact))break;
             try{
                 MediaItemFormatInfo info=attempt==0?
                     YouTubeServiceManager.instance().getMediaItemService().getFormatInfo(id):
                     com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper.getDownloadFormat(id,attempt==2);
                 if(info==null || !matchingVideo(id,info.getVideoId(),info.isLive()))continue;
-                for(Variant variant:formats(info,preferred)){
+                for(Variant variant:DownloadFormats.formats(info,preferred)){
                     qualities.add(variant.getHeight());
                     result.add(variant);
                 }
             }catch(RuntimeException unavailable){/* Retain working formats from other clients. */}
         }
         request.checkOwner();
-        Collections.sort(result,(a,b)->{
-            int order=Integer.compare(b.getHeight(),a.getHeight());
-            if(order!=0)return order;
-            // Ignore the AAC bitrate tie-break here so direct files still win equal-language ties.
-            return Integer.compare(audioRank(preferred,b.audio!=null?b.audio:b.video)/2,
-                    audioRank(preferred,a.audio!=null?a.audio:a.video)/2);
-        });
+        DownloadFormats.sort(result,preferred);
         return result;
-    }
-    private static long sizeOf(MediaFormat format){
-        String length=format.getClen();
-        if(length==null || length.isEmpty())length=android.net.Uri.parse(format.getUrl()).getQueryParameter("clen");
-        try{
-            long size=Long.parseLong(length);
-            return size>0?size:-1;
-        }catch(NumberFormatException ignored){return -1;}
     }
     static void qualities(Context context,Video v,QualityCallback callback){
         Context app=context.getApplicationContext();
@@ -711,10 +624,11 @@ final class PhoneDownloads {
                     if(exact?format.getHeight()!=height:format.getHeight()>limit)continue;
                     transfer.height=format.getHeight();
                     transfer.checkOwner();
-                    try {format.save(tmp,transfer);info=format.source;break;}
+                    try {save(format,tmp,transfer);info=format.source;break;}
                     catch(StaleTransfer | NetworkLimit paused){throw paused;}
                     catch(StorageFull full){deferred=true;storageFull=true;return;}
-                    catch(IOException | RuntimeException ignored) {
+                    catch(IOException | RuntimeException error) {
+                        transfer.recordFailure(error);
                         transfer.checkOwner();
                         if(PhoneOffline.disconnected(c)){deferred=true;return;}
                         // A route change can interrupt the final read before its next periodic check.

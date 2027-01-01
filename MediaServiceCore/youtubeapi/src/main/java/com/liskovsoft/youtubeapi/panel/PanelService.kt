@@ -5,6 +5,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.FeedbackEndpoint
 import com.liskovsoft.youtubeapi.browse.v2.gen.getFeedbackToken
 import com.liskovsoft.youtubeapi.next.v2.gen.getMenuItems
 
+/** Loads feedback tokens for the choices offered in a panel. */
 internal object PanelService {
     private val mPanelApi = RetrofitHelper.create(PanelApi::class.java)
     private var mCachedToken: CachedToken? = null

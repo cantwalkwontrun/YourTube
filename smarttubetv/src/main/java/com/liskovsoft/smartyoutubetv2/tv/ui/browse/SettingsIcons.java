@@ -9,6 +9,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.Locale;
 import com.liskovsoft.smartyoutubetv2.common.R.string;
 
+/** Maps settings labels and choices to their menu icons. */
 public final class SettingsIcons {
     private SettingsIcons(){}
     public static int preference(android.content.Context context,CharSequence title){

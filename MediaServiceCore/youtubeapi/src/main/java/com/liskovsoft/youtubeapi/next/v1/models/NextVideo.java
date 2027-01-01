@@ -5,6 +5,7 @@ import com.liskovsoft.googlecommon.common.models.items.Thumbnail;
 
 import java.util.List;
 
+/** Reads the suggested next video's title and artwork from the preview button. */
 public class NextVideo {
     @JsonPath("$.item.previewButtonRenderer.thumbnail.thumbnails[*]")
     private List<Thumbnail> mThumbnails;

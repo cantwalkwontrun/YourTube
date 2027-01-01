@@ -7,6 +7,7 @@ import retrofit2.Call;
 import retrofit2.http.GET;
 import retrofit2.http.Query;
 
+/** Reads the reported segments for a video. */
 @WithJsonPath
 public interface SponsorBlockApi {
     String ACTIONS = "?actionType=skip&actionType=mute&actionType=poi&actionType=chapter&actionType=full";

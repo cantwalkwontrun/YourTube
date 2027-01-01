@@ -4,6 +4,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.FeedbackEndpoint;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 
+/** Adapts a lightweight video or channel reference to the media service contract. */
 public final class SimpleMediaItem implements MediaItem {
     private int mId;
     private String mVideoId;

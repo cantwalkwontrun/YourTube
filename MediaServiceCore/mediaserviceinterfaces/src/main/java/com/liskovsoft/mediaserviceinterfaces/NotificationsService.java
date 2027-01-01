@@ -5,6 +5,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.NotificationState;
 import io.reactivex.Observable;
 
+/** Lists and hides notifications and updates channel notification preferences. */
 public interface NotificationsService {
     MediaGroup getNotificationItems();
     void hideNotification(MediaItem item);

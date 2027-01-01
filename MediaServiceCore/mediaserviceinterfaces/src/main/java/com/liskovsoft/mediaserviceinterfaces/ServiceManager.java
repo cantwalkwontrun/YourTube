@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces;
 
+/** Provides media services and controls cache and playback client selection. */
 public interface ServiceManager {
     SignInService getSignInService();
     RemoteControlService getRemoteControlService();

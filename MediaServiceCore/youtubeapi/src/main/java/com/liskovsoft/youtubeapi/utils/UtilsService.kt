@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.utils
 
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 
+/** Looks up canonical IDs for channel navigation. */
 internal object UtilsService {
     private val mUtilsApi = RetrofitHelper.create(UtilsApi::class.java)
 

@@ -5,6 +5,7 @@ import android.util.AttributeSet;
 import androidx.preference.DialogPreference;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 
+/** Opens a preference dialog for the live chat stream. */
 public class ChatPreference extends DialogPreference {
     private ChatReceiver mChatReceiver;
 

@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.oauth;
 
+/** Account identity, selection state and profile storage keys. */
 public interface Account {
     int getId();
     String getName();

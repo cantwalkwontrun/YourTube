@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.notifications
 
 import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper
 
+/** Builds notification page and dismissal requests. */
 internal object NotificationsApiHelper {
     fun getNotificationsQuery(): String {
         return PostDataHelper.createQueryTV("\"notificationsMenuRequestType\":\"NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX\"")

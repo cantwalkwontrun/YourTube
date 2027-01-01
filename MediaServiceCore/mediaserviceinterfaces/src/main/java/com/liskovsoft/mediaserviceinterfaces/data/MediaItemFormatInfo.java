@@ -5,6 +5,7 @@ import io.reactivex.Observable;
 import java.io.InputStream;
 import java.util.List;
 
+/** Playback response with available streams, subtitles and playability status. */
 public interface MediaItemFormatInfo extends FormatInfoProvision {
     List<MediaFormat> getAdaptiveFormats();
     List<MediaFormat> getUrlFormats();

@@ -8,6 +8,7 @@ import com.liskovsoft.youtubeapi.videoinfo.VideoInfoServiceBase;
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoInfo;
 import retrofit2.Call;
 
+/** Obtains playback information without an account selection. */
 public class VideoInfoServiceUnsigned extends VideoInfoServiceBase {
     private static final String TAG = VideoInfoServiceUnsigned.class.getSimpleName();
     private static VideoInfoServiceUnsigned sInstance;

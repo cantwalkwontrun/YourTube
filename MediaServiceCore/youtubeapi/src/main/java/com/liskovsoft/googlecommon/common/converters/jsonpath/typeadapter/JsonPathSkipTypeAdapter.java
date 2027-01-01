@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Type;
 
+/** Discards the first response line before passing the remaining JSON to the parser. */
 public class JsonPathSkipTypeAdapter<T> extends JsonPathTypeAdapter<T> {
     public JsonPathSkipTypeAdapter(ParseContext parser, Class<?> type) {
         super(parser, type);

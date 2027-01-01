@@ -336,10 +336,13 @@ public class SettingsSurfaceTest {
     @Test public void failedArtworkRetriesAreBoundedAndNewKeysLoadImmediately(){
         YourTubeSurface.ArtworkAttempt art=new YourTubeSurface.ArtworkAttempt();
         int requests=0;
-        for(long now=0;now<60000;now+=1500)if(art.shouldLoad("one",false,now))requests++;
+        for(long now=0;now<60000;now+=1500)if(art.shouldLoad("one",null,320,false,now))requests++;
         assertEquals(3,requests);
-        assertTrue(art.shouldLoad("two",false,60000));
-        assertFalse(art.shouldLoad("two",true,90000));
+        assertTrue(art.shouldLoad("two",null,320,false,60000));
+        assertFalse(art.shouldLoad("two",null,320,true,90000));
+        assertTrue(art.shouldLoad("two",null,480,true,90001));
+        assertFalse(art.shouldLoad("two",null,480,true,90002));
+        assertTrue(art.shouldLoad("two","backup",480,true,90003));
     }
 
     @Test public void filteredHomeOffersMorePagesEvenAfterAutomaticPagingStops() {

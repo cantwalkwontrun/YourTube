@@ -1,5 +1,6 @@
 package com.liskovsoft.googleapi.youtubedata3.impl
 
+/** Metadata fields shared by data service items. */
 interface ItemMetadata {
     val title: String?
     val cardImageUrl: String?

@@ -85,6 +85,11 @@ public class PlaylistChecksTest {
         MediaItemService api=(MediaItemService)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class[]{MediaItemService.class},(proxy,method,args)->{
                     if(method.getName().equals("getPlaylistsInfoObserve"))return io.reactivex.Observable.just(rows);
+                    if(method.getName().equals("saveWatchLaterObserve")){
+                        assertEquals(video.getVideoId(),args[0]);
+                        writes.add("saveWatchLaterObserve:WL");
+                        return io.reactivex.Observable.just(true);
+                    }
                     writes.add(method.getName()+":"+args[0]);
                     if("Other".equals(args[0]))return pending;
                     return io.reactivex.Observable.empty();
@@ -125,7 +130,7 @@ public class PlaylistChecksTest {
             assertTrue(writes.isEmpty());
             picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
             org.robolectric.shadows.ShadowLooper.shadowMainLooper().idle();
-            assertEquals(Arrays.asList("addToPlaylistObserve:WL","addToPlaylistObserve:Other"),writes);
+            assertEquals(Arrays.asList("saveWatchLaterObserve:WL","addToPlaylistObserve:Other"),writes);
             View root=host.findViewById(android.R.id.content);
             assertNull(root.findViewWithTag("phone.notice"));
             pending.onComplete();

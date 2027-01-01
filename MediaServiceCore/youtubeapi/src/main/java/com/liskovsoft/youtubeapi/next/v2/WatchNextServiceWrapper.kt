@@ -8,6 +8,7 @@ import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItemMetadata
 
+/** Transforms watch responses into metadata for the player. */
 internal object WatchNextServiceWrapper: WatchNextService() {
     override fun getMetadata(videoId: String?, playlistId: String?, playlistIndex: Int, playlistParams: String?): MediaItemMetadata? {
         return super.getMetadata(videoId, playlistId, playlistIndex, playlistParams)?.let {

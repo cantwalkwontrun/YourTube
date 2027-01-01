@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.nsigsolver.common
 
 import kotlinx.coroutines.runBlocking
 
+/** Coordinates loading of the player data required for playback. */
 internal object YouTubeInfoExtractor: InfoExtractor() {
     val cache: CacheService = CacheService
 

@@ -26,6 +26,7 @@ import com.liskovsoft.youtubeapi.service.YouTubeSignInService
 import com.liskovsoft.youtubeapi.service.AvatarCandidates
 
 private val channelPattern = Regex("UC[a-zA-Z0-9_-]{22}")
+/** Only accept canonical channel IDs before caching an association with a video. */
 internal fun validCardChannel(id: String?): String? = id?.trim()?.takeIf { channelPattern.matches(it) }
 
 /** Public video/creator identities only. No account or filter decisions are cached. */

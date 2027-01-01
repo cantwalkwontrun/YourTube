@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** Bit flags for search filters and result ordering. */
 public interface SearchOptions {
     int UPLOAD_DATE_LAST_HOUR = 0b1;
     int UPLOAD_DATE_TODAY = 0b10;

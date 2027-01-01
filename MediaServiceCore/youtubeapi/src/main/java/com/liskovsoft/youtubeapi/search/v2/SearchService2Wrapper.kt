@@ -7,6 +7,7 @@ import com.liskovsoft.youtubeapi.search.SearchPrivacy
 import com.liskovsoft.youtubeapi.search.SearchTagStorage.clear
 import com.liskovsoft.youtubeapi.search.SearchTagStorage.saveTag
 
+/** Retrieves search pages and suggestions for the newer client. */
 internal object SearchService2Wrapper: SearchService2() {
     override fun getSearch(searchText: String?, options: Int): List<MediaGroup>? {
         if (SearchPrivacy.historyEnabled()) saveTagIfNeeded(searchText)

@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.interfaces;
 
 import android.content.Context;
 
+/** Defines how a presenter acquires its view and Android context. */
 public interface Presenter<T> {
     void setView(T view);
     T getView();

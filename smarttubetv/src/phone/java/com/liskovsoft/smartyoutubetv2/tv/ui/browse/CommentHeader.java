@@ -10,6 +10,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneUi.dp;
 
+/** Keeps the comments close and drag targets separate from the scrolling thread. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class CommentHeader extends FrameLayout {
     private YourTubeDialog about;

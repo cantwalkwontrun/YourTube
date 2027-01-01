@@ -7,6 +7,7 @@ import java.io.InputStream;
 import okhttp3.ResponseBody;
 import retrofit2.Converter;
 
+/** Reads model fields from their annotated JSON paths. */
 public final class JsonPathResponseBodyConverter<T> implements Converter<ResponseBody, T> {
     private final JsonPathTypeAdapter<T> mAdapter;
 

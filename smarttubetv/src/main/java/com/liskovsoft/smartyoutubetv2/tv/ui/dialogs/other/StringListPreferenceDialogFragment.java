@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.util.Set;
 
+/** Presents a preference list and forwards the selected value. */
 public class StringListPreferenceDialogFragment extends LeanbackListPreferenceDialogFragment {
     private boolean mIsTransparent;
 

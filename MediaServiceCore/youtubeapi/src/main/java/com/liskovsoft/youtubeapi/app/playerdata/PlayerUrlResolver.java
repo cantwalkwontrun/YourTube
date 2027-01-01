@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.playerdata;
 
 import com.liskovsoft.youtubeapi.common.helpers.AppClient;
 
+/** Resolves the player resource URL for a playback request. */
 public final class PlayerUrlResolver {
     private static final String TV_PLAYER_PATH = "/tv-player-";
     private static final String MAIN_PLAYER_PATH = "/player_ias.vflset/en_US/base.js";

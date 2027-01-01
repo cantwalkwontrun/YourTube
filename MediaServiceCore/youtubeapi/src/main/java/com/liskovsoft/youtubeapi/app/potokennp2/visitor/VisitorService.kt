@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.app.potokennp2.visitor
 import com.liskovsoft.youtubeapi.app.potokennp2.visitor.data.getVisitorData
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 
+/** Loads visitor data for subsequent requests. */
 internal object VisitorService {
     private val mApi = RetrofitHelper.create(VisitorApi::class.java)
     fun getVisitorData(): String? {

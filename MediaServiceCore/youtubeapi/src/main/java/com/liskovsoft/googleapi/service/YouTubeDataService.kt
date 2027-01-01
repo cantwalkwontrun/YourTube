@@ -5,6 +5,7 @@ import com.liskovsoft.googleapi.youtubedata3.impl.ItemMetadata
 import com.liskovsoft.sharedutils.rx.RxHelper
 import io.reactivex.Observable
 
+/** Retrieves public channel and comment author information for profile previews. */
 object YouTubeDataService {
     @JvmStatic
     fun getCommentAuthor(id: String): Observable<String> =

@@ -5,6 +5,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import java.util.*;
 
+/** Scans bounded history pages and returns the next cursor alongside matching rows. */
 final class HistorySearch {
     static final int PAGE=8;
     final List<MediaItem> results=new ArrayList<>();

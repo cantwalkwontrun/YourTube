@@ -12,6 +12,7 @@ private const val ITEM_DELIM = "&sgi;"
 private const val LIST_DELIM = "&sga;"
 private const val GROUP_ID_LENGTH = 12
 
+/** Mutable channel group used by the import and storage services. */
 internal data class ItemGroupImpl(
     //private val id: String = Helpers.getRandomNumber(ChannelGroupServiceImpl.SUBSCRIPTION_GROUP_ID + 100, Integer.MAX_VALUE).toString(),
     private val id: String = ServiceHelper.generateRandomId(GROUP_ID_LENGTH),

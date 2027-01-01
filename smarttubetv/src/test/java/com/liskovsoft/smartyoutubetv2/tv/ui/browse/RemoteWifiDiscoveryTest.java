@@ -35,6 +35,36 @@ public class RemoteWifiDiscoveryTest {
         assertNull(RemoteWifiDiscovery.candidate(name,OLD,info));
     }
 
+    @Test public void failedDiskWriteDoesNotReplaceAnExistingLink()throws Exception{
+        SharedPreferences prefs=NearbyLink.wifiPrefs(RuntimeEnvironment.getApplication());
+        RemoteWifi.Peer old=new RemoteWifi.Peer(OLD,NearbyPair.random(),NearbyPair.random(),"Original");
+        RemoteWifi.Peer next=new RemoteWifi.Peer(NEW,NearbyPair.random(),NearbyPair.random(),"Replacement");
+        old.save(prefs,"scope","viewer");
+        prefs.edit().putBoolean("sync",true).putString("base","existing").apply();
+        java.util.Map<String,?> before=prefs.getAll();
+        SharedPreferences.Editor delegate=prefs.edit();
+        // Simulate Android publishing the memory edit but failing to write its file.
+        SharedPreferences.Editor editor=(SharedPreferences.Editor)java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(),new Class[]{SharedPreferences.Editor.class},(proxy,method,args)->{
+                    if(method.getName().equals("commit")){delegate.apply();return false;}
+                    method.invoke(delegate,args);
+                    return proxy;
+                });
+        SharedPreferences failing=(SharedPreferences)java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(),new Class[]{SharedPreferences.class},(proxy,method,args)->
+                        method.getName().equals("edit")?editor:method.invoke(prefs,args));
+        try{
+            next.save(failing,"scope","viewer");
+            fail("A failed commit must stop the handshake");
+        }catch(java.io.IOException expected){
+            next.restoreIfCurrent(prefs,before);
+        }
+        assertEquals(before,prefs.getAll());
+        prefs.edit().clear().apply();
+        next.restoreIfCurrent(prefs,before);
+        assertFalse(prefs.contains("peer"));
+    }
+
     @Test public void hintIsTemporaryAndVerifiedMovePreservesLinkAndSyncState()throws Exception{
         SharedPreferences prefs=NearbyLink.wifiPrefs(RuntimeEnvironment.getApplication());
         RemoteWifi.Peer old=new RemoteWifi.Peer(OLD,NearbyPair.random(),NearbyPair.random(),"Family TV");

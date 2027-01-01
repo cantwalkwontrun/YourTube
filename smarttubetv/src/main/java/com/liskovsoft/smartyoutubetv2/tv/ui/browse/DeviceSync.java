@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 
+/** Coordinates profile-scoped snapshots and incoming changes. */
 final class DeviceSync {
     static final Handler MAIN=new Handler(Looper.getMainLooper());
     static final Executor WORK=Executors.newSingleThreadExecutor();

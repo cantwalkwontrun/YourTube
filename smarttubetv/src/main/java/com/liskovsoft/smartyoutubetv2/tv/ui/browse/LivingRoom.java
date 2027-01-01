@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.*;
 import java.util.*;
 
+/** Routes TV menu actions, playlist feedback and queue controls. */
 final class LivingRoom {
     final YourTubeSurface ui;
     final BrowseActivity host;

@@ -95,7 +95,7 @@ final class PhoneVideoActions {
                 if(tokens.size()!=2)throw new IllegalStateException();
                 return tokens.get(channel?1:0);
             });
-        rootScreen.queueUi.queueRequests.add(source.firstOrError().flatMapCompletable(value->{
+        rootScreen.accountSession.requests.add(source.firstOrError().flatMapCompletable(value->{
             if(TextUtils.isEmpty(value)||!scope.equals(rootScreen.sessionOwner()))return io.reactivex.Completable.error(new IllegalStateException());
             return api.markAsNotInterestedObserve(value).ignoreElements();
         }).subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
@@ -123,7 +123,7 @@ final class PhoneVideoActions {
         PlaylistSave.Scope active=()->owner.valid() && AccountsData.instance(rootScreen.host).isPasswordAccepted() &&
                 !GeneralData.instance(rootScreen.host).isChildModeEnabled();
         MediaItem item=com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(video);
-        rootScreen.queueUi.queueRequests.add(PhonePlaylistEdit.removeLike(YouTubeServiceManager.instance().getMediaItemService(),item,active)
+        rootScreen.accountSession.requests.add(PhonePlaylistEdit.removeLike(YouTubeServiceManager.instance().getMediaItemService(),item,active)
                 .subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                 .doFinally(()->rootScreen.queueUi.pendingVotes.remove(video.videoId))
                 .subscribe(()->{
@@ -256,7 +256,8 @@ final class PhoneVideoActions {
             switch(actions.get(i)){
                 case "Remove from watch history":
                     if(!PhoneHistoryRemoval.available(historyOrigin,v,rootScreen.videos))return;
-                    rootScreen.queueUi.queueRequests.add(PhoneHistoryRemoval.remove(rootScreen.host,rootScreen.pages,historyOrigin,v,historyOwner,rootScreen::sessionOwner,()->{
+                    rootScreen.accountSession.requests.add(PhoneHistoryRemoval.remove(rootScreen.host,rootScreen.pages,historyOrigin,v,historyOwner,rootScreen::sessionOwner,()->{
+                        rootScreen.historyUi.removed(v.videoId);
                         if(rootScreen.searchUi.historyPage() && !rootScreen.chatOpen && rootScreen.ids.contains(v.videoId)){
                             if(rootScreen.loading!=null)rootScreen.loading.dispose();
                             removeFeedbackRows(rootScreen.videos,v,false);

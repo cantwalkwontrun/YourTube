@@ -7,6 +7,7 @@ import com.liskovsoft.youtubeapi.block.data.SegmentList;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Rejects malformed intervals and rounds valid seconds to the nearest millisecond. */
 public class YouTubeSponsorSegment implements SponsorSegment {
     private long mStartMs;
     private long mEndMs;

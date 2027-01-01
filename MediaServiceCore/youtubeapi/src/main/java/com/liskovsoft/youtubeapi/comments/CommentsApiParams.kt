@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.comments
 
 import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper
 
+/** Builds continuation and voting requests for a discussion. */
 internal object CommentsApiParams {
     private const val COMMENT_ACTION_TEMPLATE: String = "\"actions\":[\"%s\"]"
 

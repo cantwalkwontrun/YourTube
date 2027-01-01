@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Keeps video grid scaling separate from overall interface scaling. */
 public class UIScaleSettingsPresenter extends BasePresenter<Void> {
     private final MainUIData mMainUIData;
     private boolean mRestartApp;

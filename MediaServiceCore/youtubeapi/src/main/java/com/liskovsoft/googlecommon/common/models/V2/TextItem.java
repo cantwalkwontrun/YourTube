@@ -6,6 +6,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
 
+/** Exposes the display text of a response item. */
 public class TextItem {
     @JsonPath("$.runs[0].text")
     private String mText1;

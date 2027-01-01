@@ -8,6 +8,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 
+/** Configures display mode changes around playback. */
 public class AutoFrameRateSettingsPresenter extends BasePresenter<Void> {
     private final PlayerData mPlayerData;
 

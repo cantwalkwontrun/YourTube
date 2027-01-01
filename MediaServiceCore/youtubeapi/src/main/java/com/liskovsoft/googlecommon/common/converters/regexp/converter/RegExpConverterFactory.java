@@ -11,6 +11,7 @@ import retrofit2.Retrofit;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 
+/** Provides Retrofit converters for pattern-mapped response models. */
 public final class RegExpConverterFactory extends Converter.Factory {
     public static RegExpConverterFactory create() {
         return new RegExpConverterFactory();

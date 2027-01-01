@@ -5,6 +5,7 @@ import com.liskovsoft.sharedutils.helpers.FileHelpers
 import com.liskovsoft.youtubeapi.app.AppService
 import java.io.File
 
+/** Retains the underlying cause when the script loader fails. */
 internal class ScriptLoaderError(message: String, cause: Exception? = null): Exception(message, cause)
 
 internal fun loadScript(filename: String, errorMsg: String? = null): String {

@@ -10,6 +10,7 @@ import com.liskovsoft.youtubeapi.block.SponsorBlockService;
 import java.util.*;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.SponsorServiceOptions.*;
 
+/** Separates device-wide server choice from profile-specific settings. */
 public final class ServiceSettings {
     private final Activity host;
     private final Runnable changed;

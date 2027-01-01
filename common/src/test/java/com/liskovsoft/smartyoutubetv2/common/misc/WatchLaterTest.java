@@ -48,13 +48,30 @@ public class WatchLaterTest {
                         }));
                     });
                 });
-        Observable<Void> edit = Observable.defer(() -> {
+        Observable<Boolean> edit = Observable.defer(() -> {
             writes++;
             return lostReply ? Observable.error(new IllegalStateException()) : Observable.empty();
         });
         TestObserver<PlaylistInfo> observer = WatchLater.change(api, "video", edit, () -> active, selected, time).test();
         time.triggerActions();
         return observer;
+    }
+
+    @Test public void receiptNeedsNoReadbackEvenWhenBothSourcesAreStale() {
+        TestObserver<PlaylistInfo> result = WatchLater.change(null, "video", Observable.just(true),
+                () -> true, true, time).test();
+        time.advanceTimeBy(1, TimeUnit.DAYS);
+        result.assertValue(item -> "WL".equals(item.getPlaylistId()) && item.isSelected()).assertComplete();
+    }
+
+    @Test public void accountSwitchBeforeReceiptCannotReportSuccess() {
+        io.reactivex.subjects.PublishSubject<Boolean> reply = io.reactivex.subjects.PublishSubject.create();
+        TestObserver<PlaylistInfo> result = WatchLater.change(null, "video", reply, () -> active, true, time).test();
+        time.triggerActions();
+        reply.onNext(true);
+        active = false;
+        time.triggerActions();
+        result.assertNoValues().assertError(IllegalStateException.class);
     }
 
     @Test public void removalRequiresAnExplicitUncheckedWatchLaterRow() {

@@ -7,6 +7,7 @@ import retrofit2.Call
 import retrofit2.http.GET
 import retrofit2.http.Query
 
+/** Declares channel and comment queries for the YouTube data service. */
 @WithGson
 internal interface YouTubeDataApi {
     @GET("https://www.googleapis.com/youtube/v3/comments?part=snippet&fields=items(id,snippet(authorChannelId(value)))")

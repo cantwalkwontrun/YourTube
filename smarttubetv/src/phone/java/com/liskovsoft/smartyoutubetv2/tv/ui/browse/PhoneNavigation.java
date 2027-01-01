@@ -111,6 +111,24 @@ final class PhoneNavigation {
         PhonePages.Position anchor=PhonePages.Position.capture(rootScreen.feed,y-rootScreen.feed.getTop());
         return new PhonePages.Position(y,anchor.id,anchor.offset);
     }
+    /** A settings or account change can happen in the activity above this one. */
+    void restoreOnFocus(){
+        if(rootScreen.accountSession.ownerChanged()){
+            display(rootScreen.pages.visit(rootScreen.navigation.page(0),""));
+        }else if(rootScreen.searchUi.historyPage() && rootScreen.pages.current!=null
+                && rootScreen.pages.current.searched && (rootScreen.loading==null || rootScreen.loading.isDisposed())){
+            PhonePages.Page current=rootScreen.pages.current;
+            rootScreen.historyUi.renderHistory();
+            rootScreen.historyUi.historyFooter(current);
+            if(current.shouldRefreshHistory(false))rootScreen.historyUi.refreshRecentHistory(current);
+        }
+        PhoneTabs saved=new PhoneTabs(rootScreen.preferences.read("tabs",""));
+        if(!rootScreen.navigation.save().equals(saved.save())){
+            rootScreen.navigation=saved;
+            tabs();
+        }
+    }
+
     void rememberPage(){
         if(rootScreen.accountSession.ownerChanged() || rootScreen.pages.current==null || rootScreen.page!=rootScreen.pages.current.number || rootScreen.chatOpen)return;
         if(rootScreen.page==1 && rootScreen.channelStrip!=null)rootScreen.pages.current.channelOffset=rootScreen.channelStrip.getScrollX();
@@ -186,7 +204,7 @@ final class PhoneNavigation {
         }
         if(rootScreen.loading!=null) rootScreen.loading.dispose();
         rootScreen.branding.dispose();
-        // History loads thumbnails eagerly. Release them before resetCards clears their renderers.
+        // Release history renderers before resetting the shared card registry.
         rootScreen.historyUi.releaseRowsFrom(0);
         rootScreen.feedWindow.resetCards();
         rootScreen.scroll.scrollTo(0,0);

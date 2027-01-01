@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
 import java.lang.ref.WeakReference;
 
+/** Places transient messages around visible player controls. */
 public final class PhoneNotice {
     static final Object DOCKED_PLAYER=new Object(), FLOATING_PLAYER=new Object();
 

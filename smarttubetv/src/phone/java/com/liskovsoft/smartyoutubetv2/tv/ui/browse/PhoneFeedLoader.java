@@ -45,8 +45,9 @@ final class PhoneFeedLoader {
     void loadFeed(Observable<List<MediaGroup>> source,boolean cached){
         PhonePages.Page destination=rootScreen.pages.current;
         boolean[] received={false};
+        // Preserve shelves already queued for the UI if a later network read fails.
         rootScreen.loading=source.subscribeOn(io.reactivex.schedulers.Schedulers.io())
-            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+            .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread(),true)
             .subscribe(groups->{
                 if(destination!=rootScreen.pages.current || !rootScreen.owner.equals(rootScreen.sessionOwner()))return;
                 if(!received[0]){

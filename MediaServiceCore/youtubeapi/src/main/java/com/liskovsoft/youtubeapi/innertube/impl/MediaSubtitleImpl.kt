@@ -8,6 +8,7 @@ import com.liskovsoft.youtubeapi.innertube.utils.getCodecs
 import com.liskovsoft.youtubeapi.innertube.utils.getMimeType
 import com.liskovsoft.youtubeapi.innertube.utils.getName
 
+/** Describes a subtitle URL and its translation capabilities. */
 internal data class MediaSubtitleImpl(private val captionTrack: CaptionTrack, private val poToken: String?, private val client: AppClient): MediaSubtitle {
     private val _baseUrl by lazy { captionTrack.getBaseUrl()?.let { if (poToken != null) "$it&pot=$poToken&c=${client.name}" else it } }
     private val _isTranslatable by lazy { captionTrack.isTranslatable ?: false }

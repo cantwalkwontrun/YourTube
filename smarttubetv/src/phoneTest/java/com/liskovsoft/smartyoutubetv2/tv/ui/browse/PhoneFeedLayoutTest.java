@@ -55,6 +55,54 @@ public class PhoneFeedLayoutTest {
         return view;
     }
 
+    @Test public void compactHistoryLoadsOnlyVisibleAndPrefetchedRows(){
+        PhoneFeedLayout feed=new PhoneFeedLayout(RuntimeEnvironment.getApplication());
+        int[] counts=new int[2];
+        for(int i=0;i<100;i++){
+            PhoneFeedLayout.Card params=(PhoneFeedLayout.Card)card(feed,80).getLayoutParams();
+            params.artwork(()->counts[0]++,()->counts[1]++);
+        }
+        layout(feed,360);
+        feed.updateArtwork(0,400);
+        feed.updateArtwork(0,400);
+        assertEquals(10,counts[0]);
+        feed.updateArtwork(7600,400);
+        assertEquals(20,counts[0]);
+        assertEquals(10,counts[1]);
+        feed.updateArtwork(0,400);
+        assertEquals(30,counts[0]);
+        assertEquals(20,counts[1]);
+    }
+
+    @Test public void scrollChecksOnlyNearbyRowsAndReindexesAfterReflow(){
+        PhoneFeedLayout feed=new PhoneFeedLayout(RuntimeEnvironment.getApplication(),true);
+        int[] hits=new int[200];
+        for(int i=0;i<hits.length;i++){
+            int index=i;
+            Probe row=new Probe(feed.getContext());
+            row.setMinimumHeight(100);
+            PhoneFeedLayout.Card params=new PhoneFeedLayout.Card();
+            params.artwork(()->hits[index]++,()->hits[index]--);
+            feed.addView(row,params);
+        }
+        layout(feed,360);
+        feed.updateArtwork(0,400);
+        for(int i=0;i<hits.length;i++)((Probe)feed.getChildAt(i)).reads=0;
+        feed.updateArtwork(10000,400);
+        int reads=0;
+        for(int i=0;i<hits.length;i++){
+            reads+=((Probe)feed.getChildAt(i)).reads;
+            assertEquals(i>=96 && i<108?1:0,hits[i]);
+        }
+        assertEquals(32,reads);
+        feed.getChildAt(100).setVisibility(View.GONE);
+        layout(feed,720);
+        feed.updateArtwork(5000,400);
+        assertEquals(0,hits[100]);
+        assertEquals(1,hits[116]);
+        assertEquals(0,hits[117]);
+    }
+
     @Test public void fastScrollReleasesDistantThumbnailsAndReloadsOnlyOnReturn(){
         PhoneFeedLayout feed=new PhoneFeedLayout(RuntimeEnvironment.getApplication(),true);
         int[] loads=new int[120], releases=new int[120];

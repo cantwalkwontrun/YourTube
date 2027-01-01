@@ -6,6 +6,7 @@ import com.liskovsoft.sharedutils.rx.RxHelper
 import com.liskovsoft.youtubeapi.comments.CommentsServiceInt
 import io.reactivex.Observable
 
+/** Forwards the desired vote state and exposes paged comment loading. */
 internal object YouTubeCommentsService: CommentsService {
     private fun getComments(key: String?): CommentGroup? {
         return key?.let { CommentsServiceInt.getComments(key) }

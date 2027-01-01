@@ -22,6 +22,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
+/** Owns Bluetooth and Wi-Fi sessions, command delivery and remote volume routing. */
 @SuppressLint("MissingPermission")
 public final class NearbyLink implements Runnable, NearbyVolume.Target {
     static final UUID SERVICE=UUID.fromString("e9cd58ec-81d5-40d7-8c30-95854550815b");
@@ -473,15 +474,18 @@ public final class NearbyLink implements Runnable, NearbyVolume.Target {
         refreshLinkSetting(host);
     }
 
-    static void pairWifi(Context host,RemoteWifi.Peer selected){
+    static void activateSavedWifi(Context host){
         stop();
-        AppPrefs profile=AppPrefs.instance(host);
-        selected.save(wifiPrefs(host),profile.activeScope(),profile.castScope());
         start(host);
         if(host instanceof Activity)refreshLinkSetting((Activity)host);
     }
 
+    // Main-thread pairing callbacks can straddle a worker commit, even for the same peer ID.
+    private static long forgetRevision;
+    static long forgetRevision(){return forgetRevision;}
+
     static void forget(Activity host){
+        forgetRevision++;
         boolean restoreTv=wifi(host) && "app.yourtube.tv".equals(host.getPackageName());
         stop();
         prefs(host).edit().clear().apply();

@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat;
 import androidx.leanback.widget.Action;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Opens search from the Leanback playback controls. */
 public class SearchAction extends Action {
     public SearchAction(Context context) {
         super(R.id.action_search);

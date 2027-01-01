@@ -14,6 +14,7 @@ import com.liskovsoft.youtubeapi.next.v2.CardChannels;
 import org.json.*;
 import java.util.*;
 
+/** Stores presentation preferences and feed filter choices. */
 public final class FeedOptions {
     static final int[] AGES = {24,48,72,168,336,720,2160,4320,8760};
     static final String[] LABELS = {"Last 24 hours","Last 2 days","Last 3 days","Last 7 days","Last 2 weeks",

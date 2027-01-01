@@ -10,6 +10,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.JSONObject;
 
+/** Coordinates backup and synchronization prompts for the active account. */
 public final class SyncMenu {
     private static final String TITLE="Backup and sync";
     private static long welcomeUntil;

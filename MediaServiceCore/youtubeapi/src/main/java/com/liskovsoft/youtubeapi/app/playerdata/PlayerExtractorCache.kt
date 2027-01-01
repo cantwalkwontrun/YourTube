@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.playerdata
 
 import com.liskovsoft.sharedutils.helpers.Helpers
 
+/** Serializes extracted player information for later sessions. */
 internal data class PlayerExtractorCache(
     val playerUrl: String?,
     val cpnCode: String?,

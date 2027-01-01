@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.MediaServiceSearchTagProvider;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
 
+/** Accepts search results and input requests from the search presenter. */
 public interface SearchView {
     void updateSearch(VideoGroup group);
     void clearSearch();

@@ -1062,17 +1062,19 @@ public class AppDialogUtil {
                 ? "Player buttons and remote seek interval" : context.getString(R.string.seek_interval), options);
     }
 
-    public static void showAddToPlaylistDialog(Context context, Video video, VideoMenuCallback callback) {
-        if (Video.isEmpty(video)) return;
+    public static io.reactivex.disposables.Disposable showAddToPlaylistDialog(Context context, Video video, VideoMenuCallback callback) {
+        if (Video.isEmpty(video)) return io.reactivex.disposables.Disposables.disposed();
         String videoId = video.videoId;
         MediaServiceManager.Selection owner = MediaServiceManager.instance().selection();
         long generation = MediaServicePrefs.INSTANCE.getGeneration();
-        YouTubeMediaItemService.instance().getPlaylistsInfoObserve(videoId).firstOrError()
+        io.reactivex.functions.BooleanSupplier current = () -> owner.current()
+                && generation == MediaServicePrefs.INSTANCE.getGeneration() && videoId.equals(video.videoId)
+                && (!(context instanceof Activity) || Utils.checkActivity((Activity) context));
+        return YouTubeMediaItemService.instance().getPlaylistsInfoObserve(videoId).firstOrError()
                 .subscribe(items -> {
-                    if (owner.current() && generation == MediaServicePrefs.INSTANCE.getGeneration() && videoId.equals(video.videoId))
-                        showAddToPlaylistDialog(context, video, callback, items, null);
+                    if (current.getAsBoolean()) showAddToPlaylistDialog(context, video, callback, items, null);
                 }, error -> {
-                    if (!owner.current() || generation != MediaServicePrefs.INSTANCE.getGeneration()) return;
+                    if (!current.getAsBoolean()) return;
                     Log.e(TAG, "Get playlists error: %s", error.getMessage());
                     MessageHelpers.showMessage(context, R.string.section_is_empty);
                 });

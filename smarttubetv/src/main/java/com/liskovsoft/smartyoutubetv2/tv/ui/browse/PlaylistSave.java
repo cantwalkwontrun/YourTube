@@ -201,7 +201,7 @@ final class PlaylistSave {
     private void addWatchLater(){
         if(!active())return;
         long order=++nextSave;
-        track(WatchLater.save(api,videoId,api.addToPlaylistObserve("WL",firstVideo),this::active)
+        track(WatchLater.save(api,videoId,firstVideo,this::active)
             .doFinally(this::finished).subscribe(item->{
                 confirmed("WL",true,order);
                 saved(playlistTitle(item));
@@ -363,7 +363,7 @@ final class PlaylistSave {
             return Observable.defer(()->{
                 if(!active())return Observable.<Void>empty();
                 if(!add)return removeFrom(id);
-                if("WL".equals(id))return WatchLater.save(api,videoId,api.addToPlaylistObserve(id,firstVideo),this::active)
+                if("WL".equals(id))return WatchLater.save(api,videoId,firstVideo,this::active)
                         .ignoreElement().<Void>toObservable();
                 return api.addToPlaylistObserve(id,firstVideo);
             })

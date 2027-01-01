@@ -7,6 +7,7 @@ import retrofit2.Call
 import retrofit2.http.GET
 import retrofit2.http.Query
 
+/** Retrieves community branding and thumbnails for a video. */
 @WithGson
 internal interface DeArrowApi {
     @GET(DeArrowApiHelper.BRANDING_URL)

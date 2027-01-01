@@ -8,6 +8,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Requests a feedback panel by its endpoint parameters. */
 @WithGson
 internal interface PanelApi {
     @Headers(

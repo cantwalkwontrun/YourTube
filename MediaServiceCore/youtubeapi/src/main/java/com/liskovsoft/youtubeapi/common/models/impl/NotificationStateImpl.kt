@@ -6,6 +6,7 @@ import com.liskovsoft.youtubeapi.common.models.gen.getStateId
 import com.liskovsoft.youtubeapi.common.models.gen.getStateParams
 import com.liskovsoft.youtubeapi.common.models.gen.getTitle
 
+/** Assign all available states before reading the index or changing selection. */
 internal open class NotificationStateImpl(
     val notificationStateItem: NotificationStateItem,
     val selectedSateId: Int?,

@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** Subtitle track with language, format and translation availability. */
 public interface MediaSubtitle {
     String getBaseUrl();
     boolean isTranslatable();

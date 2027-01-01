@@ -5,6 +5,7 @@ import com.liskovsoft.googlecommon.common.models.V2.TextItem;
 
 import java.util.List;
 
+/** Reports whether feedback was processed and which follow-up reasons are available. */
 public class FeedbackResponse {
     @JsonPath("$.feedbackResponses[0].isProcessed")
     private boolean mIsProcessed;

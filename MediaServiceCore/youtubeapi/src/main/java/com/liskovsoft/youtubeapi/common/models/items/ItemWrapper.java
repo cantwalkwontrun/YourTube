@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.common.models.items;
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 import com.liskovsoft.youtubeapi.common.models.V2.TileItem;
 
+/** Handles grid, pivot and compact renderers for the same video entry. */
 public class ItemWrapper {
     @JsonPath("$.tileRenderer")
     private TileItem mTileItem;

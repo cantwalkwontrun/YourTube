@@ -9,6 +9,7 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ConnectionFailure;
 
+/** Distinguishes network and sign-in errors when a section has no content. */
 public class CategoryEmptyError implements ErrorFragmentData {
     private final Context mContext;
     private final Throwable mError;

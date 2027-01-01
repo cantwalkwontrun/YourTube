@@ -1,5 +1,6 @@
 package com.liskovsoft.youtubeapi.app.playerdata
 
+/** Reads player metadata for the current playback client. */
 internal interface PlayerDataExtractor {
     fun extractNSig(nParam: String): String?
     fun extractSig(sParams: List<String?>): List<String?>?

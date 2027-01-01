@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.SearchData;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Configures search input, including the speech recognition provider. */
 public class SearchSettingsPresenter extends BasePresenter<Void> {
     private final SearchData mSearchData;
     private final GeneralData mGeneralData;

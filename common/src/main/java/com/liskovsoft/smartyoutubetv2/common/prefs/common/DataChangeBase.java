@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.prefs.common;
 
 import com.liskovsoft.sharedutils.misc.WeakHashSet;
 
+/** Shares data change notifications among preference models. */
 public abstract class DataChangeBase {
     public interface OnDataChange {
         void onDataChange();

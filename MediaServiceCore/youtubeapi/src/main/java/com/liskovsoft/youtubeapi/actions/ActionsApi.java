@@ -8,6 +8,7 @@ import retrofit2.http.Body;
 import retrofit2.http.Headers;
 import retrofit2.http.POST;
 
+/** Declares the requests for ratings, subscriptions and other account mutations. */
 @WithJsonPath
 public interface ActionsApi {
     @Headers("Content-Type: application/json")

@@ -6,6 +6,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaSubtitle;
 import java.io.InputStream;
 import java.util.List;
 
+/** Converts available stream formats to a DASH manifest. */
 public interface MPDBuilder {
     String VIDEO_MP4 = "video/mp4";
     String AUDIO_MP4 = "audio/mp4";

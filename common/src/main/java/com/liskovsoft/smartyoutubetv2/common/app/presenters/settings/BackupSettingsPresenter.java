@@ -20,6 +20,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Collects backup and restore options in the settings dialog. */
 public class BackupSettingsPresenter extends BasePresenter<Void> {
     private static final String TAG = BackupSettingsPresenter.class.getSimpleName();
     @SuppressLint("StaticFieldLeak")

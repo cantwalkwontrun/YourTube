@@ -6,6 +6,7 @@ import com.liskovsoft.youtubeapi.search.v1.models.SearchResult;
 
 import java.util.List;
 
+/** Loads search results through the earlier search client. */
 public class SearchServiceWrapper extends SearchService {
     private static SearchServiceWrapper sInstance;
 

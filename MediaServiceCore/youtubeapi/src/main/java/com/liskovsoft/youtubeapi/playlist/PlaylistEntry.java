@@ -11,6 +11,14 @@ final class PlaylistEntry {
     interface Pages { JsonObject read(String continuation); }
 
     static String find(String playlistId, String videoId, Pages pages) {
+        return locate(playlistId, videoId, pages, true);
+    }
+
+    static void requireMembership(String playlistId, String videoId, Pages pages) {
+        locate(playlistId, videoId, pages, false);
+    }
+
+    private static String locate(String playlistId, String videoId, Pages pages, boolean forMove) {
         Set<String> seen = new HashSet<>();
         String token = null;
         do {
@@ -35,6 +43,8 @@ final class PlaylistEntry {
                 JsonElement entry = wrapper.get("playlistVideoRenderer");
                 if (entry == null) entry = wrapper.get("lockupViewModel");
                 if (!videoId.equals(text(entry, "videoId")) && !videoId.equals(text(entry, "contentId"))) continue;
+                // A non-editable row still proves membership. Only moves require an occurrence ID.
+                if (!forMove) return videoId;
                 String id = text(entry, "setVideoId");
                 if (id == null) id = editId(entry, playlistId, videoId);
                 if (id != null) return id;

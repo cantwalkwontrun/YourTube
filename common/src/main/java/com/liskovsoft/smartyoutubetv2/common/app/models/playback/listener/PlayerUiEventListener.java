@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.listener;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 
+/** Routes playback controls and suggestion interactions to the playback controllers. */
 public interface PlayerUiEventListener {
     void onSuggestionItemClicked(Video item);
     void onSuggestionItemLongClicked(Video item);

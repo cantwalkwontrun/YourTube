@@ -242,6 +242,11 @@ public class PhoneDataIntegrityTest {
         byte[] before=java.nio.file.Files.readAllBytes(request.toPath());
         Video recovered=PhoneDownloads.paused(dir,owner).get(0);
         PhoneDownloads.Transfer transfer=new PhoneDownloads.Transfer(app,recovered,owner,0);
+        PhoneDownloads.Transfer timeout=new PhoneDownloads.Transfer(app,recovered,owner,0);
+        timeout.recordFailure(new java.net.SocketTimeoutException());
+        timeout.recordFailure(new java.io.IOException());
+        assertTrue(timeout.pauseOrClearRequest(false,false));
+        assertArrayEquals(before,java.nio.file.Files.readAllBytes(request.toPath()));
         // A permanent failure on another format must not mask a temporary outage.
         for(int status:new int[]{503,404}){
             try{transfer.checkResponse(status);fail("Unexpected success");}

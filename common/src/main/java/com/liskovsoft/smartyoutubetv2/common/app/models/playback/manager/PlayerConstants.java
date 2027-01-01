@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager;
 
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout;
 
+/** Shared identifiers for playback order, background modes and display settings. */
 public interface PlayerConstants {
     int PLAYBACK_MODE_PAUSE = 0;
     int PLAYBACK_MODE_CLOSE = 1;

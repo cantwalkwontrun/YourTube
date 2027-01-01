@@ -56,10 +56,24 @@ final class RemoteWifi implements Closeable {
                 throw new IOException("Link replaced");
             prefs.edit().putString("address",ip).apply();
         }
-        void save(SharedPreferences p,String scope,String viewer){
-            p.edit().clear().putString("peer",id()).putString("address",ip).putString("pin",pin)
+        // Called by the pairing worker. Android changes the in-memory map even if commit fails.
+        void save(SharedPreferences p,String scope,String viewer)throws IOException{
+            if(!p.edit().clear().putString("peer",id()).putString("address",ip).putString("pin",pin)
                 .putString("token",token).putString("name",name).putString("scope",scope)
-                .putString("viewer",viewer).putBoolean("sync",false).apply();
+                .putString("viewer",viewer).putBoolean("sync",false).commit())
+                throw new IOException("Could not save Wi-Fi link");
+        }
+
+        void restoreIfCurrent(SharedPreferences prefs,java.util.Map<String,?> previous){
+            if(!id().equals(prefs.getString("peer",null)))return;
+            SharedPreferences.Editor restore=prefs.edit().clear();
+            // The private Wi-Fi store contains string fields and the sync flag.
+            for(java.util.Map.Entry<String,?> entry:previous.entrySet()){
+                Object value=entry.getValue();
+                if(value instanceof String)restore.putString(entry.getKey(),(String)value);
+                else if(value instanceof Boolean)restore.putBoolean(entry.getKey(),(Boolean)value);
+            }
+            restore.apply();
         }
     }
 

@@ -93,11 +93,11 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     public long phoneMarksRevision() {
-        return mPlaybackFragment==null ? -1 : mPlaybackFragment.marksRevision;
+        return mPlaybackFragment==null ? -1 : mPlaybackFragment.timelineRevision();
     }
 
     public java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment> phoneMarks() {
-        return mPlaybackFragment==null?java.util.Collections.emptyList():mPlaybackFragment.marks;
+        return mPlaybackFragment==null?java.util.Collections.emptyList():mPlaybackFragment.timelineMarks();
     }
     public void phoneAction(int action) {
         if (mPlaybackFragment==null) return;

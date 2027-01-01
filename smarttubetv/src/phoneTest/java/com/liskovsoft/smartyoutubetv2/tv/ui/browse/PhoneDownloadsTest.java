@@ -13,6 +13,29 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class PhoneDownloadsTest {
+    private static com.liskovsoft.mediaserviceinterfaces.data.MediaFormat format(String language,String itag){
+        Class<com.liskovsoft.mediaserviceinterfaces.data.MediaFormat> type=com.liskovsoft.mediaserviceinterfaces.data.MediaFormat.class;
+        return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type},(proxy,method,args)->{
+            switch(method.getName()){
+                case "getLanguage":return language;
+                case "getITag":return itag;
+                case "getQualityLabel":return "720p";
+                case "getHeight":return 720;
+                case "getWidth":return 1280;
+                default:return null;
+            }
+        }));
+    }
+
+    @Test public void equalLanguagePreservesFileOrderButPreferredLanguageWins(){
+        DownloadFormats.Variant direct=new DownloadFormats.Variant(null,format("en","18"),null);
+        DownloadFormats.Variant adaptive=new DownloadFormats.Variant(null,format(null,"137"),format("en","140"));
+        DownloadFormats.Variant french=new DownloadFormats.Variant(null,format("fr","18"),null);
+        java.util.List<DownloadFormats.Variant> choices=Arrays.asList(direct,adaptive,french);
+        DownloadFormats.sort(choices,"fr");
+        assertEquals(Arrays.asList(french,direct,adaptive),choices);
+    }
+
     @Test public void restoredDownloadKeepsDurationAndDistinguishesEmptyFromUnavailable() throws Exception {
         JSONObject data=new JSONObject().put("duration",120000L).put("segments",new org.json.JSONArray());
         Video failed=PhoneDownloads.restoreVideo("abcdefghijk","test",data.put("available",false));
@@ -30,14 +53,14 @@ public class PhoneDownloadsTest {
     }
 
     @Test public void audioLanguageAndOriginalTakePriorityOverItag(){
-        int english=PhoneDownloads.audioRank("de","en (original)","en.4","140");
-        assertTrue(PhoneDownloads.audioRank("de","de-DE (dubbed)","de-DE.10","139")>english);
-        assertTrue(PhoneDownloads.audioRank("de",null,"de.10","139")>english);
-        assertTrue(PhoneDownloads.audioRank("de","de (descriptive)","de.2","140")<english);
-        assertTrue(PhoneDownloads.audioRank("", "fr (original)",null,"139")>
-                PhoneDownloads.audioRank("", "de (dubbed-auto)",null,"140"));
-        assertTrue(PhoneDownloads.audioRank(null,null,null,"140")>
-                PhoneDownloads.audioRank(null,null,null,"139"));
+        int english=DownloadFormats.audioRank("de","en (original)","en.4","140");
+        assertTrue(DownloadFormats.audioRank("de","de-DE (dubbed)","de-DE.10","139")>english);
+        assertTrue(DownloadFormats.audioRank("de",null,"de.10","139")>english);
+        assertTrue(DownloadFormats.audioRank("de","de (descriptive)","de.2","140")<english);
+        assertTrue(DownloadFormats.audioRank("", "fr (original)",null,"139")>
+                DownloadFormats.audioRank("", "de (dubbed-auto)",null,"140"));
+        assertTrue(DownloadFormats.audioRank(null,null,null,"140")>
+                DownloadFormats.audioRank(null,null,null,"139"));
     }
 
     @Test public void recoveryDistinguishesUnavailableStorageFromEmptyFolder()throws Exception{
@@ -152,34 +175,34 @@ public class PhoneDownloadsTest {
     }
     @Test public void fallbackCountsDistinctEligibleQualities(){
         HashSet<Integer> found=new HashSet<>(Arrays.asList(720,720));
-        assertTrue(PhoneDownloads.discoverMore(found,360,0));
-        assertTrue(PhoneDownloads.discoverMore(found,0,360));
+        assertTrue(DownloadFormats.discoverMore(found,360,0));
+        assertTrue(DownloadFormats.discoverMore(found,0,360));
         found.add(360);
-        assertFalse(PhoneDownloads.discoverMore(found,0,360));
-        assertFalse(PhoneDownloads.discoverMore(found,0,0));
+        assertFalse(DownloadFormats.discoverMore(found,0,360));
+        assertFalse(DownloadFormats.discoverMore(found,0,0));
     }
     @Test public void fixedQualityKeepsLookingPastTwoHigherResolutions(){
         HashSet<Integer> found=new HashSet<>(Arrays.asList(1080,720));
-        assertFalse(PhoneDownloads.discoverMore(found,0,0,false));
-        assertTrue(PhoneDownloads.discoverMore(found,0,144,false));
-        assertTrue(PhoneDownloads.discoverMore(found,1080,144,false));
+        assertFalse(DownloadFormats.discoverMore(found,0,0,false));
+        assertTrue(DownloadFormats.discoverMore(found,0,144,false));
+        assertTrue(DownloadFormats.discoverMore(found,1080,144,false));
         found.add(144);
-        assertFalse(PhoneDownloads.discoverMore(found,0,144,false));
+        assertFalse(DownloadFormats.discoverMore(found,0,144,false));
     }
     @Test public void meteredCapAllowsLowerAutomaticQualityButPausesExactChoice(){
         HashSet<Integer> found=new HashSet<>(Arrays.asList(1080,720));
-        assertTrue(PhoneDownloads.discoverMore(found,360,720,false));
-        assertFalse(PhoneDownloads.discoverMore(found,360,720,true));
-        assertFalse(PhoneDownloads.discoverMore(found,-1,720,false));
+        assertTrue(DownloadFormats.discoverMore(found,360,720,false));
+        assertFalse(DownloadFormats.discoverMore(found,360,720,true));
+        assertFalse(DownloadFormats.discoverMore(found,-1,720,false));
         found.add(360);
-        assertFalse(PhoneDownloads.discoverMore(found,360,720,false));
+        assertFalse(DownloadFormats.discoverMore(found,360,720,false));
     }
     @Test public void portraitUsesProviderResolutionOrShortSide(){
-        assertEquals(720,PhoneDownloads.quality("720p60",720,1280));
-        assertEquals(720,PhoneDownloads.quality("720p",1280,720));
-        assertEquals(720,PhoneDownloads.quality(null,720,1280));
-        assertEquals(360,PhoneDownloads.quality("360p",720,1280));
-        assertEquals(0,PhoneDownloads.quality(null,-1,-1));
+        assertEquals(720,DownloadFormats.quality("720p60",720,1280));
+        assertEquals(720,DownloadFormats.quality("720p",1280,720));
+        assertEquals(720,DownloadFormats.quality(null,720,1280));
+        assertEquals(360,DownloadFormats.quality("360p",720,1280));
+        assertEquals(0,DownloadFormats.quality(null,-1,-1));
     }
     @Test public void muxPreservesReserveAndContainerMargin() throws Exception {
         long mb=1024L*1024;

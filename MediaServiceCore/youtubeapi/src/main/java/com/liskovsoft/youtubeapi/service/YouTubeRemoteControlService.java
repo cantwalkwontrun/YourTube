@@ -11,6 +11,7 @@ import io.reactivex.Observable;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.schedulers.Schedulers;
 
+/** Each command subscription owns a cancellable Lounge stream. */
 class YouTubeRemoteControlService implements RemoteControlService {
     private static final String TAG = YouTubeRemoteControlService.class.getSimpleName();
     private static YouTubeRemoteControlService sInstance;

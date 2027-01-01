@@ -13,6 +13,7 @@ import android.util.TypedValue;
 import androidx.core.content.ContextCompat;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Applies themed colors to playback action icons. */
 public class ActionHelpers {
     public static int getIconHighlightColor(Context context) {
         TypedValue outValue = new TypedValue();

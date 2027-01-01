@@ -6,6 +6,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.GridFragmentHelper;
 
+/** Supplies the portrait card layout for Shorts rows. */
 public class ShortsCardPresenter extends VideoCardPresenter {
     @Override
     protected Pair<Integer, Integer> getCardDimensPx(Context context) {

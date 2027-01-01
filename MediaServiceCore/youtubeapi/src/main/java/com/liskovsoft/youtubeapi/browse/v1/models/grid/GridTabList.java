@@ -5,6 +5,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 import java.util.Collections;
 import java.util.List;
 
+/** Provides browse tabs and visitor metadata for the grid request. */
 public class GridTabList {
     @JsonPath("$.contents.tvBrowseRenderer.content.tvSecondaryNavRenderer.sections[0].tvSecondaryNavSectionRenderer.tabs[*].tabRenderer")
     private List<GridTab> mTabs;

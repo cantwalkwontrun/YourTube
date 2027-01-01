@@ -7,6 +7,7 @@ import com.google.android.exoplayer2.ControlDispatcher;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector.QueueNavigator;
 
+/** Provides default media session callbacks for players that override only selected queue operations. */
 public class BackboneQueueNavigator implements QueueNavigator {
     @Override
     public long getSupportedQueueNavigatorActions(Player player) {

@@ -9,6 +9,7 @@ import com.liskovsoft.googlecommon.common.helpers.ServiceHelper
 
 private const val ITEM_DELIM = "&ci;"
 
+/** Stores display fields and identifiers for a channel group entry. */
 internal data class ItemImpl(
     private val channelId: String? = null,
     private val title: String? = null,

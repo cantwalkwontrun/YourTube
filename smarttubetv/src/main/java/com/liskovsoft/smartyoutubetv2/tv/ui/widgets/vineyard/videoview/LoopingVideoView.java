@@ -7,6 +7,7 @@ import android.util.AttributeSet;
 import android.widget.VideoView;
 
 
+/** Repeats video previews without advancing the playback queue. */
 public class LoopingVideoView extends VideoView {
 
     private MediaPlayer mMediaPlayer;

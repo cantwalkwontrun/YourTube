@@ -19,6 +19,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Builds the main navigation and browse appearance settings. */
 public class MainUISettingsPresenter extends BasePresenter<Void> {
     private final MainUIData mMainUIData;
     private final GeneralData mGeneralData;

@@ -1,6 +1,5 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
-import com.liskovsoft.smartyoutubetv2.common.utils.PlaybackTime;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUS_FILL;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.PRESS_FILL;
 import static com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance.FOCUSED_PRESS_FILL;
@@ -389,14 +388,16 @@ final class YourTubeSurface extends LinearLayout {
     }
     // A cast panel rebinds the same views every 1.5 seconds, even when the image failed.
     static final class ArtworkAttempt {
-        String key;
-        int attempts;
+        String url,fallback;
+        int width,attempts;
         long retryAt;
-        boolean shouldLoad(String next,boolean displayed,long now){
-            if(attempts>0 && java.util.Objects.equals(key,next)){
+        boolean shouldLoad(String next,String original,int tileWidth,boolean displayed,long now){
+            if(attempts>0 && width==tileWidth && TextUtils.equals(url,next) && TextUtils.equals(fallback,original)){
                 if(displayed || attempts>=3 || now<retryAt)return false;
             }else{
-                key=next;
+                url=next;
+                fallback=original;
+                width=tileWidth;
                 attempts=0;
             }
             retryAt=now+(attempts==0?5000:15000);
@@ -405,13 +406,16 @@ final class YourTubeSurface extends LinearLayout {
         }
     }
     private final Map<ImageView,ArtworkAttempt> artworkUrls=new WeakHashMap<>();
-    private void load(ImageView image, String url, String fallback, String preview) {
+    private void load(ImageView image, String url, String fallback, String preview, int tileWidth) {
         if (host.isFinishing() || host.isDestroyed()) return;
-        String key=fallback==null ? url : url+"\n"+fallback;
         ArtworkAttempt attempt=artworkUrls.get(image);
         if(attempt==null){attempt=new ArtworkAttempt();artworkUrls.put(image,attempt);}
-        if(!attempt.shouldLoad(key,image.getDrawable()!=null,android.os.SystemClock.elapsedRealtime()))return;
-        CardArtwork.request(Glide.with(host),image,url,fallback,preview,165).into(image);
+        if(!attempt.shouldLoad(url,fallback,tileWidth,image.getDrawable()!=null,android.os.SystemClock.elapsedRealtime()))return;
+        com.bumptech.glide.RequestBuilder<android.graphics.drawable.Drawable> request=
+                CardArtwork.request(Glide.with(host),image,url,fallback,preview,165);
+        // GridView can hand us an image still measured for the previous column width.
+        if(tileWidth>0)request.override(tileWidth,Math.max(1,tileWidth*9/16));
+        request.into(image);
     }
     void reset() {
         leave();
@@ -1544,7 +1548,7 @@ final class YourTubeSurface extends LinearLayout {
             details.setMinimumHeight(title.getLineHeight()*titleLines+px(8)+channel.getLayoutParams().height);
             frame.getLayoutParams().height = width*9/16;
             DeArrowData da=DeArrowData.instance(host);
-            artwork(photo,v,false);
+            artwork(photo,v,false,width);
             String replacement = da.isDeArrowEnabled() && da.isReplaceTitlesEnabled() ? v.deArrowTitle :
                     MainUIData.instance(host).isUnlocalizedTitlesEnabled() ? v.unlocalizedTitle : null;
             title.setText(TextUtils.isEmpty(replacement) ? v.title : replacement);
@@ -1709,6 +1713,9 @@ final class YourTubeSurface extends LinearLayout {
         artwork(target,item,false);
     }
     void artwork(ImageView target,Video item,boolean originalOnly) {
+        artwork(target,item,originalOnly,0);
+    }
+    private void artwork(ImageView target,Video item,boolean originalOnly,int tileWidth) {
         SponsorBadge.bind(target,item.videoId,item.channelId);
         String original=item.cardImageUrl;
         if (TextUtils.isEmpty(original) && !TextUtils.isEmpty(item.videoId))
@@ -1718,7 +1725,7 @@ final class YourTubeSurface extends LinearLayout {
                 MainUIData.instance(host).getThumbQuality(), da.isDeArrowEnabled() && da.isReplaceThumbnailsEnabled());
         String preview=!TextUtils.isEmpty(item.altCardImageUrl) && TextUtils.equals(primary,item.altCardImageUrl)
                 ? ClickbaitRemover.updateThumbnail(item,original,MainUIData.instance(host).getThumbQuality(),false) : null;
-        load(target,primary,TextUtils.equals(primary,original) ? null : original,preview);
+        load(target,primary,TextUtils.equals(primary,original) ? null : original,preview,tileWidth);
     }
     private static void textIfChanged(TextView view,String text) {
         if (!TextUtils.equals(view.getText(),text)) view.setText(text);
@@ -1726,6 +1733,59 @@ final class YourTubeSurface extends LinearLayout {
 
     private static void describeIfChanged(View view,CharSequence description) {
         if (!TextUtils.equals(view.getContentDescription(),description)) view.setContentDescription(description);
+    }
+
+    // Update existing views so queue changes preserve the focused control.
+    private void bindQueue(Video video,RemoteController remote) {
+        // Bind in place. Queue changes must never move focus back to Play.
+        String title=video.getTitle();
+        if (TextUtils.isEmpty(title) && remote!=null) title=remote.currentTitle(video.videoId);
+        Video current=Playlist.instance().getCurrent();
+        if (TextUtils.isEmpty(title) && current!=null && TextUtils.equals(current.videoId,video.videoId))
+            title=current.getTitle();
+        if (TextUtils.isEmpty(title)) title="Return to player";
+        artwork(nowImage,video);
+        textIfChanged(nowTitle,title);
+        describeIfChanged(panelMode==0 ? nowTitle : nowImage,"Return to player. "+title);
+        boolean phone=remote!=null && remote.ownsCastQueue();
+        int size=Playlist.instance().queueSize();
+        textIfChanged(queueButton,(phone?"Phone queue  ":panelMode==0 ? "Queue  " : "View queue  ")+size);
+        describeIfChanged(queueButton,(phone?"Phone queue, read only. Edit on phone. ":"Queue. ")+size);
+        if (previews!=null) bindPreviews();
+    }
+
+    private void bindPreviews() {
+        List<Video> next=Playlist.instance().getAllAfterCurrent();
+        int size=next==null ? 0 : next.size();
+        int count=Math.min(previewRows.length,Math.min(options.preview,size));
+        upcomingHeading.setVisibility(count>0 ? VISIBLE : GONE);
+        for (int i=0;i<previewRows.length;i++) {
+            LinearLayout row=previewRows[i];
+            if (i>=count && row.hasFocus()) queueButton.requestFocus();
+            row.setVisibility(i<count ? VISIBLE : GONE);
+            if (i>=count) continue;
+            Video item=next.get(i);
+            artwork(previewImages[i],item);
+            String label=item.getTitle();
+            textIfChanged(previewTitles[i],TextUtils.isEmpty(label) ? "Video "+(i+1) : label);
+            describeIfChanged(row,"Open queue. "+previewTitles[i].getText());
+        }
+    }
+
+    private void bindTransport(PlaybackPresenter player,Video video) {
+        long ms=player.getPlayer().getPositionMs(), duration=player.getPlayer().getDurationMs();
+        // The toggle acts on pending intent when the engine is still loading.
+        boolean wanted=player.getPlayer() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment
+                ? ((com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackFragment)player.getPlayer()).playRequested()
+                : player.getPlayer().getPlayWhenReady();
+        timeline.setVisibility(duration>0 ? VISIBLE : INVISIBLE);
+        timeline.setProgress(HomeLayoutPolicy.progress(ms,duration));
+        if (!Boolean.valueOf(wanted).equals(play.getTag())) {
+            play.setTag(wanted);
+            play.setImageResource(wanted?R.drawable.yt_pause:R.drawable.yt_play);
+        }
+        describeIfChanged(play,wanted ? player.getPlayer().isPlaying()?"Pause":"Pause while buffering" : "Play");
+        textIfChanged(position,HomeLayoutPolicy.position(ms,duration,video.isLive));
     }
 
     private void updateCast() {
@@ -1759,152 +1819,11 @@ final class YourTubeSurface extends LinearLayout {
             if (restore && first!=null) first.requestFocus();
         }
         if (active) {
-            // Bind in place. Queue changes must never move focus back to Play.
-            List<Video> next=Playlist.instance().getAllAfterCurrent();
-            int size=next==null ? 0 : next.size();
-            int count=Math.min(previewRows.length,Math.min(options.preview,size));
-            String title=video.getTitle();
-            if (TextUtils.isEmpty(title) && remote!=null) title=remote.currentTitle(video.videoId);
-            Video current=Playlist.instance().getCurrent();
-            if (TextUtils.isEmpty(title) && current!=null && TextUtils.equals(current.videoId,video.videoId))
-                title=current.getTitle();
-            if (TextUtils.isEmpty(title)) title="Return to player";
-            artwork(nowImage,video);
-            textIfChanged(nowTitle,title);
-            describeIfChanged(panelMode==0 ? nowTitle : nowImage,"Return to player. "+title);
-            boolean phone=remote!=null && remote.ownsCastQueue();
-            size=Playlist.instance().queueSize();
-            textIfChanged(queueButton,(phone?"Phone queue  ":panelMode==0 ? "Queue  " : "View queue  ")+size);
-            describeIfChanged(queueButton,(phone?"Phone queue, read only. Edit on phone. ":"Queue. ")+size);
-            if (previews!=null) {
-                upcomingHeading.setVisibility(count>0 ? VISIBLE : GONE);
-                for (int i=0;i<previewRows.length;i++) {
-                    LinearLayout row=previewRows[i];
-                    if (i>=count && row.hasFocus()) queueButton.requestFocus();
-                    row.setVisibility(i<count ? VISIBLE : GONE);
-                    if (i>=count) continue;
-                    Video item=next.get(i);
-                    artwork(previewImages[i],item);
-                    String label=item.getTitle();
-                    textIfChanged(previewTitles[i],TextUtils.isEmpty(label) ? "Video "+(i+1) : label);
-                    describeIfChanged(row,"Open queue. "+previewTitles[i].getText());
-                }
-            }
-            long ms=player.getPlayer().getPositionMs(), duration=player.getPlayer().getDurationMs();
-            boolean wanted=player.getPlayer().getPlayWhenReady();
-            timeline.setVisibility(duration>0 ? VISIBLE : INVISIBLE);
-            timeline.setProgress(HomeLayoutPolicy.progress(ms,duration));
-            if (!Boolean.valueOf(wanted).equals(play.getTag())) {
-                play.setTag(wanted);
-                play.setImageResource(wanted?R.drawable.yt_pause:R.drawable.yt_play);
-            }
-            describeIfChanged(play,wanted ? player.getPlayer().isPlaying()?"Pause":"Pause while buffering" : "Play");
-            textIfChanged(position,HomeLayoutPolicy.position(ms,duration,video.isLive));
+            bindQueue(video,remote);
+            bindTransport(player,video);
         }
         // Background playback can stop without another window focus change.
         RepoUpdates.retryOffer(host);
         postDelayed(tick,1500);
-    }
-}
-
-// VideoGroup continuations replay earlier pages. Keep explicit dismissals until refresh.
-final class HomeDismissals {
-    private final Set<String> videos=new HashSet<>(), channels=new HashSet<>();
-    void video(String id) { videos.add(id); }
-    void channel(String id) { channels.add(id); }
-    boolean contains(String video,String channel) {
-        return videos.contains(video) || channels.contains(channel);
-    }
-    void clear() {
-        videos.clear();
-        channels.clear();
-    }
-}
-
-final class HomeLayoutPolicy {
-    private HomeLayoutPolicy() {}
-    interface CardFilter { boolean matches(Video card,long now); }
-    static boolean acceptAppend(Video existing,Video incoming,CardFilter filter) {
-        if (existing==null) return true;
-        // Continuations replay earlier cards. Only a different copy can improve a match.
-        if (existing==incoming) return false;
-        long now=System.currentTimeMillis();
-        return !filter.matches(existing,now) && filter.matches(incoming,now);
-    }
-    private static final java.util.regex.Pattern MINUTES=java.util.regex.Pattern.compile("[0-9]{2,6}:[0-5][0-9]");
-    static String runtimeBadge(String badge,long duration) {
-        if (duration>0 && (badge==null || badge.trim().isEmpty())) return PlaybackTime.padded(duration);
-        if(badge!=null && MINUTES.matcher(badge).matches()){
-            int minutes=Integer.parseInt(badge.substring(0,badge.length()-3));
-            if(minutes>=60)return PlaybackTime.padded(minutes*60000L+Long.parseLong(badge.substring(badge.length()-2))*1000L);
-        }
-        return badge==null ? "" : badge;
-    }
-    static boolean firstColumn(int index,int columns) {
-        return index<0 || index%Math.max(1,columns)==0;
-    }
-    static int columns(float width,float font,int choice) {
-        if (choice<=0 || choice>4) return columns(width,font);
-        // Leave enough space for titles at large text sizes and when casting.
-        int readable=Math.max(1,(int)(width/(210*Math.max(1f,font))));
-        return Math.min(readable,choice+1);
-    }
-    static int columns(float width,float font) {
-        return Math.min(3,Math.max(1,(int)(width/(270*Math.max(1f,font)))));
-    }
-    // size is the pagination sentinel. Invalid selection leaves key handling to Android.
-    static int appendDelay(boolean append,int columns,int lastVisible,int size) {
-        // Keep at least two more rows available while the next shelves accumulate.
-        return append && columns>0 && lastVisible>=0 && size-lastVisible-1>=2*columns ? 600 : 90;
-    }
-    static boolean retryOnDown(int target,int columns,int size,int requestedAt,int repeats) {
-        return repeats==0 && requestedAt==size && (target==size || down(target,columns,size)==size);
-    }
-    static int down(int index,int columns,int size) {
-        if (index<0 || index>=size || columns<=0) return -1;
-        if (index/columns==(size-1)/columns) return size;
-        return index+Math.min(columns,size-1-index);
-    }
-    static boolean currentCard(Object card,Object source,Object bound) {
-        return card!=null && card==source && card==bound;
-    }
-    static String describe(CharSequence title,CharSequence sub,CharSequence badge,int watched) {
-        StringBuilder result=new StringBuilder(title==null || title.length()==0 ? "Video" : title);
-        if (sub!=null && sub.length()>0) result.append(". ").append(sub);
-        if (badge!=null && badge.length()>0) result.append(". ").append(badge);
-        if (watched>0) result.append(". ").append(Math.min(watched,100)).append("% watched");
-        return result.toString();
-    }
-    static int progress(long ms,long duration) {
-        return duration<=0 ? 0 : (int)Math.min(100,100d*Math.max(0L,ms)/duration);
-    }
-    static String position(long ms,long duration,boolean live) {
-        if (duration<=0) return live ? "Live" : ms<0 ? "—" : PlaybackTime.padded(ms);
-        return PlaybackTime.padded(ms)+" / "+PlaybackTime.padded(duration);
-    }
-}
-
-/** A successful challenge grants one visit to one profile's settings only. */
-final class SettingsAccess {
-    private long generation;
-    private String record;
-    private Object account;
-    long invalidate() {
-        record=null;
-        account=null;
-        return ++generation;
-    }
-    boolean sameVisit(long visit,String saved,String current,Object owner,Object selected) {
-        return generation==visit && owner==selected && (saved==null ? current==null : saved.equals(current));
-    }
-    boolean accept(long challenge,String verifiedRecord,Object verifiedAccount) {
-        if (challenge!=generation) return false;
-        generation++;
-        record=verifiedRecord;
-        account=verifiedAccount;
-        return true;
-    }
-    boolean allowed(String password,Object currentAccount,boolean inSettings) {
-        return password==null || (inSettings && currentAccount==account && password.equals(record));
     }
 }

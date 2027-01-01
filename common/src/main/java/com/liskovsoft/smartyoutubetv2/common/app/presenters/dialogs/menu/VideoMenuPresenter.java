@@ -53,7 +53,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     private Disposable mAddToPlaylistAction;
     private Disposable mNotInterestedAction;
     private Disposable mSubscribeAction;
-    private Disposable mPlaylistsInfoAction;
+    private static WeakReference<Disposable> sPlaylistRead = new WeakReference<>(null);
     private Video mVideo;
     private Playlist.QueueMenuTarget mQueueTarget;
     public static WeakReference<Video> sVideoHolder = new WeakReference<>(null);
@@ -163,25 +163,29 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             return;
         }
 
+        // Each opening creates a new presenter. Cancel only the previous read, never its edits.
+        RxHelper.disposeActions(sPlaylistRead.get());
         mVideo = video;
         mQueueTarget = Playlist.instance().queueMenuTarget(video, queueRow || video.belongsToPlaybackQueue());
         sVideoHolder = new WeakReference<>(video);
 
-        MediaServiceManager.instance().authCheck(this::bootstrapPrepareAndShowDialogSigned, this::prepareAndShowDialogUnsigned);
+        WeakReference<Video> opening = sVideoHolder;
+        mServiceManager.authCheck(
+                () -> { if (opening == sVideoHolder) bootstrapPrepareAndShowDialogSigned(); },
+                () -> { if (opening == sVideoHolder) prepareAndShowDialogUnsigned(); });
     }
 
     private void bootstrapPrepareAndShowDialogSigned() {
         mPlaylistInfos = null;
-        RxHelper.disposeActions(mPlaylistsInfoAction);
         if (isAddToRecentPlaylistButtonEnabled()) {
-            mPlaylistsInfoAction = mMediaItemService.getPlaylistsInfoObserve(mVideo.videoId)
+            sPlaylistRead = new WeakReference<>(mMediaItemService.getPlaylistsInfoObserve(mVideo.videoId)
                     .subscribe(
                             videoPlaylistInfos -> {
                                 mPlaylistInfos = videoPlaylistInfos;
                                 prepareAndShowDialogSigned();
                             },
                             error -> Log.e(TAG, "Add to recent playlist error: %s", error.getMessage())
-                    );
+                    ));
         } else {
             prepareAndShowDialogSigned();
         }
@@ -261,7 +265,10 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(
                         getContext().getString(R.string.dialog_add_to_playlist),
-                        optionItem -> AppDialogUtil.showAddToPlaylistDialog(getContext(), mVideo, mCallback)
+                        optionItem -> {
+                            RxHelper.disposeActions(sPlaylistRead.get());
+                            sPlaylistRead = new WeakReference<>(AppDialogUtil.showAddToPlaylistDialog(getContext(), mVideo, mCallback));
+                        }
                 ));
     }
 
@@ -543,7 +550,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             MessageHelpers.showMessage(getContext(), R.string.removed_from_history);
         }
         VideoStateService stateService = VideoStateService.instance(getContext());
-        stateService.removeByVideoId(mVideo.videoId);
+        stateService.forgetVideo(mVideo.videoId);
     }
 
     private void appendRemoveFromSubscriptionsButton() {

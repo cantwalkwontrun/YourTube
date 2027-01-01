@@ -3,6 +3,7 @@ package com.liskovsoft.mediaserviceinterfaces;
 import com.liskovsoft.mediaserviceinterfaces.data.Command;
 import io.reactivex.Observable;
 
+/** Pairs devices, receives commands and reports playback state. */
 public interface RemoteControlService {
     int STATE_PLAYING = 1;
     int STATE_PAUSED = 2;

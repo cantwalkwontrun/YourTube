@@ -2,6 +2,7 @@ package com.liskovsoft.googlecommon.common.models.auth;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Describes a failed authorization response, including the server's explanation. */
 public class ErrorResponse {
     @JsonPath("$.error")
     private String mError;

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 
+/** Checks whether the active network is connected or connecting. */
 public class NetworkUtil {
     public static boolean isNetworkConnected(Context context) {
         ConnectivityManager cm =

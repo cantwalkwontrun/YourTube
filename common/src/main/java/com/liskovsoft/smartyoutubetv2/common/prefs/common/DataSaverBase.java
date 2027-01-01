@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+/** Coordinates immediate or deferred persistence of values under one preference key. */
 public abstract class DataSaverBase extends DataChangeBase {
     private final AppPrefs mAppPrefs;
     private final boolean mPersistImmediately;

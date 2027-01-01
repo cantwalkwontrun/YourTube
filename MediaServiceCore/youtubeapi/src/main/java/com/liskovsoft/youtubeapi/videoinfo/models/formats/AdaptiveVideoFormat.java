@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.videoinfo.models.formats;
 import androidx.annotation.NonNull;
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Represents a separately delivered audio or video stream. */
 public class AdaptiveVideoFormat extends VideoFormat {
     public static class Range {
         @JsonPath("$.start")

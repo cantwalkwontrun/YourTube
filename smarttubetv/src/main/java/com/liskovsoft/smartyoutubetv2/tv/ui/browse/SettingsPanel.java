@@ -28,6 +28,7 @@ import java.util.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.YourTubeSurface.*;
 
+/** Renders searchable settings and handles section navigation. */
 final class SettingsPanel {
     private static final ColorStateList STATUS = statusColors(MUTED);
     private static final ColorStateList STATUS_ON = statusColors(0xffff6875);

@@ -5,6 +5,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 
 import java.util.regex.Pattern;
 
+/** Selects a replacement thumbnail when allowed, including for live and upcoming items. */
 public class ClickbaitRemover {
     public static final int THUMB_QUALITY_DEFAULT = 0;
     public static final int THUMB_QUALITY_START = 1;

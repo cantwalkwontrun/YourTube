@@ -10,6 +10,7 @@ import retrofit2.http.Body;
 import retrofit2.http.Headers;
 import retrofit2.http.POST;
 
+/** Declares device authorization and token requests for this client version. */
 @WithJsonPath
 public interface AuthApi {
     @Headers("Content-Type: application/json")

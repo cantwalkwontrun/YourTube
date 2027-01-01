@@ -42,10 +42,28 @@ import io.reactivex.schedulers.Schedulers;
 import io.reactivex.schedulers.TestScheduler;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class)
 public class HistoryPreferenceTest {
+    @Test public void clearSurvivesImmediateHistoryReload() {
+        VideoStateService states = VideoStateService.instance(RuntimeEnvironment.getApplication());
+        states.save(new VideoStateService.State(Video.from("abcdefghijk"), 5000, 10000));
+        states.beforeProfileChange();
+        states.onProfileChanged();
+        assertNotNull(states.getByVideoId("abcdefghijk"));
+        states.save(new VideoStateService.State(Video.from("abcdefghij2"), 5000, 10000));
+        states.forgetVideo("abcdefghijk");
+        states.onProfileChanged();
+        assertEquals(null,states.getByVideoId("abcdefghijk"));
+        assertNotNull(states.getByVideoId("abcdefghij2"));
+        states.clear();
+        states.onProfileChanged();
+        assertTrue(states.isEmpty());
+    }
+
     @Test public void onlyExplicitEnableRequestsResume() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         GeneralSettingsPresenter settings = GeneralSettingsPresenter.instance(context);

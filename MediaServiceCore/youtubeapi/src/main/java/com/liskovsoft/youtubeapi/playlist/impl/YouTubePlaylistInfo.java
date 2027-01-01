@@ -8,6 +8,7 @@ import com.liskovsoft.youtubeapi.playlist.models.PlaylistsResult;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Use getMembership for edits because isSelected also returns false for unknown membership. */
 public class YouTubePlaylistInfo implements PlaylistInfo {
     private String mTitle;
     private String mPlaylistId;

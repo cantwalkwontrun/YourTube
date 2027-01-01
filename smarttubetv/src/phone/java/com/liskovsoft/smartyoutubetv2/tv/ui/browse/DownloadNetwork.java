@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.os.Build;
 
+/** Resolves download quality limits for the active profile and network. */
 final class DownloadNetwork {
     private DownloadNetwork(){}
     static int preference(Context context){

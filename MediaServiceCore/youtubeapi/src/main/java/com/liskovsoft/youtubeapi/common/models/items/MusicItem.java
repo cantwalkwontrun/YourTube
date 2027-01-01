@@ -6,6 +6,7 @@ import com.liskovsoft.googlecommon.common.models.items.Thumbnail;
 
 import java.util.List;
 
+/** Exposes music results through the shared video and playlist identifiers. */
 public class MusicItem {
     @JsonPath("$.navigationEndpoint.watchEndpoint.videoId")
     private String mVideoId;

@@ -5,6 +5,7 @@ import io.reactivex.Observable;
 
 import java.util.List;
 
+/** Tracks the selected account, selection revision and account change listeners. */
 public interface SignInService {
     interface OnAccountChange {
         void onAccountChanged(Account account);

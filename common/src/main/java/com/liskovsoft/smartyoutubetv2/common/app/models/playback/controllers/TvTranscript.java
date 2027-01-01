@@ -12,6 +12,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
+/** Checks the active player before displaying a transcript received asynchronously. */
 final class TvTranscript {
     static void show(Activity host, String id) {
         if (id == null || host.isFinishing() || host.isDestroyed()) return;

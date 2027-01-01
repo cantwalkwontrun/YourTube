@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.view.View;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
+/** Animates the current-video badge when motion is enabled. */
 public final class PlayingBars extends View {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     public PlayingBars(Context context){

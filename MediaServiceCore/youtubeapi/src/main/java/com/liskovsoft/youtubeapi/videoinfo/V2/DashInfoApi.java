@@ -8,6 +8,7 @@ import retrofit2.Call;
 import retrofit2.http.GET;
 import retrofit2.http.Url;
 
+/** Reads live timing and sequence data from manifest or segment responses. */
 @WithRegExp
 public interface DashInfoApi {
     @GET

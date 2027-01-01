@@ -14,6 +14,7 @@ import io.reactivex.disposables.Disposable;
 import io.reactivex.disposables.Disposables;
 import io.reactivex.schedulers.Schedulers;
 
+/** Validates the history row and active viewer before applying removal to local state. */
 final class PhoneHistoryRemoval {
     interface Owner { String current(); }
     private interface Allowed { boolean now(); }
@@ -65,7 +66,7 @@ final class PhoneHistoryRemoval {
         }).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).subscribe(() -> {
             if (!allowed.now()) return;
             pages.removeHistoryItem(id);
-            VideoStateService.instance(host).removeByVideoId(id);
+            VideoStateService.instance(host).forgetVideo(id);
             success.run();
         }, error -> {
             if (allowed.now()) failure.run();

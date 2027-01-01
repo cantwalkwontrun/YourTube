@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataSaverBase;
 
+/** Stores preferences for replacement titles and thumbnails. */
 public class DeArrowData extends DataSaverBase {
     private static DeArrowData sInstance;
     private final Context app;

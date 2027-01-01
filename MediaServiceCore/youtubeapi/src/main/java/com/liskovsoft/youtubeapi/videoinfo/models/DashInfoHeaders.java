@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.videoinfo.models;
 
 import okhttp3.Headers;
 
+/** Extracts segment numbering and timing from the DASH response headers. */
 public class DashInfoHeaders extends DashInfoBase {
     private static final String SEQ_NUM = "X-Sequence-Num";
     private static final String SEQ_NUM_ALT = "X-Head-Seqnum";

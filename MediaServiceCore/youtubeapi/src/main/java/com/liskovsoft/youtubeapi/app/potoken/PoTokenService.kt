@@ -7,6 +7,7 @@ import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 import java.nio.charset.Charset
 import kotlin.random.Random
 
+/** Declares the token service requests used by the playback client. */
 internal object PoTokenService {
     private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
     private val appService = AppService.instance()

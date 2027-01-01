@@ -2,6 +2,7 @@ package com.liskovsoft.googleapi.youtubedata3.impl
 
 import com.liskovsoft.googleapi.youtubedata3.data.*
 
+/** Adapts a data service result to the item metadata contract. */
 internal class ItemMetadataImpl(private val snippetWrapper: SnippetWrapper): ItemMetadata {
      override val title: String? by lazy { snippetWrapper.getTitle() }
      override val cardImageUrl: String? by lazy { snippetWrapper.getThumbnailUrl() }

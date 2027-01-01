@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Describes the playlist title and author supplied by the remote. */
 public class PlaylistInfo {
     @JsonPath("$.title")
     private String mTitle;

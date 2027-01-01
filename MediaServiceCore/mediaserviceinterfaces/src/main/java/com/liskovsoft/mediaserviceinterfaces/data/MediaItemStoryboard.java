@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** Seek preview sheets with tile geometry, duration per sheet and indexed URLs. */
 public interface MediaItemStoryboard {
     int getGroupDurationMS();
     Size getGroupSize();

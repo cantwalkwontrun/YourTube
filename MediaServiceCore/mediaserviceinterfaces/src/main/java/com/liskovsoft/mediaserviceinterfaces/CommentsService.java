@@ -3,6 +3,7 @@ package com.liskovsoft.mediaserviceinterfaces;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
 import io.reactivex.Observable;
 
+/** Loads comment or reply pages by key and submits votes. */
 public interface CommentsService {
     Observable<CommentGroup> getCommentsObserve(String key);
     Observable<Void> toggleLikeObserve(String key);

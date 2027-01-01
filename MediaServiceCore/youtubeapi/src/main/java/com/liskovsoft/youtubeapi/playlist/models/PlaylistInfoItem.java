@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.playlist.models;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Only ALL and NONE establish membership in a save picker response. */
 public class PlaylistInfoItem {
     private static final String CONTAINS_SELECTED_NONE = "NONE";
     private static final String CONTAINS_SELECTED_ALL = "ALL";

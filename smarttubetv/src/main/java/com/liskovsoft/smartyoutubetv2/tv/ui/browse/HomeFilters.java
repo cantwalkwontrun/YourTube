@@ -70,8 +70,15 @@ final class HomeFilters {
         if (hides(Rule.FEATURED) && (group.equals("featured") || group.equals("featured on youtube")
                 || group.equals("youtube featured") || group.equals("featured by youtube") || group.equals("from youtube"))) return false;
         if (hides(Rule.PODCASTS) && (group.equals("podcasts") || group.equals("popular podcasts"))) return false;
-        String details=subtitle==null ? "" : subtitle.toString();
-        for (String raw:SPLIT.split(clean(labels)+"•"+clean(badge)+"•"+clean(details))) {
+        // A channel name can itself contain separators and badge words (e.g. Studio • Podcast).
+        String details=clean(subtitle==null ? "" : subtitle.toString());
+        if (!owner.isEmpty() && details.startsWith(owner)) {
+            int boundary=owner.length();
+            while (boundary<details.length() && details.charAt(boundary)==' ') boundary++;
+            if (boundary==details.length() || SPLIT.matcher(details).region(boundary,details.length()).lookingAt())
+                details=details.substring(boundary);
+        }
+        for (String raw:SPLIT.split(clean(labels)+"•"+clean(badge)+"•"+details)) {
             String s=raw.trim();
             if (s.isEmpty() || s.equals(owner)) continue;
             switch (s) {

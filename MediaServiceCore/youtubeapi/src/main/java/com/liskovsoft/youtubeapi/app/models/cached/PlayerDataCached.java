@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.youtubeapi.app.models.PlayerData;
 
+/** Holds the stored player metadata used on a cache hit. */
 public class PlayerDataCached extends PlayerData {
     private static final String DELIM = "%pdc%";
     private final String mPlayerUrl;

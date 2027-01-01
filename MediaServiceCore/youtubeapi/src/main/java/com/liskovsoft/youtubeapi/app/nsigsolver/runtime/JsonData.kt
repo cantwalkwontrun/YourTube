@@ -4,6 +4,7 @@ import com.google.gson.reflect.TypeToken
 
 internal val solverOutputType = object : TypeToken<SolverOutput>() {}.type
 
+/** Represents runtime inputs and outputs as JSON. */
 internal data class SolverOutput(
     val type: String,
     val error: String?,

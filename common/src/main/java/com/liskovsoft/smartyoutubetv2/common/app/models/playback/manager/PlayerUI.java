@@ -7,6 +7,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver
 
 import java.util.List;
 
+/** Exposes player controls and suggestion rows independently of the playback engine. */
 public interface PlayerUI {
     int BUTTON_OFF = 0;
     int BUTTON_ON = 1;

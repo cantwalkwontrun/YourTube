@@ -6,6 +6,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegme
 import java.util.List;
 import java.util.Collections;
 
+/** Keeps seek gestures and segment markers in sync with the current playback timeline. */
 @android.annotation.SuppressLint("ViewConstructor")
 final class TimelineSeek extends androidx.appcompat.widget.AppCompatSeekBar {
     boolean cancelled,touching;

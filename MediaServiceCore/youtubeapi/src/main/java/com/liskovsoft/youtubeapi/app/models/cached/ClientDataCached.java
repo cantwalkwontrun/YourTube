@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.youtubeapi.app.models.ClientData;
 
+/** Restores saved client data without repeating the metadata request. */
 public class ClientDataCached extends ClientData {
     private static final String DELIM = "%cdc%";
     private final String mClientId;

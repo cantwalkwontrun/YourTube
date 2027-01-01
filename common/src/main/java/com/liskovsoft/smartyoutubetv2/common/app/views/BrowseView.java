@@ -6,6 +6,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.errors.ErrorFragmentData
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 
+/** Receives section changes and selection requests from the browse presenter. */
 public interface BrowseView {
     void addSection(int index, BrowseSection section);
     void removeSection(BrowseSection category);

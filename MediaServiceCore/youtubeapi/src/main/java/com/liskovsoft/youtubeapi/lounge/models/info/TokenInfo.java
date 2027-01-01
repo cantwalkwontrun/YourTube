@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Associates a Lounge token with its receiver ID. */
 public class TokenInfo {
     @JsonPath("$.screenId")
     private String mScreenId;

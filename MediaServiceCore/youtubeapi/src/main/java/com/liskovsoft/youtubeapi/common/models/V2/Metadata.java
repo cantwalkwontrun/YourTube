@@ -8,6 +8,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 
 import java.util.List;
 
+/** Maps the separate display lines used for view counts and publication dates. */
 public class Metadata {
     @JsonPath("$.title")
     private TextItem mTitle;

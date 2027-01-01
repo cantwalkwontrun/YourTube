@@ -48,7 +48,7 @@ public class PlaylistService {
         throw new IllegalStateException("Could not verify playlist membership");
     }
 
-    private JsonObject page(Map<String, String> headers, String playlistId, String continuation) {
+    JsonObject page(Map<String, String> headers, String playlistId, String continuation) {
         Call<ResponseBody> call = mPlaylistManager.playlistPage(headers, PlaylistApiHelper.playlistPage(playlistId, continuation));
         try (ResponseBody body = RetrofitHelper.get(call, false)) {
             return body == null ? null : new Gson().fromJson(body.charStream(), JsonObject.class);
@@ -71,20 +71,20 @@ public class PlaylistService {
         });
     }
 
-    void moveForAccount(Map<String, String> headers, String playlistId, String videoId, Runnable checkAccount) {
+    ActionResult moveForAccount(Map<String, String> headers, String playlistId, String videoId, Runnable checkAccount) {
         try {
             String entry = findEntryId(headers, playlistId, videoId, checkAccount);
             checkAccount.run();
-            editForAccount(headers, PostDataHelper.createQueryWeb(PlaylistApiHelper.appendAction(playlistId, videoId, entry)));
+            return editForAccount(headers, PostDataHelper.createQueryWeb(PlaylistApiHelper.appendAction(playlistId, videoId, entry)));
         } catch (RuntimeException error) {
             throw new MoveFailed(error);
         }
     }
 
-    void editForAccount(Map<String, String> headers, String query) {
+    ActionResult editForAccount(Map<String, String> headers, String query) {
         Call<ActionResult> call = mPlaylistManager.editForAccount(headers, query);
         com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper.addAuthSkip(call.request());
-        ActionResult.confirmed(RetrofitHelper.requireMutation(call));
+        return ActionResult.confirmed(RetrofitHelper.requireMutation(call));
     }
 
     public void addToPlaylist(String playlistId, String videoId) {

@@ -8,6 +8,7 @@ import org.json.*;
 import java.io.*;
 import java.util.Objects;
 
+/** Imports and exports profile settings through the Android document picker. */
 final class PhoneFiles {
     private final Activity host;
     private final FeedOptions options;

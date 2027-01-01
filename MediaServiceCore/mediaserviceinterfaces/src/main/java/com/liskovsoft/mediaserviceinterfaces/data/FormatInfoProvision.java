@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** Tracks playback request context, cache freshness and synchronization. */
 interface FormatInfoProvision {
     boolean isSynced();
     boolean isAuth();

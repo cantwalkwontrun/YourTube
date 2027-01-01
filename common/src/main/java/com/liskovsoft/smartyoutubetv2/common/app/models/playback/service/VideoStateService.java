@@ -103,9 +103,21 @@ public class VideoStateService implements ProfileChangeListener {
         persistState();
     }
 
+    public void forgetVideo(String videoId) {
+        Helpers.removeIf(mStates, state -> Helpers.equals(state.video.videoId, videoId));
+        flushDeletion();
+    }
+
     public void clear() {
         mStates.clear();
-        persistState();
+        flushDeletion();
+    }
+
+    // Explicit deletions must survive a reload before the next progress checkpoint.
+    private void flushDeletion() {
+        Utils.removeCallbacks(mPersistStateInt);
+        mPersistPending = true;
+        mPersistStateInt.run();
     }
 
     /** Merge without treating a restore as local playback or reordering newer local resume points. */

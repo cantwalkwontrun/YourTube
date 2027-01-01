@@ -219,16 +219,16 @@ final class PhoneQueueActions {
             unique.put(v.videoId,com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem.from(v));
         }
         if(unique.isEmpty())return;
-        String scope=screen.boundOwner();
+        PlaylistSave.Scope scope=screen.accountSession.queueScope();
         if(createNew){
-            PlaylistSave.createQueue(host,unique.values(),()->scope.equals(screen.sessionOwner()) && screen.isAttachedToWindow(),null);
+            PlaylistSave.createQueue(host,unique.values(),scope,null);
             return;
         }
         com.liskovsoft.mediaserviceinterfaces.MediaItemService api=YouTubeServiceManager.instance().getMediaItemService();
         queueRequests.add(api.getPlaylistsInfoObserve(unique.keySet().iterator().next()).firstOrError()
             .subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
             .subscribe(lists->{
-                if(!scope.equals(screen.sessionOwner()) || !screen.isAttachedToWindow())return;
+                if(!scope.valid())return;
                 List<String> names=new ArrayList<>(),targets=new ArrayList<>();
                 for(com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo item:lists){
                     if(TextUtils.isEmpty(item.getPlaylistId()) || TextUtils.isEmpty(item.getTitle()))continue;
@@ -236,26 +236,26 @@ final class PhoneQueueActions {
                 }
                 names.add("New private playlist");
                 screen.chooseQueuePlaylist("Save "+unique.size()+" videos to playlist",names.toArray(new String[0]),targets.size(),index->{
-                    if(!scope.equals(screen.sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return;
+                    if(!scope.valid())return;
                     if(index==targets.size()){
-                        PlaylistSave.createQueue(host,unique.values(),()->scope.equals(screen.sessionOwner()) && screen.isAttachedToWindow(),()->saveQueue(snapshot,false));
+                        PlaylistSave.createQueue(host,unique.values(),scope,()->saveQueue(snapshot,false));
                         return;
                     }
                     String id=targets.get(index);
                     queueRequests.add(Observable.fromIterable(unique.values()).concatMapCompletable(item->{
-                        if(!scope.equals(screen.sessionOwner()) || GeneralData.instance(host).isChildModeEnabled())return io.reactivex.Completable.error(new IllegalStateException());
+                        if(!scope.valid())return io.reactivex.Completable.error(new IllegalStateException());
                         return "WL".equals(id)?com.liskovsoft.smartyoutubetv2.common.misc.WatchLater.save(
-                                api,item.getVideoId(),api.addToPlaylistObserve(id,item),
-                                ()->scope.equals(screen.sessionOwner()) && screen.isAttachedToWindow() && !GeneralData.instance(host).isChildModeEnabled()).ignoreElement():
+                                api,item.getVideoId(),item,
+                                scope::valid).ignoreElement():
                                 api.addToPlaylistObserve(id,item).ignoreElements();
                     }).subscribeOn(io.reactivex.schedulers.Schedulers.io())
                         .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
                         .subscribe(()->{
-                            if(!scope.equals(screen.sessionOwner()) || !screen.isAttachedToWindow())return;
+                            if(!scope.valid())return;
                             screen.playlistUpdated(id);
                             PhoneNotice.show(host,"Saved to "+names.get(index));
                         },error->{
-                            if(scope.equals(screen.sessionOwner()) && screen.isAttachedToWindow())screen.notice("Couldn’t finish saving. Check the playlist before retrying.");
+                            if(scope.valid())screen.notice("Couldn’t finish saving. Check the playlist before retrying.");
                         }));
                 });
             },error->screen.notice("Couldn’t load playlists. Check your sign-in.")));

@@ -12,6 +12,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMe
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.ContextMenuProvider;
 import com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil;
 
+/** Gates the remove command on the selected channel group. */
 public class RemoveGroupMenuProvider extends ContextMenuProvider {
     private final ChannelGroupServiceWrapper mService;
 

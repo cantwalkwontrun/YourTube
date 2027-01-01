@@ -11,6 +11,7 @@ import retrofit2.http.Header;
 import retrofit2.http.Headers;
 import retrofit2.http.POST;
 
+/** Declares video playback information requests for this client. */
 @WithJsonPath
 public interface VideoInfoApi {
     @Headers("Content-Type: application/json")

@@ -612,7 +612,7 @@ public class BackgroundPlaybackTest {
         PlaybackActivity host = org.robolectric.Robolectric.buildActivity(PlaybackActivity.class).get();
         class Waiting extends ControlPlayer {
             boolean requested = true;
-            @Override boolean playRequested() { return requested; }
+            @Override public boolean playRequested() { return requested; }
             @Override public void setPlayWhenReady(boolean value) { requested = value; }
         }
         Waiting player = new Waiting();

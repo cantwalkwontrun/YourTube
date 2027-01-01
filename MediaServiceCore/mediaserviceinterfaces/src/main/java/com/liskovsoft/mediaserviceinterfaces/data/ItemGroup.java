@@ -5,6 +5,7 @@ import androidx.annotation.Nullable;
 
 import java.util.List;
 
+/** Mutable collection with lookup by channel or video ID. */
 public interface ItemGroup {
     String getId();
     String getTitle();

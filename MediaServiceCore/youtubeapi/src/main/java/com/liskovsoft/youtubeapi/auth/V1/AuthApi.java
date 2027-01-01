@@ -14,6 +14,7 @@ import retrofit2.http.Header;
 import retrofit2.http.Headers;
 import retrofit2.http.POST;
 
+/** Declares device authorization and token requests for this client version. */
 @WithJsonPath
 public interface AuthApi {
     @FormUrlEncoded

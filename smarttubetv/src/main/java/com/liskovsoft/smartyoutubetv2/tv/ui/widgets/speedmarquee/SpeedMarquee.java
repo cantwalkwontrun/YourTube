@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Tracks marquee motion for the lifetime of the attached text view. */
 @SuppressLint("AppCompatCustomView")
 public class SpeedMarquee extends TextView {
     private TypedArray typedArray;

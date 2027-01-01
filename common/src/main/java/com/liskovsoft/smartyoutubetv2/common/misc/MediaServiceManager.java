@@ -515,25 +515,21 @@ public class MediaServiceManager implements OnAccountChange {
         if (Video.isEmpty(video) || !mSignInService.isSigned()) { failed.run(); return; }
         Selection owner = selection();
         String videoId = video.videoId;
-        RxHelper.execute(mItemService.getPlaylistsInfoObserve(videoId).firstOrError().toObservable(), infos -> {
-            if (!owner.current()) { failed.run(); return; }
-            for (PlaylistInfo list : infos) {
-                if (!"WL".equals(list.getPlaylistId())) continue;
-                boolean selected = list.isSelected();
-                if (!add && !selected) { failed.run(); return; }
-                // Some playlist edits return an empty body even when the service rejects the change.
-                // Only expose Undo after a fresh read confirms this account actually changed.
-                if (add) {
-                    WatchLater.save(mItemService, videoId, mItemService.addToPlaylistObserve("WL", videoId), owner::current)
-                            .subscribe(confirmed -> (selected ? moved : success).run(), error -> failed.run());
-                    return;
-                }
-                WatchLater.remove(mItemService, videoId, owner::current)
-                        .subscribe(confirmed -> success.run(), error -> failed.run());
-                return;
-            }
-            failed.run();
-        }, error -> failed.run());
+        // Keep lookup, mutation and confirmation in one subscription. Never retry the write.
+        Observable<Runnable> change = mItemService.getPlaylistsInfoObserve(videoId)
+                .firstOrError().flattenAsObservable(items -> items)
+                .filter(item -> "WL".equals(item.getPlaylistId())).firstOrError()
+                .flatMap(list -> {
+                    // Match the writer when a recently edited checkbox is still stale.
+                    Boolean recent = mItemService.recentWatchLaterEdit(videoId);
+                    boolean selected = recent != null ? recent : list.isSelected();
+                    if (!owner.current() || (!add && !selected))
+                        return io.reactivex.Single.<Runnable>error(new IllegalStateException("Watch Later unavailable"));
+                    return (add ? WatchLater.save(mItemService, videoId, null, owner::current)
+                            : WatchLater.remove(mItemService, videoId, owner::current))
+                            .map(confirmed -> add && selected ? moved : success);
+                }).toObservable();
+        RxHelper.execute(change, action -> action.run(), error -> failed.run());
     }
 
     public void addToWatchLaterPlaylist(Video video) {

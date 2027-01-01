@@ -2,6 +2,7 @@ package com.liskovsoft.mediaserviceinterfaces.data;
 
 import androidx.annotation.Nullable;
 
+/** A comment with author, reply and voting details. */
 public interface CommentItem {
     @Nullable
     String getId();

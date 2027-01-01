@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMe
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.ContextMenuProvider;
 import com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog;
 
+/** Opens the rename action for the active channel group. */
 public class RenameGroupMenuProvider extends ContextMenuProvider {
     private final ChannelGroupServiceWrapper mService;
 

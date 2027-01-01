@@ -4,6 +4,7 @@ import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+/** Normalizes both labels and queries for matching. */
 final class SettingsSearch {
     private static final Pattern SEPARATOR=Pattern.compile("[^\\p{L}\\p{N}.%]+");
     private static final Pattern HYPHEN=Pattern.compile("\\p{Pd}");

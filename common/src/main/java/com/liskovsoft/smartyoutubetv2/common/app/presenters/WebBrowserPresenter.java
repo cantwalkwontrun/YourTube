@@ -5,6 +5,7 @@ import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.WebBrowserView;
 
+/** Passes a pending browser destination to the view once it is ready. */
 public class WebBrowserPresenter extends BasePresenter<WebBrowserView> {
     @SuppressLint("StaticFieldLeak")
     private static WebBrowserPresenter sInstance;

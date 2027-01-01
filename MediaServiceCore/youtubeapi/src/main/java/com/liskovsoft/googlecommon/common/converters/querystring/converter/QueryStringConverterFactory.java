@@ -17,6 +17,7 @@ import retrofit2.Retrofit;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 
+/** Provides Retrofit converters for query string payloads. */
 public final class QueryStringConverterFactory extends Converter.Factory {
     private final ParseContext mParser;
 

@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** Use membership when distinguishing an unchecked playlist from an unknown result. */
 public interface PlaylistInfo {
     String getTitle();
     String getPlaylistId();

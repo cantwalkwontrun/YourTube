@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 
+/** Background work entry point for the remote control service. */
 public class RemoteControlWorker extends Worker {
     private static final String TAG = RemoteControlWorker.class.getSimpleName();
 

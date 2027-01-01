@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/** Groups options and specifies how the dialog should present them. */
 public class OptionCategory {
     public static OptionCategory radioList(CharSequence title, List<OptionItem> items) {
         return new OptionCategory(title, items, TYPE_RADIO_LIST);

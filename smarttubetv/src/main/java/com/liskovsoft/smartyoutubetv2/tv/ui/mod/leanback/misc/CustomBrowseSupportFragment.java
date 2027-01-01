@@ -14,6 +14,7 @@ import androidx.leanback.widget.RowHeaderPresenter;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 
+/** Replaces the header adapter listener without replacing the Leanback root. */
 public class CustomBrowseSupportFragment extends BrowseSupportFragment {
     private static final String TAG = CustomBrowseSupportFragment.class.getSimpleName();
     private OnHeaderClickedListener mCustomOnHeaderClickedListener;

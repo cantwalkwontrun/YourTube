@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import androidx.leanback.widget.HeaderItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 
+/** Carries section identity and artwork into a Leanback header. */
 public class SectionHeaderItem extends HeaderItem {
     private final BrowseSection mSection;
 

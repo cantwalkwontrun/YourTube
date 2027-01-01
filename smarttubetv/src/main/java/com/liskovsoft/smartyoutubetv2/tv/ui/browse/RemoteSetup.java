@@ -306,10 +306,21 @@ public final class RemoteSetup {
         });
     }
 
+    void savePeer(Context context,RemoteWifi.Peer selected)throws java.io.IOException{
+        selected.save(NearbyLink.wifiPrefs(context),scope,account);
+    }
+
+    boolean acceptSavedPeer(Context context,RemoteWifi.Peer selected){
+        String previous=peer;
+        peer=selected.id();
+        if(eligible(context) && !NearbyLink.casting())return true;
+        peer=previous;
+        return false;
+    }
+
     void paired(Activity a,RemoteWifi.Peer selected){
         if(!valid(a) || NearbyLink.casting())return;
-        NearbyLink.pairWifi(a,selected);
-        peer=selected.id();
+        NearbyLink.activateSavedWifi(a);
         waitForLink(a,selected.name,false);
     }
 

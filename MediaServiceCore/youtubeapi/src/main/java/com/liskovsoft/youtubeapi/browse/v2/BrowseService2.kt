@@ -14,6 +14,7 @@ import com.liskovsoft.youtubeapi.next.v2.gen.getItems
 import com.liskovsoft.youtubeapi.next.v2.gen.getContinuationToken
 import com.liskovsoft.youtubeapi.next.v2.gen.getShelves
 
+/** Keeps the first playable Short and its cursor when the next page is unavailable. */
 internal fun firstShortsPage(first: ReelResult, load: (String) -> MediaGroup?): MediaGroup? {
     val token = first.getContinuationToken()?.takeIf { it.isNotBlank() }
     if (first.getVideoId().isNullOrBlank()) return token?.let(load)

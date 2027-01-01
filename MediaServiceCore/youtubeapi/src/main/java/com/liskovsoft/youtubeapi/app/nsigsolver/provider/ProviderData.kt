@@ -1,5 +1,6 @@
 package com.liskovsoft.youtubeapi.app.nsigsolver.provider
 
+/** Identifies data supplied to the player runtime. */
 internal enum class JsChallengeType(val value: String) {
     N("n"),
     SIG("sig");

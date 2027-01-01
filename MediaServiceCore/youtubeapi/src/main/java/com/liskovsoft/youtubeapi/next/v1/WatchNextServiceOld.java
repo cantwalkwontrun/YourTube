@@ -6,6 +6,7 @@ import com.liskovsoft.youtubeapi.next.v1.result.WatchNextResult;
 import com.liskovsoft.youtubeapi.next.v1.result.WatchNextResultContinuation;
 import retrofit2.Call;
 
+/** Supports the earlier watch response layout for compatible clients. */
 public class WatchNextServiceOld {
     private static WatchNextServiceOld sInstance;
     private final WatchNextApi mWatchNextManagerSigned;

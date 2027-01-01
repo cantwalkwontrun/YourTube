@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.lounge.models.info;
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
 
+/** Exposes the remote playlist item's title and duration label. */
 public class PlaylistItem {
     @JsonPath("$.title")
     private String mTitle;

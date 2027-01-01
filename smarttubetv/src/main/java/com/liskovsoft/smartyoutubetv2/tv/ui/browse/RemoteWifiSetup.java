@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 final class RemoteWifiSetup implements LifecycleEventObserver {
     private final Activity host;
     private final RemoteSetup setup;
+    private final long revision=NearbyLink.forgetRevision();
     private final RemoteWifi pairing=new RemoteWifi();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ArrayBlockingQueue<Boolean> decision=new ArrayBlockingQueue<>(1);
@@ -115,7 +116,7 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
                 if(invitation==null)offer(name);
                 else{
                     RemoteWifi.Peer peer=session.join(invitation,name,()->DeviceSync.main(this::beginCommit),this::confirmNumber);
-                    main.post(()->finish(peer));
+                    commitPeer(peer);
                 }
             }catch(RemoteWifi.ApprovalStopped stopped){
                 main.post(()->{failure=Failure.TV_APPROVAL;finish(null);});
@@ -198,12 +199,45 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
                 return null;
             });
             return Boolean.TRUE.equals(decision.poll(55,TimeUnit.SECONDS));
-        },peer->DeviceSync.main(()->{
-            if(!active())throw new IOException("Cancelled");
-            // Save the new TV link before acknowledging it to the phone.
-            finish(peer);
-            return null;
-        }));
+        },this::commitPeer);
+    }
+
+    // Both peers use the same persistence boundary. Only pairing workers acquire this lock.
+    private static final Object SAVE_LOCK=new Object();
+    private void commitPeer(RemoteWifi.Peer peer)throws Exception{
+        synchronized(SAVE_LOCK){
+            Context app=host.getApplicationContext();
+            DeviceSync.main(()->{
+                if(revision!=NearbyLink.forgetRevision())throw new IOException("Link forgotten");
+                if(committing){
+                    if(!setup.eligible(app) || NearbyLink.casting())throw new IOException("Link changed");
+                }else if(!beginCommit())throw new IOException("Cancelled");
+                return null;
+            });
+            android.content.SharedPreferences prefs=NearbyLink.wifiPrefs(app);
+            java.util.Map<String,?> previous=prefs.getAll();
+            try{
+                setup.savePeer(app,peer);
+                DeviceSync.main(()->{
+                    if(revision!=NearbyLink.forgetRevision() || !setup.acceptSavedPeer(app,peer))throw new IOException("Link changed");
+                    finish(peer);
+                    return null;
+                });
+            }catch(Exception failure){
+                // Serialize the conditional restore with Forget on the main thread.
+                DeviceSync.main(()->{
+                    rollback(peer,prefs,previous,revision);
+                    return null;
+                });
+                throw failure;
+            }
+        }
+    }
+
+    static void rollback(RemoteWifi.Peer peer,android.content.SharedPreferences prefs,
+                         java.util.Map<String,?> previous,long revision){
+        // A pending write can land after Forget. Never resurrect the forgotten snapshot.
+        peer.restoreIfCurrent(prefs,revision==NearbyLink.forgetRevision()?previous:java.util.Collections.emptyMap());
     }
 
     private boolean confirmNumber(String check)throws Exception{
@@ -250,7 +284,7 @@ final class RemoteWifiSetup implements LifecycleEventObserver {
             // A rotated or backgrounded phone can finish saving, but must never
             // open playback, show dialogs or change a different profile's link.
             if(committing && peer!=null && setup.eligible(host.getApplicationContext()) && !NearbyLink.casting())
-                NearbyLink.pairWifi(host.getApplicationContext(),peer);
+                NearbyLink.activateSavedWifi(host.getApplicationContext());
             return;
         }
         if(peer!=null)setup.paired(host,peer);

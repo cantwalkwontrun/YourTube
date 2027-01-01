@@ -410,16 +410,21 @@ final class PhoneFeedWindow {
         addFooter();
     }
     private final Runnable moreCards=this::renderMoreCards;
+    // History owns its own pagination, but uses the same thumbnail prefetch window.
+    boolean windowArtwork(){
+        return scrollingFeed() || rootScreen.playback==null && rootScreen.searchUi.historyPage();
+    }
+
     private boolean artworkScheduled;
     private final Runnable updateArtwork=this::updateArtwork;
     void scheduleArtwork(){
-        if(artworkScheduled || !scrollingFeed())return;
+        if(artworkScheduled || !windowArtwork())return;
         artworkScheduled=true;
         rootScreen.postOnAnimation(updateArtwork);
     }
     private void updateArtwork(){
         artworkScheduled=false;
-        if(scrollingFeed() && rootScreen.isAttachedToWindow() && !rootScreen.host.isDestroyed())
+        if(windowArtwork() && rootScreen.isAttachedToWindow() && !rootScreen.host.isDestroyed())
             rootScreen.feed.updateArtwork(rootScreen.scroll.getScrollY(),rootScreen.scroll.getHeight());
     }
     private void renderMoreCards(){
@@ -450,13 +455,10 @@ final class PhoneFeedWindow {
         }
     }
     void resetCards(){
-        rootScreen.removeCallbacks(rootScreen.feedLoader.refilterHome);
-        rootScreen.removeCallbacks(earlierRows);
-        rootScreen.removeCallbacks(checkFeedEnd);
+        cancelPendingWork();
         if(scrollingFeed() && rootScreen.footer instanceof LoadingLogo && rootScreen.loading!=null)rootScreen.loading.dispose();
         retryFeedEnd=false;
         rootScreen.renderedEnd=0;
-        rootScreen.removeCallbacks(moreCards);
         rootScreen.pendingCards.clear();
         rootScreen.visibleFeed.clear();
         rootScreen.footer=null;

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 
+/** Sends frame rate and height using the companion app's broadcast field names. */
 public class TvQuickActions {
     private final static String PACKAGE = "dev.vodik7.tvquickactions";
 

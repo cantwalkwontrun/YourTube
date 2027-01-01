@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.regexp.typeadapter.RegExpTy
 import okhttp3.ResponseBody;
 import retrofit2.Converter;
 
+/** Extracts model fields by matching patterns against the response text. */
 final class RegExpResponseBodyConverter<T> implements Converter<ResponseBody, T> {
     private final RegExpTypeAdapter<T> mAdapter;
 

@@ -1,5 +1,6 @@
 package com.liskovsoft.mediaserviceinterfaces.data;
 
+/** The remote command type determines which payload fields apply. */
 public interface Command {
     int TYPE_UNDEFINED = -1;
     int TYPE_OPEN_VIDEO = 0;

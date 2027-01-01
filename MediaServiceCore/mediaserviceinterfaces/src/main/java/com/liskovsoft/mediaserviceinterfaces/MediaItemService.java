@@ -15,6 +15,7 @@ import io.reactivex.Observable;
 import java.util.List;
 import java.util.Set;
 
+/** Retrieves playback details and applies video, channel and playlist actions. */
 public interface MediaItemService {
     int PLAYLIST_ORDER_ADDED_DATE_NEWER_FIRST = 1;
     int PLAYLIST_ORDER_ADDED_DATE_OLDER_FIRST = 2;
@@ -77,6 +78,15 @@ public interface MediaItemService {
     Observable<Void> setDislikeObserve(MediaItem item);
     Observable<Void> removeDislikeObserve(MediaItem item);
     Observable<List<PlaylistInfo>> getPlaylistsInfoObserve(String videoId);
+
+    /** Short-lived placement hint for Undo. Never use this as server confirmation. */
+    default Boolean recentWatchLaterEdit(String videoId) { return null; }
+
+    /** True only for a positive server receipt. Otherwise verify membership separately. */
+    default Observable<Boolean> saveWatchLaterObserve(String videoId, MediaItem item) {
+        return (item == null ? addToPlaylistObserve("WL", videoId) : addToPlaylistObserve("WL", item))
+                .ignoreElements().andThen(Observable.just(false));
+    }
 
     /** Positive evidence from the playlist itself. An empty result does not prove absence. */
     default Observable<PlaylistInfo> watchLaterEntryObserve(String videoId) {

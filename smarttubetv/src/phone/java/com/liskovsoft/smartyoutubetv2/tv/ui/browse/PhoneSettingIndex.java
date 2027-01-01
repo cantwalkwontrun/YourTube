@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import com.liskovsoft.smartyoutubetv2.common.prefs.SponsorOptions;
 import java.util.*;
 
+/** Maps mobile settings search terms to the sections that own their controls. */
 final class PhoneSettingIndex {
     private final Map<String,String> entries=new LinkedHashMap<>();
     private final Set<String> titles=new LinkedHashSet<>(),options=new LinkedHashSet<>();

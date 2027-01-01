@@ -42,6 +42,7 @@ import java.lang.Thread.UncaughtExceptionHandler;
 import java.security.Provider;
 import java.security.Security;
 
+/** Registers view interfaces and parent activities with the browse screen as root. */
 public class MainApplication extends MultiDexApplication implements Configuration.Provider { // fix: Didn't find class "com.google.firebase.provider.FirebaseInitProvider"
     static {
         // fix YouTube bandwidth throttling (best - false)???

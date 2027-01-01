@@ -6,6 +6,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 
 import java.util.ArrayList;
 
+/** Fans out one item callback to the processors and disposes their work together. */
 public class BrowseProcessorManager implements BrowseProcessor {
     private final ArrayList<BrowseProcessor> mProcessors;
 

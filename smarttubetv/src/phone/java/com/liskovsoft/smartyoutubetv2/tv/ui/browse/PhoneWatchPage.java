@@ -139,6 +139,7 @@ final class PhoneWatchPage {
     final io.reactivex.disposables.CompositeDisposable commentPreview=new io.reactivex.disposables.CompositeDisposable();
     void watchDetails(Video current){
         if(!TextUtils.equals(rootScreen.discussionUi.watchId,current.videoId)){
+            rootScreen.playerWindow.closeDescription();
             rootScreen.discussionUi.watchId=current.videoId;
             if(!rootScreen.chatOpen && rootScreen.page==0 && rootScreen.restore==null)rootScreen.scroll.scrollTo(0,0);
             if(rootScreen.page==0 && rootScreen.query.isEmpty() && !rootScreen.videos.isEmpty())rootScreen.feed.post(()->{

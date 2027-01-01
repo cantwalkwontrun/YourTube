@@ -1077,7 +1077,7 @@ final class CinemaControls extends FrameLayout {
             c.drawLine(left,y,left+width,y,ink);
             ink.setColor(RED);
             c.drawLine(left,y,left+progress*width,y,ink);
-            for (SeekBarSegment mark:player.marks) {
+            for (SeekBarSegment mark:player.timelineMarks()) {
                 ink.setColor(mark.color);
                 c.drawLine(left+width*mark.startProgress,y,left+width*Math.max(mark.endProgress,mark.startProgress+.003f),y,ink);
             }

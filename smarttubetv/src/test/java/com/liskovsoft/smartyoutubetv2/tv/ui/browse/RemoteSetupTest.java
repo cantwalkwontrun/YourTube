@@ -471,6 +471,20 @@ public class RemoteSetupTest {
         assertEquals(ADDRESS,NearbyLink.prefs(host).getString("peer",null));
     }
 
+    @Test public void forgettingWhileSavingCannotResurrectEitherWifiLink() throws Exception {
+        AppPrefs profile=AppPrefs.instance(host);
+        android.content.SharedPreferences prefs=NearbyLink.wifiPrefs(host);
+        RemoteWifi.Peer old=new RemoteWifi.Peer("192.168.1.3",NearbyPair.random(),NearbyPair.random(),"Original");
+        RemoteWifi.Peer next=new RemoteWifi.Peer("192.168.1.4",NearbyPair.random(),NearbyPair.random(),"Replacement");
+        old.save(prefs,profile.activeScope(),profile.castScope());
+        long revision=NearbyLink.forgetRevision();
+        java.util.Map<String,?> previous=prefs.getAll();
+        NearbyLink.forget(host);
+        next.save(prefs,profile.activeScope(),profile.castScope());
+        RemoteWifiSetup.rollback(next,prefs,previous,revision);
+        assertFalse(NearbyLink.wifi(host));
+    }
+
     @Test public void wifiAndBluetoothKeepIndependentPermissionsAndFilterSettings() throws Exception {
         saved();
         NearbyLink.prefs(host).edit().putBoolean("sync",true).putString("base","kept").apply();

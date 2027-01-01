@@ -8,6 +8,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
+import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import io.reactivex.disposables.CompositeDisposable;
 import java.util.Objects;
 
 import static android.view.View.GONE;
@@ -20,6 +22,59 @@ final class PhoneAccountSession {
 
     PhoneAccountSession(PhoneScreen rootScreen){
         this.rootScreen=rootScreen;
+    }
+
+    // Requests can outlive a page, but never a lock, a profile switch or the view.
+    final CompositeDisposable requests=new CompositeDisposable();
+    private volatile long generation;
+
+    PlaylistSave.Scope queueScope(){
+        long expected=generation;
+        MediaServiceManager.Selection selection=MediaServiceManager.instance().selection();
+        String owner=rootScreen.boundOwner();
+        return ()->expected==generation && selection.current() && rootScreen.isAttachedToWindow()
+                && owner.equals(rootScreen.sessionOwner())
+                && AccountsData.instance(rootScreen.host).isPasswordAccepted()
+                && !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(rootScreen.host).isChildModeEnabled();
+    }
+
+    private final Runnable refresh=this::accountUpdated;
+    private final MediaServiceManager.AccountChangeListener listener=this::onAccountChanged;
+
+    void attach(){
+        MediaServiceManager.instance().addAccountListener(listener);
+    }
+
+    void detach(){
+        MediaServiceManager.instance().removeAccountListener(listener);
+        rootScreen.removeCallbacks(refresh);
+        releaseTransientState();
+    }
+
+    private void onAccountChanged(com.liskovsoft.mediaserviceinterfaces.oauth.Account ignored){
+        rootScreen.removeCallbacks(refresh);
+        rootScreen.post(refresh);
+    }
+
+    private void accountUpdated(){
+        if(!rootScreen.isAttachedToWindow())return;
+        boolean changed=ownerChanged();
+        if(!checkLock() && changed && rootScreen.playback==null)
+            rootScreen.navigationUi.display(rootScreen.pages.visit(rootScreen.navigation.page(0),""));
+    }
+
+    private void releaseTransientState(){
+        generation++;
+        rootScreen.menus.dismissSheets();
+        requests.clear();
+        rootScreen.queueUi.detailsRequests.clear();
+        rootScreen.profileUi.closeWatchTime();
+        rootScreen.watchPage.commentPreview.clear();
+        rootScreen.playerWindow.closeDescription();
+        if(rootScreen.discussionUi.commenter!=null)rootScreen.discussionUi.commenter.dismiss();
+        if(rootScreen.settingsPages!=null)rootScreen.settingsPages.dismiss();
+        if(rootScreen.castingUi.remoteCard!=null)rootScreen.castingUi.remoteCard.dismiss();
+        if(rootScreen.castPage!=null)rootScreen.castPage.dismiss();
     }
 
     boolean checkLock(){
@@ -41,11 +96,8 @@ final class PhoneAccountSession {
             return true;
         }
         PhoneDownloads.revokeStaleNotices();
-        rootScreen.profileUi.closeWatchTime();
-        if(rootScreen.discussionUi.commenter!=null)rootScreen.discussionUi.commenter.dismiss();
         if(rootScreen.lockPanel!=null)return true;
-        if(rootScreen.castingUi.remoteCard!=null)rootScreen.castingUi.remoteCard.dismiss();
-        if(rootScreen.castPage!=null)rootScreen.castPage.dismiss();
+        releaseTransientState();
         NearbyLink.stop();
         if(rootScreen.playback!=null){rootScreen.playback.finish();return true;}
         if(rootScreen.loading!=null)rootScreen.loading.dispose();
@@ -73,14 +125,10 @@ final class PhoneAccountSession {
     boolean ownerChanged(){
         String active=rootScreen.sessionOwner();
         if(Objects.equals(rootScreen.owner,active))return false;
-        rootScreen.profileUi.closeWatchTime();
-        if(rootScreen.discussionUi.commenter!=null)rootScreen.discussionUi.commenter.dismiss();
+        releaseTransientState();
         NearbyLink.stop();
-        rootScreen.watchPage.commentPreview.clear();
-        if(rootScreen.settingsPages!=null)rootScreen.settingsPages.dismiss();
-        if(rootScreen.castingUi.remoteCard!=null)rootScreen.castingUi.remoteCard.dismiss();
-        if(rootScreen.castPage!=null)rootScreen.castPage.dismiss();
-        rootScreen.queueUi.queueRequests.clear();rootScreen.queueUi.queueRatings.clear();rootScreen.queueUi.detailsRequests.clear();rootScreen.queueUi.detailCache.evictAll();
+        rootScreen.queueUi.queueRatings.clear();
+        rootScreen.queueUi.detailCache.evictAll();
         rootScreen.subscriptions.clear();
         PhoneDownloads.initialise(rootScreen.host);
         if(rootScreen.mini!=null)rootScreen.mini.stop();

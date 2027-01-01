@@ -4,6 +4,7 @@ import android.content.Context;
 import org.json.JSONObject;
 import java.util.*;
 
+/** Stores chapter visibility, highlight behavior and segment display preferences. */
 public final class SponsorOptions {
     public static final String KEY="yourtube_sponsor_display_v1";
     public static final String POINT="poi_highlight";

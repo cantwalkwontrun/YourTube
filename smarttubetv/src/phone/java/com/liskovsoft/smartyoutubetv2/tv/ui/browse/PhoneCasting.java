@@ -19,8 +19,6 @@ import android.widget.SeekBar;
 import android.widget.Space;
 import android.widget.TextView;
 import com.bumptech.glide.Glide;
-import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
-import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.CommentsController;
@@ -37,9 +35,7 @@ import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.disposables.Disposable;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.json.JSONObject;
 
 import static android.view.View.GONE;
@@ -140,6 +136,12 @@ final class PhoneCasting {
             return this==rootScreen.castTransport && NearbyLink.transport(rendered,action,value);
         }
     }
+    void handleRequest(String request){
+        if(!PhoneCastService.currentRequest(request))return;
+        org.json.JSONObject item=NearbyLink.state().optJSONObject("current");
+        if(item!=null && !item.optString("id").isEmpty())castNowPlaying(PhonePlaybackState.unpack(item));
+    }
+
     void castNowPlaying(Video video){
         if(!NearbyLink.casting() || !rootScreen.owner.equals(rootScreen.sessionOwner()) || rootScreen.lockPanel!=null)return;
         JSONObject item=NearbyLink.state().optJSONObject("current");
@@ -733,32 +735,11 @@ final class PhoneCasting {
         private void showRelated(MediaItemMetadata data){
             if(video==null || GeneralData.instance(rootScreen.host).isChildModeEnabled()
                     || PlayerTweaksData.instance(rootScreen.host).isSuggestionsDisabled())return;
-            Set<String> seen=new HashSet<>();
-            seen.add(video.videoId);
-            BlockedChannelData blocked=BlockedChannelData.instance(rootScreen.host);
-            List<MediaGroup> groups=data.getSuggestions();
-            if(groups!=null)for(MediaGroup group:groups){
-                if(group==null || (group.getType()!=MediaGroup.TYPE_SUGGESTIONS
-                        && group.getType()!=MediaGroup.TYPE_RECOMMENDED))continue;
-                List<MediaItem> items=group.getMediaItems();
-                if(items==null)continue;
-                for(MediaItem item:items)addRelated(item,seen,blocked);
-            }
-            if(related.isEmpty())addRelated(data.getNextVideo(),seen,blocked);
+            CastSuggestions.append(related,video.videoId,data,BlockedChannelData.instance(rootScreen.host),
+                    rootScreen.options.player.isSkipShortsEnabled());
             if(related.isEmpty())return;
             body.addView(recommendations,-1,-2);
             appendRows.run();
-        }
-        private void addRelated(MediaItem item,Set<String> seen,BlockedChannelData blocked){
-            // A compact Next card may lack the shelf's Shorts or blocked channel metadata.
-            if(item==null || TextUtils.isEmpty(item.getVideoId())
-                    || TextUtils.isEmpty(item.getTitle()) || !TextUtils.isEmpty(item.getPlaylistId())
-                    || (item.getType()!=MediaItem.TYPE_VIDEO && item.getType()!=MediaItem.TYPE_MUSIC)
-                    || !seen.add(item.getVideoId())
-                    || item.isUpcoming() || item.isShorts() && rootScreen.options.player.isSkipShortsEnabled())return;
-            Video next=Video.from(item);
-            if(blocked.containsChannel(next.channelId,next.getAuthor()))return;
-            related.add(next);
         }
         private void requestRows(){
             if(recommendations.getChildCount()>=related.size()

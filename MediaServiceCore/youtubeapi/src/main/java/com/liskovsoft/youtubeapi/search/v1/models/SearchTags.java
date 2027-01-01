@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Associates the original query with its suggestion list. */
 public class SearchTags {
     @JsonPath("$[0]")
     private String mSearchQuery;

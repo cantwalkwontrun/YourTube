@@ -49,6 +49,8 @@ public class SleepTimerTest {
         try {
             data.setSleepTimerHours(0.5f);
             controller.onEngineInitialized();
+            org.robolectric.util.ReflectionHelpers.setField(controller, "attaching", video);
+            assertTrue(controller.deferNearbyPlay(true));
             ShadowSystemClock.advanceBy(Duration.ofMinutes(29));
             controller.onPlay(); // normal READY transitions must not reset inactivity
             controller.onTickle();
@@ -59,6 +61,9 @@ public class SleepTimerTest {
             controller.onTickle();
             assertEquals(1, pauses[0]);
 
+            assertFalse(controller.requestedPlayback(true));
+            controller.onPlayClicked();
+            assertTrue(controller.requestedPlayback(false));
             assertNotEquals(video.title, title[0]);
             controller.onPlay(); // remote playback resumes without a local key event
             assertEquals(video.title, title[0]);

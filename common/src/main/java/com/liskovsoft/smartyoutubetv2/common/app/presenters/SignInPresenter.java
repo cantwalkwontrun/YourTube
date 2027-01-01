@@ -6,6 +6,7 @@ import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SignInView;
 
+/** Holds the authorization flow while the sign-in view is active. */
 public class SignInPresenter extends BasePresenter<SignInView> {
     private static final String TAG = SignInPresenter.class.getSimpleName();
     @SuppressLint("StaticFieldLeak")

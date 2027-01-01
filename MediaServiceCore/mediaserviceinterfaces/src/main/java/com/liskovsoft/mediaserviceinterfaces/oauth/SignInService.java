@@ -4,6 +4,7 @@ import java.util.List;
 
 import io.reactivex.Observable;
 
+/** Manages OAuth account selection and sign-in or sign-out requests. */
 public interface SignInService {
     void signOut();
     boolean isSigned();

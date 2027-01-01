@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.innertube.models
 
 import com.liskovsoft.youtubeapi.common.helpers.AppClient
 
+/** Keeps client configuration, request context and user agent together for a session. */
 internal data class SessionData(
     val apiKey: String,
     val apiVersion: String,

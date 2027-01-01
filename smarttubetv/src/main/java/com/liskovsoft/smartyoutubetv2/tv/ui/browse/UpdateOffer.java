@@ -22,6 +22,7 @@ import android.widget.TextView;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Presents release information and installation choices. */
 final class UpdateOffer {
     private final Activity host;
     private final float density;

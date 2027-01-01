@@ -19,6 +19,7 @@ import retrofit2.Retrofit;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 
+/** Creates Retrofit converters for types mapped by JSON path. */
 public final class JsonPathConverterFactory extends Converter.Factory {
     private final ParseContext mParser;
 

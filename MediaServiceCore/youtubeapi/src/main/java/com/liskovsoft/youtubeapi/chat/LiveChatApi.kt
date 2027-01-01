@@ -7,6 +7,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Requests a live chat page using its continuation. */
 @WithGson
 internal interface LiveChatApi {
     @Headers("Content-Type: application/json")

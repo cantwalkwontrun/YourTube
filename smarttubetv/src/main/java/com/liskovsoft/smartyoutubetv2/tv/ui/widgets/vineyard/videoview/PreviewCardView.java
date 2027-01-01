@@ -7,6 +7,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Hosts the preview surface inside a Leanback card. */
 public class PreviewCardView extends FrameLayout {
     FrameLayout mMainContainer;
 

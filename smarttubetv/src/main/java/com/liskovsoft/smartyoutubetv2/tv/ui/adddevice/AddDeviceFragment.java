@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 
 import java.util.List;
 
+/** Shows pairing codes supplied by the device presenter. */
 public class AddDeviceFragment extends GuidedStepSupportFragment implements AddDeviceView {
     private static final int CONTINUE = 2;
     private AddDevicePresenter mAddDevicePresenter;

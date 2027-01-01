@@ -2,6 +2,7 @@ package com.liskovsoft.mediaserviceinterfaces.data;
 
 import java.util.List;
 
+/** Watch details including recommendations, chapters and discussion keys. */
 public interface MediaItemMetadata {
     int LIKE_STATUS_INDIFFERENT = 0;
     int LIKE_STATUS_LIKE = 1;

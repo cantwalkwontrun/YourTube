@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.LoadingLogo;
 
+/** Hosts browse content and routes launch, cast and voice requests. */
 public class BrowseActivity extends LeanbackActivity {
     YourTubeSurface surface;
     private LoadingLogo launchLogo;

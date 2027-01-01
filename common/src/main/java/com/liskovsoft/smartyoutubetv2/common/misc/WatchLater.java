@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.youtubeapi.playlist.impl.YouTubePlaylistInfo;
 import com.liskovsoft.mediaserviceinterfaces.data.PlaylistInfo;
 import java.util.concurrent.TimeUnit;
 import io.reactivex.Observable;
@@ -17,23 +19,29 @@ public final class WatchLater {
 
     private WatchLater() {}
 
-    public static Single<PlaylistInfo> save(MediaItemService api, String videoId, Observable<Void> edit,
+    public static Single<PlaylistInfo> save(MediaItemService api, String videoId, MediaItem item,
                                             BooleanSupplier active) {
-        return change(api, videoId, edit, active, true, AndroidSchedulers.mainThread());
+        return change(api, videoId, api.saveWatchLaterObserve(videoId, item), active, true, AndroidSchedulers.mainThread());
     }
 
     public static Single<PlaylistInfo> remove(MediaItemService api, String videoId, BooleanSupplier active) {
-        return change(api, videoId, api.removeFromPlaylistObserve("WL", videoId), active, false, AndroidSchedulers.mainThread());
+        return change(api, videoId, api.removeFromPlaylistObserve("WL", videoId).map(ignored -> false), active, false, AndroidSchedulers.mainThread());
     }
 
-    static Single<PlaylistInfo> change(MediaItemService api, String videoId, Observable<Void> edit,
+    static Single<PlaylistInfo> change(MediaItemService api, String videoId, Observable<Boolean> edit,
                                        BooleanSupplier active, boolean selected, Scheduler scheduler) {
         return Single.defer(() -> {
             if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
-            // An edit response alone cannot establish membership. Never retry the mutation.
-            return edit.ignoreElements().onErrorComplete(error ->
-                            !(error instanceof com.liskovsoft.youtubeapi.playlist.PlaylistService.PlacementFailed))
-                    .andThen(confirm(api, videoId, active, selected, scheduler, 0));
+            // A stale read must not override a positive server receipt. Never retry the edit.
+            return edit.first(false).onErrorResumeNext(error ->
+                            error instanceof com.liskovsoft.youtubeapi.playlist.PlaylistService.PlacementFailed
+                                    ? Single.error(error) : Single.just(false))
+                    .observeOn(scheduler)
+                    .flatMap(acknowledged -> {
+                        if (!active.getAsBoolean()) return Single.error(new IllegalStateException("Inactive playlist"));
+                        if (selected && acknowledged) return Single.just(YouTubePlaylistInfo.watchLaterEntry());
+                        return confirm(api, videoId, active, selected, scheduler, 0);
+                    });
         }).subscribeOn(scheduler);
     }
 

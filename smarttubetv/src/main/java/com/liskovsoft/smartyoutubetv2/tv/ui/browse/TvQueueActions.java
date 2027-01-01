@@ -14,6 +14,7 @@ import io.reactivex.Single;
 import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.schedulers.Schedulers;
 
+/** Validates account and queue order before applying edits. */
 public final class TvQueueActions {
     public interface Guard { boolean valid(); }
     private final Activity host;

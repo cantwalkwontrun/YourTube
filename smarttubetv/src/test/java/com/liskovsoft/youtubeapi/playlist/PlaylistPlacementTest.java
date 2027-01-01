@@ -1,6 +1,7 @@
 package com.liskovsoft.youtubeapi.playlist;
 
 import android.app.Application;
+import com.liskovsoft.youtubeapi.actions.models.ActionResult;
 import org.json.JSONException;
 import org.json.JSONObject;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
@@ -33,6 +34,7 @@ public class PlaylistPlacementTest {
     private final List<String> actions=new ArrayList<>();
     private boolean present, changed, switchOnRead, missing, unknownMembership;
     private PlaylistServiceWrapper service;
+    private boolean acknowledge = true, lostReply;
 
     @Before public void setUp(){
         GlobalPreferences.instance(RuntimeEnvironment.getApplication());
@@ -49,9 +51,13 @@ public class PlaylistPlacementTest {
                 return "row";
             }
 
-            @Override void editForAccount(Map<String,String> headers,String query){
+            @Override ActionResult editForAccount(Map<String,String> headers,String query){
                 try {
                     actions.add(new JSONObject(query).getJSONArray("actions").getJSONObject(0).getString("action"));
+                    if (lostReply) throw new IllegalStateException("Lost reply");
+                    ActionResult result = new ActionResult();
+                    if (acknowledge) org.robolectric.util.ReflectionHelpers.setField(result, "mStatus", "STATUS_SUCCEEDED");
+                    return result;
                 }catch(JSONException error){
                     throw new AssertionError(error);
                 }
@@ -59,21 +65,52 @@ public class PlaylistPlacementTest {
         };
     }
 
-    private void edit(String playlist,boolean add){
-        service.write(Collections.emptyMap(),playlist,"abcdefghijk",add,MediaServicePrefs.INSTANCE.getGeneration(),()->{
+    private boolean edit(String playlist,boolean add){
+        return service.write(Collections.emptyMap(),playlist,"abcdefghijk",add,MediaServicePrefs.INSTANCE.getGeneration(),()->{
             if(changed)throw new IllegalStateException("Account changed");
         });
     }
 
+    @Test public void ambiguousSaveDoesNotTurnNextAddIntoAMove() {
+        acknowledge = false;
+        assertFalse(edit("WL", true));
+        acknowledge = true;
+        assertTrue(edit("WL", true));
+        assertEquals(java.util.Arrays.asList("ACTION_ADD_VIDEO","ACTION_ADD_VIDEO"), actions);
+    }
+
     @Test public void secondSaveMovesDespiteDelayedMembershipAndDoesNotAffectOtherLists(){
-        edit("WL",true);
-        edit("WL",true);
+        assertTrue(edit("WL",true));
+        assertTrue(edit("WL",true));
         edit("PLsecond",true);
         edit("WL",false);
         present=true;
         edit("WL",true);
         assertEquals(java.util.Arrays.asList("ACTION_ADD_VIDEO","ACTION_MOVE_VIDEO_BEFORE","ACTION_ADD_VIDEO",
                 "ACTION_REMOVE_VIDEO_BY_VIDEO_ID","ACTION_ADD_VIDEO"),actions);
+    }
+
+    @Test public void lostReplyCannotLeaveTheRemovalHintInPlace(){
+        edit("WL",false);
+        lostReply=true;
+        try { edit("WL",true); fail("Expected lost reply"); }
+        catch (IllegalStateException expected) { assertEquals("Lost reply",expected.getMessage()); }
+        assertNull(service.recentWatchLaterEdit("abcdefghijk"));
+    }
+
+    @Test public void undoHintTracksOnlyTheEditedVideoAndIgnoresUnacknowledgedAdds(){
+        acknowledge=false;
+        edit("WL",true);
+        assertNull(service.recentWatchLaterEdit("abcdefghijk"));
+        acknowledge=true;
+        edit("WL",true);
+        assertEquals(Boolean.TRUE,service.recentWatchLaterEdit("abcdefghijk"));
+        assertNull(service.recentWatchLaterEdit("abcdefghij2"));
+        edit("WL",false);
+        assertEquals(Boolean.FALSE,service.recentWatchLaterEdit("abcdefghijk"));
+        acknowledge=false;
+        edit("WL",true);
+        assertNull(service.recentWatchLaterEdit("abcdefghijk"));
     }
 
     @Test public void membershipFromAnotherDeviceMovesTheExistingEntry(){

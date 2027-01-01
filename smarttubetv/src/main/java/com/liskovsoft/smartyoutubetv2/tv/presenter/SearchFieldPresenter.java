@@ -18,6 +18,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.GridFragmentHelper;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
+/** Sizes the search field and dispatches input to the registered callback. */
 public class SearchFieldPresenter extends Presenter {
     private static final String TAG = SearchFieldPresenter.class.getSimpleName();
     private int mWidth;

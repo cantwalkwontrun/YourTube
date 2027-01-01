@@ -9,6 +9,7 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.vineyard.TagPresenter;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Supplies tag suggestions to the Leanback search row. */
 public class TagAdapter extends PaginationAdapter {
 
     public TagAdapter(Context context, String tag) {

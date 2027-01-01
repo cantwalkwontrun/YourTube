@@ -7,6 +7,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Declares comment retrieval and comment action requests. */
 @WithGson
 internal interface CommentsApi {
     @Headers("Content-Type: application/json")

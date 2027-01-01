@@ -15,6 +15,7 @@ import com.liskovsoft.youtubeapi.innertube.utils.isBroken
 import com.liskovsoft.youtubeapi.innertube.utils.isOtf
 import com.liskovsoft.youtubeapi.videoinfo.models.VideoUrlHolder
 
+/** Holds the stream details used by the playback and download adapters. */
 internal data class MediaFormatImpl(private val streamingFormat: StreamingFormat): MediaFormat {
     val urlHolder by lazy { VideoUrlHolder(streamingFormat.url, streamingFormat.cipher, streamingFormat.signatureCipher) }
     private val _formatType by lazy {

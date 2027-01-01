@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.TextView;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 
+/** Applies the configured scroll rate after text or layout changes. */
 @SuppressLint("AppCompatCustomView")
 public class MarqueeTextView extends TextView implements View.OnLayoutChangeListener {
     private float mDefaultMarqueeSpeed;

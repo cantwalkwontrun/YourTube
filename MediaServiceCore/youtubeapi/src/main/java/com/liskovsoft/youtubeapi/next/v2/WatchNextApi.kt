@@ -8,6 +8,7 @@ import com.liskovsoft.youtubeapi.next.v2.gen.WatchNextResultContinuation
 import retrofit2.Call
 import retrofit2.http.*
 
+/** Declares watch metadata and continuation requests. */
 @WithGson
 internal interface WatchNextApi {
     @Headers("Content-Type: application/json")

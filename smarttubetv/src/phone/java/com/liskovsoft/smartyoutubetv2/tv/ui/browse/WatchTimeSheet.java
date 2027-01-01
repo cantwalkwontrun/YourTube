@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 import static android.widget.LinearLayout.LayoutParams;
 
+/** Displays watch totals and controls for the current profile. The host owns its lifetime. */
 final class WatchTimeSheet extends Dialog {
     private static final int WHITE = 0xfffafafa, MUTED = 0xffb5b5b5, BLUE = 0xff42a5f5;
     private final Activity host;

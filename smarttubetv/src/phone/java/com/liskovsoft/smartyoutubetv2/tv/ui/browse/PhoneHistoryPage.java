@@ -27,8 +27,21 @@ final class PhoneHistoryPage {
         this.rootScreen=rootScreen;
     }
 
+    // Only suppress deletions that raced this read. A later watch can legitimately
+    // put the same video back in History, so do not persist a blocklist.
+    private final Set<String> removedDuringRead=new HashSet<>();
+
+    void removed(String videoId){
+        removedDuringRead.add(videoId);
+    }
+
+    boolean include(Video video,Set<String> ids){
+        return video.hasVideo() && !removedDuringRead.contains(video.videoId) && ids.add(video.videoId);
+    }
+
     void refreshRecentHistory(PhonePages.Page destination){
         if(rootScreen.loading!=null)rootScreen.loading.dispose();
+        removedDuringRead.clear();
         rootScreen.loading=Observable.fromCallable(()->HistorySearch.read(YouTubeServiceManager.instance().getContentService(),null,""))
             .subscribeOn(io.reactivex.schedulers.Schedulers.io())
             .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
@@ -38,7 +51,7 @@ final class PhoneHistoryPage {
                 Set<String> latest=new HashSet<>();
                 for(MediaItem item:batch.results){
                     Video v=Video.from(item);
-                    if(v.hasVideo() && latest.add(v.videoId))recent.add(v);
+                    if(include(v,latest))recent.add(v);
                 }
                 destination.historyLoaded(null,batch.cursor);
                 rootScreen.ids.clear();
@@ -86,6 +99,7 @@ final class PhoneHistoryPage {
     void loadHistory(PhonePages.Page destination){
         // A cached footer can be tapped while the first page is refreshing.
         if(rootScreen.loading!=null)rootScreen.loading.dispose();
+        removedDuringRead.clear();
         MediaGroup cursor=destination.historyCursor;
         View wait=rootScreen.feedLoader.listLoader();
         rootScreen.feed.addView(wait,-1,rootScreen.dp(64));
@@ -99,7 +113,7 @@ final class PhoneHistoryPage {
                 destination.historyLoaded(cursor,batch.cursor);
                 for(MediaItem item:batch.results){
                     Video v=Video.from(item);
-                    if(v.hasVideo() && rootScreen.ids.add(v.videoId))rootScreen.videos.add(v);
+                    if(include(v,rootScreen.ids))rootScreen.videos.add(v);
                 }
                 renderHistory();
                 historyFooter(destination);

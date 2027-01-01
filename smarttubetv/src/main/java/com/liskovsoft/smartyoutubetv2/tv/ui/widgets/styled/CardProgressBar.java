@@ -5,6 +5,7 @@ import android.util.AttributeSet;
 import android.widget.ProgressBar;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Displays playback progress over a video card. */
 public class CardProgressBar extends ProgressBar {
     private static final String TAG = CardProgressBar.class.getSimpleName();
 

@@ -17,6 +17,7 @@ import retrofit2.Retrofit;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 
+/** Creates converters once Retrofit has selected the alternate JSON path strategy. */
 public final class JsonPathSkipConverterFactory extends Converter.Factory {
     private final ParseContext mParser;
 

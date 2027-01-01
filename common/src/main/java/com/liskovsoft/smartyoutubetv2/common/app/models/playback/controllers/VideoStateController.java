@@ -268,8 +268,9 @@ public class VideoStateController extends BasePlayerController {
         if (sleepHours > 0 && mSleepTimerStartMs != SLEEP_TIMER_EXPIRED &&
                 SystemClock.elapsedRealtime() - mSleepTimerStartMs >= sleepHours * 3_600_000L) {
             mSleepTimerStartMs = SLEEP_TIMER_EXPIRED;
-            // Closing a seek preview may restore its previous playback state.
+            // Close the preview first, then supersede any Play queued for the attaching video.
             getPlayer().showOverlay(true);
+            deferPlayIfAttaching(false);
             getPlayer().setPlayWhenReady(false);
             getPlayer().setTitle(getContext().getString(R.string.player_sleep_timer)
                     + " (" + getContext().getResources().getQuantityString(R.plurals.hours, (int) sleepHours, Helpers.toString(sleepHours)) + ")");

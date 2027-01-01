@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 
+/** Delivers paged discussion results and restores previously loaded comments. */
 public interface CommentsReceiver {
     interface Callback {
         void onCommentGroup(CommentGroup commentGroup);

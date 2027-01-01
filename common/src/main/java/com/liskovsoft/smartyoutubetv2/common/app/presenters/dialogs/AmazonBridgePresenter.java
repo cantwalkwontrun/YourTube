@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs;
 import android.content.Context;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 
+/** Supplies the Fire TV package details for bridge installation. */
 public class AmazonBridgePresenter extends BridgePresenter {
     private static final Integer[] AMAZON_YOUTUBE_PKG_HASH = {-1}; // always reinstall
     private static final String AMAZON_YOUTUBE_PKG_NAME = "com.amazon.firetv.youtube";

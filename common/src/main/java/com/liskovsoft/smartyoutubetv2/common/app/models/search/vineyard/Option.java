@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard;
 
+/** Associates a display label and icon with an underlying value. */
 public class Option {
     public String title;
     public String value;

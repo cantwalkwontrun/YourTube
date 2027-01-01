@@ -24,6 +24,16 @@ public class ActionResult {
     @JsonPath("$.status")
     private String mStatus;
 
+    @JsonPath("$.playlistEditResults[0].playlistEditVideoAddedResultData.videoId")
+    private String mAddedVideoId;
+
+    // Only called for a single-video edit, after checking the HTTP response.
+    public boolean acknowledgesSave(String playlistId, String videoId) {
+        if (mErrorCode != 0 || (mPlaylistId != null && !playlistId.equals(mPlaylistId))
+                || (mAddedVideoId != null && !videoId.equals(mAddedVideoId))) return false;
+        return "STATUS_SUCCEEDED".equals(mStatus) || (mStatus == null && videoId.equals(mAddedVideoId));
+    }
+
     public String getPlaylistId() {
         return mPlaylistId;
     }

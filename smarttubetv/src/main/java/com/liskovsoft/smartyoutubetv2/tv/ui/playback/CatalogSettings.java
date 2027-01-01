@@ -10,6 +10,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import java.util.*;
 
+/** Configures SponsorBlock catalog checks and marker-only categories. */
 public final class CatalogSettings {
     private CatalogSettings(){}
     public static void open(Activity host,Runnable changed){

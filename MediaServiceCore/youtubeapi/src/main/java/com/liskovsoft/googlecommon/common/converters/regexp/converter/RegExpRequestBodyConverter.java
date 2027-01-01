@@ -6,6 +6,7 @@ import okhttp3.RequestBody;
 import retrofit2.Converter;
 import retrofit2.internal.EverythingIsNonNull;
 
+/** Preserves the request value's text representation when building the body. */
 public class RegExpRequestBodyConverter<T> implements Converter<T, RequestBody> {
     private static final MediaType MEDIA_TYPE = MediaType.get("text/plain; charset=UTF-8");
     private final RegExpTypeAdapter<T> mAdapter;

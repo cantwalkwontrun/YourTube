@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.utils;
 
 import java.util.concurrent.CopyOnWriteArrayList;
 
+/** Single-item adds move equal entries. Bulk operations retain the inherited list behavior. */
 public class CopyOnWriteHashList<T> extends CopyOnWriteArrayList<T> {
     @Override
     public boolean add(T item) {

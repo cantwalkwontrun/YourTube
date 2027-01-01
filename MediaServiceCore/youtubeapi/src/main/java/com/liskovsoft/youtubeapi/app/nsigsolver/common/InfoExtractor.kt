@@ -5,6 +5,7 @@ import com.liskovsoft.youtubeapi.app.nsigsolver.provider.InfoExtractorError
 import kotlinx.coroutines.delay
 import okhttp3.Request
 
+/** Shared runtime support for loading player information. */
 internal abstract class InfoExtractor {
     suspend fun downloadWebpage(url: String, tries: Int = 1, timeoutMs: Long = 1_000, errorMsg: String? = null): String {
         var tryCount = 0

@@ -5,6 +5,7 @@ import android.util.AttributeSet;
 import androidx.preference.DialogPreference;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsReceiver;
 
+/** Connects a comments receiver to the discussion dialog. */
 public class CommentsPreference extends DialogPreference {
     private CommentsReceiver mCommentsReceiver;
 

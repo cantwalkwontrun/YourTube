@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/** Maintains the loading row while the next search page is requested. */
 public abstract class PaginationAdapter extends ArrayObjectAdapter {
     public static final String KEY_TAG = "tag";
     public static final String KEY_ANCHOR = "anchor";

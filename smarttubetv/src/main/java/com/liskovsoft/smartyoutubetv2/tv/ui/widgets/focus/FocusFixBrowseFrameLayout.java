@@ -5,6 +5,7 @@ import android.util.AttributeSet;
 import android.view.View;
 import androidx.leanback.widget.BrowseFrameLayout;
 
+/** Returns the currently focused view to prevent an unwanted focus change. */
 public class FocusFixBrowseFrameLayout extends BrowseFrameLayout {
     public FocusFixBrowseFrameLayout(Context context) {
         super(context);

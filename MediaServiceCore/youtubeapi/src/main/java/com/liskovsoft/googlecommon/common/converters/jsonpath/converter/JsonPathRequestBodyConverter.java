@@ -6,6 +6,7 @@ import okhttp3.RequestBody;
 import retrofit2.Converter;
 import retrofit2.internal.EverythingIsNonNull;
 
+/** Writes the caller's serialized value as a request body. */
 public class JsonPathRequestBodyConverter<T> implements Converter<T, RequestBody> {
     private static final MediaType MEDIA_TYPE = MediaType.get("application/json; charset=UTF-8");
     private final JsonPathTypeAdapter<T> mAdapter;

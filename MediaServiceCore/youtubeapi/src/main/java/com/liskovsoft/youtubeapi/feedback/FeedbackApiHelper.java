@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.feedback;
 
 import com.liskovsoft.youtubeapi.common.helpers.PostDataHelper;
 
+/** Builds the request to dismiss a recommendation. */
 public class FeedbackApiHelper {
     private static final String NOT_INTERESTED_QUERY = "\"feedbackTokens\":[\"%s\"]";
 

@@ -4,6 +4,7 @@ import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter;
 
+/** Routes the locked section's recovery action to password entry. */
 public class PasswordError implements ErrorFragmentData {
     private final Context mContext;
 

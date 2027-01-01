@@ -26,6 +26,16 @@ public class PlaylistMutationTest {
         assertEquals(2,action.entrySet().size());
     }
 
+    @Test public void membershipDoesNotRequireAMoveToken() {
+        PlaylistEntry.Pages source = cursor -> json("{playlistVideoListRenderer:{playlistId:'WL',contents:["
+                + "{playlistVideoRenderer:{videoId:'wanted'}}]}}");
+        PlaylistEntry.requireMembership("WL", "wanted", source);
+        try {
+            PlaylistEntry.find("WL", "wanted", source);
+            fail("Move still requires an occurrence ID");
+        } catch (IllegalStateException expected) { }
+    }
+
     @Test public void findsOnlyTheRequestedPlaylistEntry() {
         JsonObject page = json("{suggestions:[{playlistVideoRenderer:{videoId:'wanted',setVideoId:'wrong'}}],"
                 + "contents:{playlistVideoListRenderer:{contents:["

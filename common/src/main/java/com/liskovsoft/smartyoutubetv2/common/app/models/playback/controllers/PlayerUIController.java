@@ -421,53 +421,27 @@ public class PlayerUIController extends BasePlayerController {
         });
     }
 
-    private void onDislikeClicked(int buttonState) {
-        if (getPlayer() == null)
-            return;
-
-        boolean dislike = buttonState == PlayerUI.BUTTON_ON;
-
+    private void onRatingClicked(int buttonId, int buttonState) {
+        if (getPlayer() == null) return;
         if (!mIsMetadataLoaded) {
             MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
             return;
         }
-
         if (!YouTubeSignInService.instance().isSigned()) {
-            getPlayer().setButtonState(R.id.action_thumbs_down, PlayerUI.BUTTON_OFF);
+            getPlayer().setButtonState(buttonId, PlayerUI.BUTTON_OFF);
             MessageHelpers.showMessage(getContext(), R.string.msg_signed_users_only);
             return;
         }
 
-        if (!dislike) {
-            callMediaItemObservable(mMediaItemService::setDislikeObserve, R.id.action_thumbs_down, buttonState);
+        // The UI forwards the old state. Pressing the active thumb removes that rating.
+        boolean remove = buttonState == PlayerUI.BUTTON_ON;
+        MediaItemObservable edit;
+        if (buttonId == R.id.action_thumbs_up) {
+            edit = remove ? mMediaItemService::removeLikeObserve : mMediaItemService::setLikeObserve;
         } else {
-            callMediaItemObservable(mMediaItemService::removeDislikeObserve, R.id.action_thumbs_down, buttonState);
+            edit = remove ? mMediaItemService::removeDislikeObserve : mMediaItemService::setDislikeObserve;
         }
-    }
-
-    private void onLikeClicked(int buttonState) {
-        if (getPlayer() == null) {
-            return;
-        }
-
-        boolean like = buttonState == PlayerUI.BUTTON_ON;
-
-        if (!mIsMetadataLoaded) {
-            MessageHelpers.showMessage(getContext(), R.string.wait_data_loading);
-            return;
-        }
-
-        if (!YouTubeSignInService.instance().isSigned()) {
-            getPlayer().setButtonState(R.id.action_thumbs_up, PlayerUI.BUTTON_OFF);
-            MessageHelpers.showMessage(getContext(), R.string.msg_signed_users_only);
-            return;
-        }
-
-        if (!like) {
-            callMediaItemObservable(mMediaItemService::setLikeObserve, R.id.action_thumbs_up, buttonState);
-        } else {
-            callMediaItemObservable(mMediaItemService::removeLikeObserve, R.id.action_thumbs_up, buttonState);
-        }
+        callMediaItemObservable(edit, buttonId, buttonState);
     }
 
     private void onSeekInterval() {
@@ -633,10 +607,8 @@ public class PlayerUIController extends BasePlayerController {
             loadPlaylists(true);
         } else if (buttonId == R.id.lb_control_closed_captioning) {
             onSubtitleClicked(buttonState);
-        } else if (buttonId == R.id.action_thumbs_down) {
-            onDislikeClicked(buttonState);
-        } else if (buttonId == R.id.action_thumbs_up) {
-            onLikeClicked(buttonState);
+        } else if (buttonId == R.id.action_thumbs_down || buttonId == R.id.action_thumbs_up) {
+            onRatingClicked(buttonId, buttonState);
         }
     }
 

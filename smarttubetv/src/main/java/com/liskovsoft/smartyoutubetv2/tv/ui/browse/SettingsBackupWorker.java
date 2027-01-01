@@ -5,6 +5,7 @@ import androidx.annotation.NonNull;
 import androidx.work.*;
 import java.util.concurrent.TimeUnit;
 
+/** Schedules profile backups with network constraints chosen for the destination. */
 public final class SettingsBackupWorker extends Worker {
     public SettingsBackupWorker(@NonNull Context context,@NonNull WorkerParameters params){super(context,params);}
 

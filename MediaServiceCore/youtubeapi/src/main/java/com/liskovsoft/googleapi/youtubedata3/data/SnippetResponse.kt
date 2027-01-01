@@ -1,5 +1,6 @@
 package com.liskovsoft.googleapi.youtubedata3.data
 
+/** Models the optional snippet and related fields returned for each data service item. */
 internal data class SnippetResponse(
     val items: List<SnippetWrapper?>?
 )

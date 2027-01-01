@@ -190,9 +190,8 @@ final class PhoneQueuePanel {
             .subscribe(state->{if(scope.equals(rootScreen.sessionOwner())){showQueueRating(v.videoId,state);
                 if(refreshed.get())rootScreen.notice("Rating refreshed. Tap again to change it.");}},
                 error->rootScreen.notice("Couldn’t update your rating. Check your sign-in."));
-        queueRequests.add(request);
+        rootScreen.accountSession.requests.add(request);
     }
-    final io.reactivex.disposables.CompositeDisposable queueRequests=new io.reactivex.disposables.CompositeDisposable();
     void expandQueue(boolean open){
         if(rootScreen.dock.isResizing()){
             rootScreen.dock.finish(open);

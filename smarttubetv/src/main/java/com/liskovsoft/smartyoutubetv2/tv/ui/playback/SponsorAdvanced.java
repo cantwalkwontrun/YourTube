@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 import com.liskovsoft.smartyoutubetv2.common.utils.SponsorCategoryIcons;
 import java.util.*;
 
+/** Controls highlight behavior, playback and segment colors. */
 public final class SponsorAdvanced {
     private SponsorAdvanced(){}
     public static void highlight(Activity host,Runnable changed){

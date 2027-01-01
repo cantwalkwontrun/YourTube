@@ -10,6 +10,7 @@ import androidx.fragment.app.Fragment;
 import androidx.leanback.widget.Presenter;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Renders entries supplied by the grid adapter. */
 public class GridItemPresenter extends Presenter {
     private final Fragment mainFragment;
 

@@ -89,6 +89,7 @@ final class PhoneTransport {
         autoplayButton=null;
         rootScreen.castTransport=null;
         if(remote && !rootScreen.remotePlayer){
+            rootScreen.playerWindow.closeDescription();
             if(rootScreen.playback!=null)rootScreen.playerWindow.resetWatchScroll();
             PlaybackView local=rootScreen.presenter.getPlayer();
             rootScreen.presenter.onPauseClicked();
@@ -217,6 +218,15 @@ final class PhoneTransport {
                     rootScreen.getPaddingTop()+rootScreen.dp(52),rootScreen.playerWindow.miniBottomInset(),rootScreen.options.markers);
         else rootScreen.mini.hide();
     }
+
+    // Attachment owns the loop. Browser focus can request an immediate refresh without
+    // starting a second loop. Background ticks still synchronise the media session.
+    void start(){
+        stop();
+        rootScreen.post(tick);
+    }
+
+    void stop(){rootScreen.removeCallbacks(tick);}
 
     final Runnable tick=new Runnable() {
         public void run() {

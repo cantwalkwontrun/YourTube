@@ -10,6 +10,7 @@ import com.liskovsoft.youtubeapi.videoinfo.models.formats.VideoFormat;
 
 import java.util.List;
 
+/** Adapts a stream response to the format contract shared with playback and downloads. */
 public class YouTubeMediaFormat implements MediaFormat {
     private String mIndex;
     private String mIndexRange;

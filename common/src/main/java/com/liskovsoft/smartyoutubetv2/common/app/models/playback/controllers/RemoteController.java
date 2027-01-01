@@ -794,6 +794,71 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 "rev="+castQueueRevision()+" "+detail);
     }
 
+    // Empty and offline queue updates are consumed before starting a playback session.
+    private boolean prepareQueueUpdate(Command command) {
+        queueChanges++;
+        String[] incoming = command.getVideoIds();
+        if (incoming != null && (incoming.length == 0 ||
+                (incoming.length == 1 && "".equals(incoming[0])))) {
+            clearResume();
+            mSenderQueue.replace(null, -1);
+            Video current = getVideo();
+            if (current != null && current.isRemote) {
+                current.remotePlaylistId = null;
+                current.playlistIndex = -1;
+                current.playlistInfo = null;
+                current.nextMediaItem = null;
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().removeAllAfterCurrent();
+                getController(SuggestionsController.class).refreshPlaybackQueue();
+            }
+            return false;
+        }
+        if (!isConnectedBefore() || getVideo()==null || !getVideo().isRemote || getVideo().videoId==null ||
+                (!hasPlaybackTarget() && !mLoading.matches(getVideo()))) {
+            if (!updateSavedQueue(command)) traceCast("ignored_queue","reason=no_active_remote_target");
+            return false;
+        }
+        return true;
+    }
+
+    // A setPlaylist and its update can arrive in one frame, before the player attaches.
+    private void applyQueueUpdate(Command command) {
+        if (!isConnectedBefore()) return;
+        Video video = getVideo();
+        if (video == null || !video.isRemote || video.videoId == null) return;
+        String list = command.getPlaylistId();
+        String[] order = command.getVideoIds();
+        boolean positionOnly = android.text.TextUtils.isEmpty(list) &&
+                android.text.TextUtils.isEmpty(video.remotePlaylistId) && order == null;
+        if (positionOnly && !mSenderQueue.selectOccurrence(video.videoId,
+                command.getPlaylistIndex(), command.getVideoId())) {
+            traceCast("ignored_queue","reason=unresolved_occurrence");
+            return;
+        }
+        mConnected = true;
+        boolean changed = !android.text.TextUtils.isEmpty(list) && !list.equals(video.remotePlaylistId);
+        fallbackOrder = null;
+        fallbackVideo = null;
+        if (changed) video.remotePlaylistId = list;
+        video.playlistId = null;
+        video.playlistInfo = null;
+        video.playlistIndex = positionOnly ? command.getPlaylistIndex() :
+                mSenderQueue.updatePosition(video.videoId, video.playlistIndex, changed,
+                        order, command.getPlaylistIndex(), command.getVideoId());
+        if (discardOldTail(video, changed, getCastQueueIds(video.videoId, video.playlistIndex))
+                && getPlayer() != null && getPlayer().isEngineInitialized()) {
+            getController(SuggestionsController.class).refreshPlaybackQueue();
+        }
+        saveResume();
+        traceCast("accepted_queue","changedList="+changed+" engineReady="+
+                (getPlayer()!=null && getPlayer().isEngineInitialized()));
+        Log.d(TAG, "Cast queue refresh requested");
+        video.playlistParams = null;
+        if (getPlayer() != null && getPlayer().isEngineInitialized()) {
+            getController(SuggestionsController.class).loadSuggestions(video);
+        }
+    }
+
     private void processCommand(Command command) {
         int type=command.getType();
         if ((type==Command.TYPE_OPEN_VIDEO || type==Command.TYPE_NEXT || type==Command.TYPE_PREVIOUS ||
@@ -844,30 +909,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         if (command.getType() == Command.TYPE_OPEN_VIDEO &&
                 android.text.TextUtils.isEmpty(command.getVideoId())) return;
         lastCommand = android.os.SystemClock.elapsedRealtime();
-        if (command.getType() == Command.TYPE_UPDATE_PLAYLIST) {
-            queueChanges++;
-            String[] incoming = command.getVideoIds();
-            if (incoming != null && (incoming.length == 0 ||
-                    (incoming.length == 1 && "".equals(incoming[0])))) {
-                clearResume();
-                mSenderQueue.replace(null, -1);
-                Video current = getVideo();
-                if (current != null && current.isRemote) {
-                    current.remotePlaylistId = null;
-                    current.playlistIndex = -1;
-                    current.playlistInfo = null;
-                    current.nextMediaItem = null;
-                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().removeAllAfterCurrent();
-                    getController(SuggestionsController.class).refreshPlaybackQueue();
-                }
-                return;
-            }
-            if (!isConnectedBefore() || getVideo()==null || !getVideo().isRemote || getVideo().videoId==null ||
-                    (!hasPlaybackTarget() && !mLoading.matches(getVideo()))) {
-                if (!updateSavedQueue(command)) traceCast("ignored_queue","reason=no_active_remote_target");
-                return;
-            }
-        }
+        if (type == Command.TYPE_UPDATE_PLAYLIST && !prepareQueueUpdate(command)) return;
         switch (command.getType()) {
             case Command.TYPE_SESSION_READY:
             case Command.TYPE_GET_STATE:
@@ -948,45 +990,7 @@ public class RemoteController extends BasePlayerController implements OnDataChan
                 selectCaption(command.getSubLanguageCode());
                 break;
             case Command.TYPE_UPDATE_PLAYLIST:
-                // setPlaylist can be followed by updatePlaylist in the same frame,
-                // before the playback view has attached.
-                if (isConnectedBefore()) {
-                    Video video = getVideo();
-                    // Ensure that remote playlist already playing
-                    if (video != null && video.isRemote && video.videoId != null) {
-                        String list = command.getPlaylistId();
-                        String[] order = command.getVideoIds();
-                        boolean positionOnly = android.text.TextUtils.isEmpty(list) &&
-                                android.text.TextUtils.isEmpty(video.remotePlaylistId) && order == null;
-                        if (positionOnly && !mSenderQueue.selectOccurrence(video.videoId,
-                                command.getPlaylistIndex(), command.getVideoId())) {
-                            traceCast("ignored_queue","reason=unresolved_occurrence");
-                            break;
-                        }
-                        mConnected = true;
-                        boolean changed = !android.text.TextUtils.isEmpty(list) && !list.equals(video.remotePlaylistId);
-                        fallbackOrder = null;
-                        fallbackVideo = null;
-                        if (changed) video.remotePlaylistId = list;
-                        video.playlistId = null;
-                        video.playlistInfo = null;
-                        video.playlistIndex = positionOnly ? command.getPlaylistIndex() :
-                                mSenderQueue.updatePosition(video.videoId, video.playlistIndex, changed,
-                                        order, command.getPlaylistIndex(), command.getVideoId());
-                        if (discardOldTail(video, changed, getCastQueueIds(video.videoId, video.playlistIndex))
-                                && getPlayer() != null && getPlayer().isEngineInitialized()) {
-                            getController(SuggestionsController.class).refreshPlaybackQueue();
-                        }
-                        saveResume();
-                        traceCast("accepted_queue","changedList="+changed+" engineReady="+
-                                (getPlayer()!=null && getPlayer().isEngineInitialized()));
-                        Log.d(TAG, "Cast queue refresh requested");
-                        video.playlistParams = null;
-                        if (getPlayer() != null && getPlayer().isEngineInitialized()) {
-                            getController(SuggestionsController.class).loadSuggestions(video);
-                        }
-                    }
-                }
+                applyQueueUpdate(command);
                 break;
             case Command.TYPE_SEEK:
                 if (hasPlaybackTarget()) {

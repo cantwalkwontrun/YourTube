@@ -27,6 +27,7 @@ import io.reactivex.android.schedulers.AndroidSchedulers;
 import io.reactivex.disposables.Disposable;
 import io.reactivex.schedulers.Schedulers;
 
+/** Applies playlist edits to the active viewer and preserves the ordering of visible rows. */
 final class PhonePlaylistEdit {
     interface TitleChanged { void accept(String name); }
     private final Activity host;

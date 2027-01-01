@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Groups tracking parameters by service in the guide response. */
 public class TrackingParam {
     public static final String SERVICE_GFEEDBACK = "GFEEDBACK";
     public static final String SERVICE_SUGGEST = "SUGGEST";

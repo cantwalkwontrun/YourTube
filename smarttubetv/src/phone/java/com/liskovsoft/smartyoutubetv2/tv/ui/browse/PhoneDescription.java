@@ -19,6 +19,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.disposables.CompositeDisposable;
 
+/** Owns the description sheet and cancels its metadata and transcript work on dismissal. */
 final class PhoneDescription {
     private final Activity host;
     private final Video video;

@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Controls when community titles and thumbnails replace original metadata. */
 public class DeArrowSettingsPresenter extends BasePresenter<Void> {
     private final MainUIData mMainUIData;
     private final DeArrowData mDeArrowData;

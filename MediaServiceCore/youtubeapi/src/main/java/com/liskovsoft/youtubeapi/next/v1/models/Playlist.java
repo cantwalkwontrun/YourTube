@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.next.v1.models;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Holds playlist identity and display fields from a watch response. */
 public class Playlist {
     @JsonPath("$.title")
     private String mTitle;

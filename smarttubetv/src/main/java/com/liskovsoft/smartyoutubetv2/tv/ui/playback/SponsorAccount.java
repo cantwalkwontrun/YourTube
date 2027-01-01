@@ -14,6 +14,7 @@ import java.io.*;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 
+/** Protects contributor identity and statistics behind profile and child-mode checks. */
 public final class SponsorAccount {
     public interface Access { boolean active(); }
 

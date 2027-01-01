@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard.Tag;
 
 import java.util.List;
 
+/** Delivers matching tags without exposing where suggestions are stored. */
 public interface SearchTagsProvider {
     interface ResultsCallback {
         void onResults(List<Tag> results);

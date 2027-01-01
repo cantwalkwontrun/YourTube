@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.service.data;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaSubtitle;
 import com.liskovsoft.youtubeapi.videoinfo.models.CaptionTrack;
 
+/** Adapts service subtitle tracks to the player's language and translation fields. */
 public class YouTubeMediaSubtitle implements MediaSubtitle {
     private String mBaseUrl;
     private boolean mIsTranslatable;

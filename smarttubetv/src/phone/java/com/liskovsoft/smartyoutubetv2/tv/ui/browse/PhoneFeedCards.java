@@ -90,7 +90,7 @@ final class PhoneFeedCards {
         };
         PhoneFeedLayout.Card cardParams=!queued && (!small || rootScreen.playback==null)?new PhoneFeedLayout.Card():null;
         if(queued)rootScreen.queueUi.queueImages.put(box,loadImage);
-        else if(cardParams!=null && rootScreen.feedWindow.scrollingFeed())cardParams.artwork(loadImage,()->clearArtwork(image));
+        else if(cardParams!=null && rootScreen.feedWindow.windowArtwork())cardParams.artwork(loadImage,()->clearArtwork(image));
         else loadImage.run();
         if(rootScreen.showProgress && !v.isLive && !v.isUpcoming && !TextUtils.isEmpty(v.videoId)){
             frame.setOutlineProvider(image.getOutlineProvider());
@@ -129,7 +129,10 @@ final class PhoneFeedCards {
                     if(artwork && (cardParams==null || cardParams.canUpdateArtwork()))
                         rootScreen.videoCards.thumbnail(image,TextUtils.isEmpty(v.altCardImageUrl)?fallback:v.altCardImageUrl,original,fallback);
                 }
-                @Override public void release(){clearArtwork(image);}
+                @Override public void release(){
+                    if(cardParams!=null && cardParams.hasArtworkWindow())cardParams.release();
+                    else clearArtwork(image);
+                }
             });
         }
         if(queued){
@@ -160,6 +163,7 @@ final class PhoneFeedCards {
         }else{
         if(!small){
             ChannelPicture avatar=new ChannelPicture(rootScreen.host);
+            if(cardParams!=null)cardParams.portrait(avatar);
             avatar.bind(v,meta.channel);
             rootScreen.feedWindow.verifyHomeCard(v,meta.channel,avatar);
             // Preserve the artwork size but keep taps near its edge out of the video card.

@@ -4,6 +4,7 @@ import android.os.Bundle;
 import androidx.leanback.app.GuidedStepSupportFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
+/** Hosts the device linking screen and participates in app navigation. */
 public class AddDeviceActivity extends LeanbackActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {

@@ -7,6 +7,7 @@ import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.Url
 
+/** Fetches the page containing the YouTube client configuration. */
 @WithRegExp
 internal interface YtCfgApi {
     @Headers("Referer: https://www.reddit.com/")

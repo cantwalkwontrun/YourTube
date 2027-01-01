@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Parcelable search suggestion with a count used for ordering. */
 public class Tag implements Comparable<Tag>, Parcelable {
     public long tagId;
     public String tag;

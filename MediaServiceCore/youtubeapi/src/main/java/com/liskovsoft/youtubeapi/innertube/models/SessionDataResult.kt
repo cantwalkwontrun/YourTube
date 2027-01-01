@@ -3,6 +3,7 @@ package com.liskovsoft.youtubeapi.innertube.models
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPathObj
 
+/** Exposes session fields extracted from the initial response. */
 internal class SessionDataResult {
     @JsonPath("$[0][2]")
     var ytcfg: YtCfg? = null

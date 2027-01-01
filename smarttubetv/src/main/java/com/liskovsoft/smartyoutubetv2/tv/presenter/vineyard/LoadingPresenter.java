@@ -4,6 +4,7 @@ import android.view.ViewGroup;
 import androidx.leanback.widget.Presenter;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.vineyard.LoadingCardView;
 
+/** Supplies the loading card used while pagination is pending. */
 public class LoadingPresenter extends Presenter {
 
     @Override

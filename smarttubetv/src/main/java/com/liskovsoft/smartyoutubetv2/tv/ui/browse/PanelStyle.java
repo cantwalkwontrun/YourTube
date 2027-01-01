@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 
+/** Shares panel backgrounds and row spacing across TV menus. */
 public final class PanelStyle {
     private PanelStyle() {}
     private static int px(View v,int p) {

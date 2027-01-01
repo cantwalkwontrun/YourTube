@@ -17,6 +17,7 @@ import io.reactivex.Observable
 import io.reactivex.disposables.Disposable
 import java.io.File
 
+/** Edits restart the delayed save so a burst of changes can share one write. */
 internal object ChannelGroupServiceImpl: MediaServicePrefs.ProfileChangeListener,
     ChannelGroupService {
     private const val SUBSCRIPTIONS_GROUP_ID: String = "1000"

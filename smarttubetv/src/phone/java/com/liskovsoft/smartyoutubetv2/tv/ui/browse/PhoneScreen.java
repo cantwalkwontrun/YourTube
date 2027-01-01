@@ -26,7 +26,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.json.JSONObject;
 
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneActionSheet.rowIcon;
 import static com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneUi.BG;
@@ -184,7 +183,7 @@ public final class PhoneScreen extends LinearLayout {
         preferences=new PhoneSettings(a,options,this);
         videoCards=new PhoneCards(a,this,presenter,options);
         watchUi=new PhoneWatch(a,options);
-        queueActions=new PhoneQueueActions(a,this,presenter,options,preferences,queueUi.queueRequests);
+        queueActions=new PhoneQueueActions(a,this,presenter,options,preferences,accountSession.requests);
         settingsUi.readCardOptions();
         owner=sessionOwner();
         PhoneDownloads.initialise(host);
@@ -197,11 +196,7 @@ public final class PhoneScreen extends LinearLayout {
         });
         header=row();
         cast=new CastIcon(a);
-        LinearLayout top=windowUi.toolbar(a);
-        headerStrip=new HorizontalScrollView(host);
-        headerStrip.setFillViewport(true);
-        headerStrip.setHorizontalScrollBarEnabled(false);
-        headerStrip.addView(top,-2,-1);
+        headerStrip=windowUi.strip(new HorizontalScrollView(host),windowUi.toolbar(a));
         header.addView(headerStrip,-1,-1);
         addView(header,-1,dp(52));
         LinearLayout content=this;
@@ -222,22 +217,9 @@ public final class PhoneScreen extends LinearLayout {
         channelPanel=row();
         channelPanel.setVisibility(GONE);
         content.addView(channelPanel,-1,-2);
-        scroll=windowUi.feedScroll(a);scroll.setBackgroundColor(BG);
-        feed=new PhoneFeedLayout(host,playback==null);feed.setBackgroundColor(BG);feed.setGravity(Gravity.TOP);
-        scroll.setFillViewport(true);
-        if(playback==null)scroll.addView(feed,-1,-2);
-        else {
-            // Keep the video fixed while the title and actions scroll with the recommendations.
-            LinearLayout watch=row();
-            watch.setOrientation(VERTICAL);
-            watch.addView(transport,-1,-2);
-            watch.addView(feed,-1,-2);
-            scroll.addView(watch,-1,-2);
-        }
-        feed.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->feedWindow.prepareMoreCards());
-        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            if(b-t>ob-ot)feedWindow.prepareMoreCards();
-        });
+        scroll=windowUi.feedScroll(a);
+        feed=new PhoneFeedLayout(host,playback==null);
+        windowUi.bindFeed();
         connection=new PhoneOffline(host,feedLoader::retryFeed);
         content.addView(connection.banner,-1,-2);
         pull=windowUi.pullToRefresh();
@@ -256,13 +238,9 @@ public final class PhoneScreen extends LinearLayout {
         content.addView(dock,-1,-2);
         nav=windowUi.tabs();
         nav.setBackgroundColor(BG);
-        navStrip=windowUi.tabStrip();
-        navStrip.setFillViewport(true);
-        navStrip.setHorizontalScrollBarEnabled(false);
-        navStrip.addView(nav,-2,-1);
+        navStrip=windowUi.strip(windowUi.tabStrip(),nav);
         if(playback!=null)navigationUi.showNav(false);
         content.addView(navStrip,-1,dp(PhoneNavigation.NAV_HEIGHT_DP));
-        post(transportUi.tick);
     }
     // Reserve the video before measuring the weighted feed. A size change during layout
     // is too late: the spacer can otherwise keep the previous picture-in-picture height.
@@ -274,16 +252,11 @@ public final class PhoneScreen extends LinearLayout {
     static int videoHeight(int width,int height,int bars){
         return Math.max(0,Math.min(width*9/16,Math.max(0,height-bars)));
     }
-    private final com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountChangeListener accountListener=
-        account->post(this::accountUpdated);
-    private void accountUpdated(){
-        if(!isAttachedToWindow())return;
-        boolean changed=accountSession.ownerChanged();
-        if(!accountSession.checkLock() && changed && playback==null)navigationUi.display(pages.visit(navigation.page(0),""));
-    }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();
-        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().addAccountListener(accountListener);
+        accountSession.attach();
+        transportUi.start();
+        feedWindow.scheduleArtwork();
     }
     String boundOwner(){return owner;}
     String sessionOwner(){
@@ -317,7 +290,7 @@ public final class PhoneScreen extends LinearLayout {
     }
     void refreshSearchControls(){searchUi.refreshSearchControls();}
     public static void chat(Activity host,com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver receiver){
-        PhoneScreen screen=host.findViewById(android.R.id.content).findViewWithTag("mobileRoot");
+        PhoneScreen screen=find(host);
         if(screen==null)return;
         if(screen.discussionUi.chatReceiver!=null)screen.discussionUi.chatReceiver.setCallback(null);
         screen.discussionUi.chatReceiver=receiver;
@@ -352,48 +325,26 @@ public final class PhoneScreen extends LinearLayout {
         super.onWindowFocusChanged(focused);
         if(focused)castFallback=false;
         playbackLifecycle.focusChanged(focused);
-        if(focused){
-            if(playerWindow.transition!=null)playerWindow.transition.reset();
-            if(fullScreen && !inPip)playerWindow.immersive();
-            PhoneNotice.foreground(host);
-            settingsUi.readCardOptions();
-            String request=host instanceof BrowseActivity?((BrowseActivity)host).takeCastRequest():null;
-            if(accountSession.checkLock())return;
-            PhoneCastService.attach(host);
-            if(mini!=null){removeCallbacks(transportUi.tick);post(transportUi.tick);}
-            if(options!=null && accountSession.ownerChanged())navigationUi.display(pages.visit(navigation.page(0),""));
-            else if(searchUi.historyPage() && pages.current!=null && pages.current.searched && (loading==null || loading.isDisposed())){
-                historyUi.renderHistory();
-                historyUi.historyFooter(pages.current);
-                if(pages.current.shouldRefreshHistory(false))historyUi.refreshRecentHistory(pages.current);
-            }
-            if(navigation!=null){
-                PhoneTabs savedTabs=new PhoneTabs(preferences.read("tabs",""));
-                if(!navigation.save().equals(savedTabs.save())){
-                    navigation=savedTabs;
-                    navigationUi.tabs();
-                }
-            }
-            if(PhoneCastService.currentRequest(request)){
-                JSONObject item=NearbyLink.state().optJSONObject("current");
-                if(item!=null && !item.optString("id").isEmpty())castingUi.castNowPlaying(PhonePlaybackState.unpack(item));
-            }
-        }
-    }
-    @Override protected void onDetachedFromWindow() {
-        profileUi.closeWatchTime();
-        if(discussionUi.commenter!=null)discussionUi.commenter.dismiss();
-        watchPage.commentPreview.clear();
-        discussionUi.detach();
-        if(settingsPages!=null)settingsPages.dismiss();
-        if(castingUi.remoteCard!=null)castingUi.remoteCard.dismiss();
-        if(castPage!=null)castPage.dismiss();
-        queueUi.queueRequests.clear();queueUi.detailsRequests.clear();
+        if(!focused)return;
         if(playerWindow.transition!=null)playerWindow.transition.reset();
-        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().removeAccountListener(accountListener);
+        if(fullScreen && !inPip)playerWindow.immersive();
+        PhoneNotice.foreground(host);
+        settingsUi.readCardOptions();
+        String request=host instanceof BrowseActivity?((BrowseActivity)host).takeCastRequest():null;
+        if(accountSession.checkLock())return;
+        PhoneCastService.attach(host);
+        if(mini!=null)transportUi.start();
+        navigationUi.restoreOnFocus();
+        castingUi.handleRequest(request);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        accountSession.detach();
+        discussionUi.detach();
+        if(playerWindow.transition!=null)playerWindow.transition.reset();
         channelUi.hideChannels();
         feedWindow.cancelPendingWork();
-        removeCallbacks(transportUi.tick);
+        transportUi.stop();
         if(playlists!=null)playlists.dispose();
         branding.dispose();
         if(loading!=null)loading.dispose();

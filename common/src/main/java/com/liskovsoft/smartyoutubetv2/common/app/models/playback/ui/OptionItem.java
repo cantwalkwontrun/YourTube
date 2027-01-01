@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui;
 
+/** Describes a selectable setting and its current state. */
 public interface OptionItem {
     int getId();
     CharSequence getTitle();

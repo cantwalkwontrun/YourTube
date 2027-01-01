@@ -5,6 +5,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.channel.TvChannelHeader;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
+/** Hosts the uploads list independently of the channel overview. */
 public class ChannelUploadsActivity extends LeanbackActivity {
     private static final String TAG = ChannelUploadsActivity.class.getSimpleName();
     private ChannelUploadsFragment mFragment;

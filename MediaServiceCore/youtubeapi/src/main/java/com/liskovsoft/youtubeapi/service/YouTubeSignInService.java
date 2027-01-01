@@ -17,6 +17,7 @@ import io.reactivex.Observable;
 import java.util.List;
 import java.util.Map;
 
+/** A local selection can remain signed in offline. Request headers depend on the current selection. */
 public class YouTubeSignInService implements SignInService {
     private static final String TAG = YouTubeSignInService.class.getSimpleName();
     private static final long TOKEN_REFRESH_PERIOD_MS = 60 * 60 * 1_000; // NOTE: auth token max lifetime is 60 min

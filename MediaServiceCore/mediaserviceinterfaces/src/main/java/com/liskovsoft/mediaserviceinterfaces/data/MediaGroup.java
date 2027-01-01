@@ -4,6 +4,7 @@ import androidx.annotation.Nullable;
 
 import java.util.List;
 
+/** Browse results with keys for reloading or continuing the group. */
 public interface MediaGroup {
     int TYPE_UNDEFINED = -1;
     int TYPE_HOME = 0;

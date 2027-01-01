@@ -236,12 +236,23 @@ public class PlaylistServiceWrapper extends PlaylistService {
         if (recentEdits.size() > 256) recentEdits.remove(recentEdits.keySet().iterator().next());
     }
 
+    public Boolean recentWatchLaterEdit(String videoId) {
+        synchronized (profiles) {
+            return recent(profiles.getGeneration() + "/WL/" + videoId, System.nanoTime());
+        }
+    }
+
+    private Boolean recent(String key, long now) {
+        Edit last = recentEdits.get(key);
+        return last != null && now - last.time < FRESH_NS ? last.added : null;
+    }
+
     private Boolean membership(long owner, String id, String videoId) {
         synchronized (profiles) {
             String prefix = owner + "/" + id + "/";
             long now = System.nanoTime();
-            Edit last = recentEdits.get(prefix + videoId);
-            if (last != null && now - last.time < FRESH_NS) return last.added;
+            Boolean last = recent(prefix + videoId, now);
+            if (last != null) return last;
             if (owner == cachedOwner && videoId.equals(cachedVideoId) && now - cachedAt < FRESH_NS && mCachedPlaylistInfos != null) {
                 for (PlaylistInfo info : mCachedPlaylistInfos) {
                     if (id.equals(info.getPlaylistId())) return info.getMembership();
@@ -276,17 +287,23 @@ public class PlaylistServiceWrapper extends PlaylistService {
             if (headers == null) throw new IllegalStateException("Playlist account unavailable");
             // Bound the fallback, even when a large list is sorted oldest first.
             int[] remaining = {3};
-            instance().findEntryId(headers, "WL", videoId, () -> {
+            PlaylistEntry.requireMembership("WL", videoId, continuation -> {
                 checkAccount.run();
                 if (remaining[0]-- <= 0 || Thread.currentThread().isInterrupted())
                     throw new IllegalStateException("Watch Later read limit reached");
+                return instance().page(headers, "WL", continuation);
             });
             checkAccount.run();
             return YouTubePlaylistInfo.watchLaterEntry();
         };
     }
 
-    public static Runnable pendingEdit(String playlistId, String videoId, @Nullable MediaItem video, boolean add) {
+    public interface PendingEdit extends Runnable {
+        boolean execute();
+        @Override default void run() { execute(); }
+    }
+
+    public static PendingEdit pendingEdit(String playlistId, String videoId, @Nullable MediaItem video, boolean add) {
         com.liskovsoft.youtubeapi.service.YouTubeSignInService signIn =
                 com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance();
         long owner = profiles.getGeneration();
@@ -298,22 +315,26 @@ public class PlaylistServiceWrapper extends PlaylistService {
             synchronized (editLocks[playlistId.hashCode() & (editLocks.length - 1)]) {
                 checkAccount.run();
                 PlaylistServiceWrapper service = instance();
+                boolean acknowledged = false;
                 if (!isLocal(playlistId)) {
                     Map<String, String> headers = signIn.headersFor(signIn.getSelectedAccount());
                     checkAccount.run();
                     if (headers == null) throw new IllegalStateException("Playlist account unavailable");
-                    service.write(headers, playlistId, videoId, add, owner, checkAccount);
+                    acknowledged = service.write(headers, playlistId, videoId, add, owner, checkAccount);
                 }
                 checkAccount.run();
+                // The caller verifies ambiguous Watch Later replies by reading server membership.
+                if (add && "WL".equals(playlistId) && !acknowledged) return false;
                 if (add) service.addToCachedPlaylist(playlistId, videoId, owner, video);
                 else synchronized (profiles) {
                     if (owner == profiles.getGeneration()) service.removeFromCachedPlaylist(playlistId, videoId);
                 }
+                return acknowledged;
             }
         };
     }
 
-    void write(Map<String, String> headers, String id, String videoId, boolean add, long owner, Runnable checkAccount) {
+    boolean write(Map<String, String> headers, String id, String videoId, boolean add, long owner, Runnable checkAccount) {
         Boolean selected = add ? membership(owner, id, videoId) : Boolean.FALSE;
         if (selected == null) {
             try {
@@ -323,15 +344,27 @@ public class PlaylistServiceWrapper extends PlaylistService {
             }
         }
         checkAccount.run();
+        com.liskovsoft.youtubeapi.actions.models.ActionResult result;
         if (selected) {
-            moveForAccount(headers, id, videoId, checkAccount);
+            result = moveForAccount(headers, id, videoId, checkAccount);
         } else {
-            editForAccount(headers, add ? PlaylistApiHelper.getAddToPlaylistQuery(id, videoId)
+            // Lose a previous removal before sending. Even a lost reply can later
+            // be confirmed by a membership read and must then allow Undo.
+            if (add && "WL".equals(id)) {
+                synchronized (profiles) {
+                    recentEdits.remove(owner + "/WL/" + videoId);
+                }
+            }
+            result = editForAccount(headers, add ? PlaylistApiHelper.getAddToPlaylistQuery(id, videoId)
                     : PlaylistApiHelper.getRemoveFromPlaylistsQuery(id, videoId));
         }
+        boolean acknowledged = add && result.acknowledgesSave(id, videoId);
+        // A speculative WL entry would make an immediate retry move a nonexistent row.
+        if (add && "WL".equals(id) && !acknowledged) return false;
         synchronized (profiles) {
             if (owner == profiles.getGeneration()) remember(owner, id, videoId, add);
         }
+        return acknowledged;
     }
 
     private static boolean isLocal(String playlistId) {

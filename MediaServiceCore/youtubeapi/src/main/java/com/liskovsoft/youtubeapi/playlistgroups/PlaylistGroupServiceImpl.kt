@@ -9,6 +9,7 @@ import com.liskovsoft.youtubeapi.channelgroups.models.ItemGroupImpl
 import com.liskovsoft.youtubeapi.service.internal.MediaServicePrefs
 import io.reactivex.disposables.Disposable
 
+/** Flushes pending edits on profile change and rejects stale delayed writes. */
 internal object PlaylistGroupServiceImpl : MediaServicePrefs.ProfileChangeListener {
     private const val PLAYLIST_GROUP_DATA = "playlist_group_data"
     private const val PERSIST_DELAY_MS: Long = 5_000

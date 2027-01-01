@@ -4,6 +4,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.ChatItem;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.stfalcon.chatkit.commons.models.IUser;
 
+/** Adapts chat and comment author details to the chat widget. */
 public class ChatItemAuthor implements IUser {
     private String mId;
     private String mName;

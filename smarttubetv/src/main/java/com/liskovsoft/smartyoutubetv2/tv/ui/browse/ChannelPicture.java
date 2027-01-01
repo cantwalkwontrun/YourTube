@@ -37,8 +37,33 @@ public final class ChannelPicture extends FrameLayout {
     private final Rect visible=new Rect();
     private final Runnable lookup=this::request;
     private Runnable ownerCheck;
-    private String key,videoId,channelId;
-    private boolean observing;
+    private String key,videoId,channelId,lastAuthor;
+    private boolean observing, windowed, active, hasRequest;
+
+    // Feed cards share the thumbnail window. Standalone and TV views use actual visibility.
+    void useArtworkWindow(){
+        windowed=true;
+    }
+    void setArtworkActive(boolean enabled){
+        if(active==enabled)return;
+        active=enabled;
+        if(enabled)awaitVisibility();
+        else {
+            cancelPending();
+            clearImage();
+        }
+    }
+    private void cancelPending(){
+        QUEUED.remove(this);
+        removeCallbacks(lookup);
+        stopObserving();
+    }
+    private void clearImage(){
+        if(hasRequest)Glide.with(getContext().getApplicationContext()).clear(image);
+        if(image.getDrawable()!=null)image.setImageDrawable(null);
+        hasRequest=false;
+        loaded=false;
+    }
     private final ViewTreeObserver.OnPreDrawListener whenVisible=()->{
         if(isShown() && getGlobalVisibleRect(visible)){
             stopObserving();
@@ -55,6 +80,11 @@ public final class ChannelPicture extends FrameLayout {
     // Android can reuse a cached display list without calling dispatchDraw on scroll.
     private void awaitVisibility(){
         if(observing || loaded || !isAttachedToWindow() || TextUtils.isEmpty(videoId))return;
+        if(windowed){
+            if(!active)return;
+            // Prefetch known artwork only. Metadata lookups still require a visible logo.
+            if(isShown() && candidate()!=null){retry(0);return;}
+        }
         observing=true;
         getViewTreeObserver().addOnPreDrawListener(whenVisible);
     }
@@ -76,7 +106,7 @@ public final class ChannelPicture extends FrameLayout {
     private String supplied;
     private static boolean usable(String url){return AvatarCandidates.usable(url);}
     private void retry(long delay){
-        if(!isAttachedToWindow() || loaded)return;
+        if(!isAttachedToWindow() || loaded || (windowed && !active))return;
         stopObserving();
         removeCallbacks(lookup);
         postDelayed(lookup,delay);
@@ -104,8 +134,12 @@ public final class ChannelPicture extends FrameLayout {
     }
     public void bind(Video video,String author){
         ownerCheck=null;
-        String name=author==null?"":author.trim().replaceFirst("^@","");
-        letter.setText(name.isEmpty()?"":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT));
+        if(!TextUtils.equals(lastAuthor,author)){
+            lastAuthor=author;
+            String name=author==null?"":author.trim();
+            int start=name.startsWith("@")?1:0;
+            letter.setText(start==name.length()?"":name.substring(start,name.offsetByCodePoints(start,1)).toUpperCase(Locale.ROOT));
+        }
         String owner=video==null?null:video.channelId;
         if(video!=null && TextUtils.isEmpty(owner))owner=CardChannels.cached(video.videoId);
         if(video!=null && videoId!=null && videoId.equals(video.videoId)
@@ -118,17 +152,13 @@ public final class ChannelPicture extends FrameLayout {
             setVisibility(VISIBLE);
             return;
         }
-        QUEUED.remove(this);
+        cancelPending();
+        clearImage();
         supplied=video==null?null:video.authorImageUrl;
-        removeCallbacks(lookup);
-        loaded=false;
         attempts=0;
         videoId=video==null?null:video.videoId;
         channelId=owner;
         key=TextUtils.isEmpty(channelId)?"v:"+videoId:"c:"+channelId;
-        stopObserving();
-        Glide.with(getContext().getApplicationContext()).clear(image);
-        image.setImageDrawable(null);
         setVisibility(TextUtils.isEmpty(videoId)?GONE:VISIBLE);
         if(getVisibility()==GONE)return;
         if(usable(video.authorImageUrl))CACHE.put(key,video.authorImageUrl);
@@ -193,10 +223,17 @@ public final class ChannelPicture extends FrameLayout {
     }
 
     private void request(){
-        if(loaded)return;
-        if(!isShown() || !getGlobalVisibleRect(visible)){awaitVisibility();return;}
+        if(loaded || (windowed && !active))return;
         String known=candidate();
-        if(known!=null){checkOwner();load(known);return;}
+        if(!isShown() || ((!windowed || known==null) && !getGlobalVisibleRect(visible))){
+            awaitVisibility();
+            return;
+        }
+        if(known!=null){
+            checkOwner();
+            if(isAttachedToWindow() && (!windowed || active))load(known);
+            return;
+        }
         Long retry=RETRY.get(key);
         if(retry!=null && retry>SystemClock.elapsedRealtime()){
             retry(retry-SystemClock.elapsedRealtime()+50);
@@ -256,6 +293,7 @@ public final class ChannelPicture extends FrameLayout {
         });
     }
     private void load(String url){
+        hasRequest=true;
         String bound=key;
         com.bumptech.glide.RequestBuilder<Drawable> request=Glide.with(getContext().getApplicationContext())
                 .load(url.startsWith("//")?"https:"+url:url).circleCrop();
@@ -287,10 +325,8 @@ public final class ChannelPicture extends FrameLayout {
             }).into(image);
     }
     @Override protected void onDetachedFromWindow(){
-        QUEUED.remove(this);
-        removeCallbacks(lookup);
-        stopObserving();
-        if(!loaded)Glide.with(getContext().getApplicationContext()).clear(image);
+        cancelPending();
+        if(!loaded || windowed)clearImage();
         super.onDetachedFromWindow();
     }
 }

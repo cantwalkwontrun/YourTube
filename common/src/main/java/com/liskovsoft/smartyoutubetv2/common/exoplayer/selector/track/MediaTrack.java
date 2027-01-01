@@ -7,6 +7,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorManager;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.TrackSelectorUtil;
 
+/** Unknown bitrates pass the limit check. Known rates allow a small tolerance. */
 public abstract class MediaTrack {
     private static final int BITRATE_DIFF_PERCENTS = 7;
     private static final int VP9_WEIGHT = 31;

@@ -24,6 +24,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.YourTubeAppearance;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeDialog;
 
+/** Launches pairing scans and presents invitation QR codes. */
 final class PairScanner {
     static final int REQUEST=0x5954, REMOTE_REQUEST=0x5955;
     static final String SCAN_ID="yourtube.remote.scanId";

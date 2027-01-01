@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat;
 import androidx.leanback.widget.BaseCardView;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
+/** Displays suggestion text in a selectable Leanback card. */
 public class TagCardView extends BaseCardView {
     TextView mTagNameText;
     ImageView mResultImage;

@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.block.data;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Describes the time range and category of one reported segment. */
 public class Segment {
     @JsonPath("$.category")
     private String mCategory;

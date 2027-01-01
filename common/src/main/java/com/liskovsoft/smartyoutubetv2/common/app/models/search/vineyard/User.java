@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.search.vineyard;
 import android.os.Parcel;
 import android.os.Parcelable;
 
+/** Parcelable profile fields used by the Vineyard data model. */
 public class User implements Parcelable {
     public String username;
     public int following;

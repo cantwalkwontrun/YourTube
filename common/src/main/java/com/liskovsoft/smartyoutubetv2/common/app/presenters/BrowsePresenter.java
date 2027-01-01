@@ -1009,30 +1009,16 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private int findSectionIndex(int sectionId) {
-        if (sectionId == -1) {
-            return -1;
-        }
-
-        int sectionIndex = -1;
-
-        for (BrowseSection section : mErrorSections) {
-            if (section.isEnabled()) {
-                sectionIndex++;
-                if (section.getId() == sectionId) {
-                    return sectionIndex;
-                }
+        if (sectionId == -1) return -1;
+        // Error rows precede content. Disabled sections occupy no sidebar position.
+        int index = 0;
+        for (List<BrowseSection> group : java.util.Arrays.asList(mErrorSections, mSections)) {
+            for (BrowseSection section : group) {
+                if (!section.isEnabled()) continue;
+                if (section.getId() == sectionId) return index;
+                index++;
             }
         }
-
-        for (BrowseSection section : mSections) {
-            if (section.isEnabled()) {
-                sectionIndex++;
-                if (section.getId() == sectionId) {
-                    return sectionIndex;
-                }
-            }
-        }
-
         return -1;
     }
 

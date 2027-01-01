@@ -10,6 +10,7 @@ import com.liskovsoft.youtubeapi.comments.gen.getUnLikeParams
 import com.liskovsoft.youtubeapi.comments.impl.CommentGroupImpl
 import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
 
+/** Retrieves discussion pages and applies comment votes. */
 internal object CommentsServiceInt {
     private val mApi = RetrofitHelper.create(CommentsApi::class.java)
 

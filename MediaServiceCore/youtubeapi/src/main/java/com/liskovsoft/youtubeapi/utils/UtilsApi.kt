@@ -5,6 +5,7 @@ import retrofit2.Call
 import retrofit2.http.GET
 import retrofit2.http.Path
 
+/** Resolves channel references to their canonical IDs. */
 @WithRegExp
 internal interface UtilsApi {
     @GET("https://www.youtube.com/{oldChannelId}")

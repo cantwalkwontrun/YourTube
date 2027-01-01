@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui;
 
 import com.liskovsoft.mediaserviceinterfaces.data.ChatItem;
 
+/** Retains the first terminal result for a callback attached after the stream closes. */
 public class ChatReceiverImpl implements ChatReceiver {
     private Callback mCallback;
     private Boolean failure;

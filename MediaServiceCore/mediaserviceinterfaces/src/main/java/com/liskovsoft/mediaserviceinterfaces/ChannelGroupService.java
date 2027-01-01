@@ -9,6 +9,7 @@ import java.io.File;
 import java.util.List;
 import io.reactivex.Observable;
 
+/** Creates and organizes groups of channels and supports import and export. */
 public interface ChannelGroupService {
     List<ItemGroup> getChannelGroups();
     void addChannelGroup(ItemGroup group);

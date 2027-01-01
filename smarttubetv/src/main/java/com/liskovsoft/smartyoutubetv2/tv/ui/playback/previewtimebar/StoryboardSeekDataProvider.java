@@ -6,6 +6,7 @@ import androidx.leanback.widget.PlaybackSeekDataProvider;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.framedrops.PlaybackTransportControlGlue;
 
+/** Supplies Leanback seek positions and thumbnail requests from a storyboard. */
 public class StoryboardSeekDataProvider extends PlaybackSeekDataProvider {
     private final StoryboardManager mStoryboardManager;
 

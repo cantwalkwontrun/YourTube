@@ -6,6 +6,7 @@ import retrofit2.http.GET
 import retrofit2.http.HeaderMap
 import retrofit2.http.Url
 
+/** Fetches the contents of a supplied resource URL. */
 @WithRegExp
 internal interface FileApi {
     @GET

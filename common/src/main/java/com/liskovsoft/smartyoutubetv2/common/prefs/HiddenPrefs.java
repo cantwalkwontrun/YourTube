@@ -5,6 +5,7 @@ import android.content.Context;
 
 import com.liskovsoft.sharedutils.prefs.SharedPreferencesBase;
 
+/** Stores internal preference values outside the visible settings menus. */
 public class HiddenPrefs extends SharedPreferencesBase {
     @SuppressLint("StaticFieldLeak")
     private static HiddenPrefs sInstance;

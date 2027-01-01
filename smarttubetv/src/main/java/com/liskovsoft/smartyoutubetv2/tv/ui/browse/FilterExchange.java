@@ -4,6 +4,7 @@ import android.content.Context;
 import java.util.*;
 import org.json.*;
 
+/** Merges initial filters and applies explicit channel deletions on later syncs. */
 final class FilterExchange {
     private static final Set<String> KEYS=new LinkedHashSet<>(Arrays.asList(
             "watched","fresh","shorts","live","upcoming","percent","films","views","channels"));

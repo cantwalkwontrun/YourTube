@@ -8,6 +8,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.typeadapter.JsonPa
 import okhttp3.ResponseBody;
 import retrofit2.Converter;
 
+/** Reads embedded JSON from a response parameter. */
 final class QueryStringResponseBodyConverter<T> implements Converter<ResponseBody, T> {
     private final JsonPathTypeAdapter<T> mAdapter;
 

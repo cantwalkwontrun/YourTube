@@ -5,6 +5,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.smartyoutubetv2.common.R;
 
+/** Shares comment delivery and callback state across discussion screens. */
 public abstract class AbstractCommentsReceiver implements CommentsReceiver {
     private final Context mContext;
     private Callback mCallback;

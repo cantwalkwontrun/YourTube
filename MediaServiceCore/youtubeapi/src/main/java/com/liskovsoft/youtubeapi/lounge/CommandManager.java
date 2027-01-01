@@ -12,6 +12,7 @@ import retrofit2.http.Query;
 
 import java.util.Map;
 
+/** Owns Lounge session state and command delivery until termination. */
 @WithJsonPathSkip
 public interface CommandManager {
     @GET(BindParams.BIND_DATA_URL + "&TYPE=terminate")

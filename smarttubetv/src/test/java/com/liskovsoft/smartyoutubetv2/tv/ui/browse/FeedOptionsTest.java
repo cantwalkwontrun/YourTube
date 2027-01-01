@@ -299,6 +299,15 @@ public class FeedOptionsTest {
         }
     }
 
+    @Test public void authorTokensAreNotHomeBadges() {
+        options.home.set(HomeFilters.Rule.PODCASTS,true);
+        String author="Studio • Podcast";
+        assertTrue(options.home.accepts(null,null,null,author,author+" • 200 views",null,false,false,false));
+        assertTrue(options.home.accepts(null,null,null,author,author+"\n200 views",null,false,false,false));
+        assertFalse(options.home.accepts(null,"Podcast",null,author,author+" • 200 views",null,false,false,false));
+        assertFalse(options.home.accepts(null,null,null,author,author+" · Podcast · 200 views",null,false,false,false));
+    }
+
     @Test public void hiddenShelfDoesNotCountTowardsRefreshBudget() {
         com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup group =
                 new com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup(0);

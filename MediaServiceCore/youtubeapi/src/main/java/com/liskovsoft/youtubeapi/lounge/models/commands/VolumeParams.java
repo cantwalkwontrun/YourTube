@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.lounge.models.commands;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Distinguishes an absolute volume value from a relative change. */
 public class VolumeParams {
     @JsonPath("$.volume")
     private String mVolume;

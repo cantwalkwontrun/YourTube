@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.exoplayer.selector;
 
 import com.google.android.exoplayer2.Format;
 
+/** Builds the playback quality label for the ExoPlayer controller. */
 public class TrackInfoFormatter2 {
     private String mResolutionStr;
     private String mFpsStr;

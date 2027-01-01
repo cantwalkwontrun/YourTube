@@ -7,6 +7,7 @@ import com.liskovsoft.youtubeapi.common.models.items.ItemWrapper;
 
 import java.util.List;
 
+/** Maps alternate shelf headers from different versions of the search response. */
 public class SearchSection {
     @JsonPath({
             "$.shelfRenderer.headerRenderer.shelfHeaderRenderer.avatarLockup.avatarLockupRenderer.title", // V4

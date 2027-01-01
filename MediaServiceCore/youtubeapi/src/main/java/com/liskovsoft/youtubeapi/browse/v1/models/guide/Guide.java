@@ -5,6 +5,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Navigation response containing the available guide entries. */
 public class Guide {
     @JsonPath("$.items[*].guideSectionRenderer.items[*].guideEntryRenderer")
     private List<GuideItem> mItems;

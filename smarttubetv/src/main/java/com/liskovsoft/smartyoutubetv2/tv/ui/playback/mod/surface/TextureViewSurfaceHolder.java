@@ -5,6 +5,7 @@ import android.graphics.Rect;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 
+/** Adapts a texture surface to the holder interface. Drawing operations are unsupported. */
 public class TextureViewSurfaceHolder implements SurfaceHolder {
     private final Surface mSurface;
 

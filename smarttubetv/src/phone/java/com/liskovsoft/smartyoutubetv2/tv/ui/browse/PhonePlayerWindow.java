@@ -57,10 +57,15 @@ final class PhonePlayerWindow {
     }
 
     java.lang.ref.WeakReference<android.app.Dialog> descriptionSheet;
+    void closeDescription(){
+        android.app.Dialog sheet=descriptionSheet!=null?descriptionSheet.get():null;
+        descriptionSheet=null;
+        if(sheet!=null && sheet.isShowing())sheet.dismiss();
+    }
+
     void fullScreen(boolean enter){
         if(rootScreen.playback==null || rootScreen.fullScreen==enter || rootScreen.inPip || (enter && rootScreen.remotePlayer))return;
-        android.app.Dialog sheet=descriptionSheet!=null?descriptionSheet.get():null;
-        if(enter && sheet!=null && sheet.isShowing())sheet.dismiss();
+        if(enter)closeDescription();
         View decor=rootScreen.host.getWindow().getDecorView();
         rootScreen.fullScreen=enter;
         rootScreen.belowVideo.setVisibility(enter?GONE:VISIBLE);

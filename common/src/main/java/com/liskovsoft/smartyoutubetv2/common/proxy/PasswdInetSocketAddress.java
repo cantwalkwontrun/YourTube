@@ -5,6 +5,7 @@ import androidx.annotation.RequiresApi;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 
+/** Carries optional authentication details alongside the proxy address. */
 public class PasswdInetSocketAddress extends SocketAddress {
     private final String mUsername;
     private final String mPassword;

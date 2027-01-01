@@ -4,6 +4,7 @@ import android.os.Bundle;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
+/** Hosts the channel screen and its navigation lifecycle. */
 public class ChannelActivity extends LeanbackActivity {
     private static final String TAG = ChannelActivity.class.getSimpleName();
     private ChannelFragment mFragment;

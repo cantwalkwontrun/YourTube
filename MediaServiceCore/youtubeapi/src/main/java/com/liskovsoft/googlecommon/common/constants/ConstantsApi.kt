@@ -5,6 +5,7 @@ import com.liskovsoft.googlecommon.common.converters.gson.WithGson
 import retrofit2.Call
 import retrofit2.http.GET
 
+/** Retrieves the configuration document used by the constants service. */
 @WithGson
 internal interface ConstantsApi {
     @GET("https://github.com/yuliskov/SmartTube/releases/download/latest/constants.json")

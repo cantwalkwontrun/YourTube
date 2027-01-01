@@ -6,6 +6,7 @@ import com.liskovsoft.youtubeapi.common.models.items.ItemWrapper;
 
 import java.util.List;
 
+/** A titled shelf of suggested items from the watch response. */
 public class SuggestedSection {
     @JsonPath({"$.title.runs[0].text", "$.title.simpleText"})
     private String mTitle;

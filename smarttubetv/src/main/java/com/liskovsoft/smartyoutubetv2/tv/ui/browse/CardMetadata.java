@@ -4,6 +4,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/** Formats author, view count and upload age consistently across card layouts. */
 public final class CardMetadata {
     public static final int CHANNEL = 0xffdedfe4, VIEWS = 0xffb4b6bf;
     private static final Pattern NUMBER = Pattern.compile("(?i)[0-9][0-9., ]*[KMB]?");

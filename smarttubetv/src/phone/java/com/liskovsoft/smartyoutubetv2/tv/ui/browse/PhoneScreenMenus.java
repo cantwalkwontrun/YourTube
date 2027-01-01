@@ -9,6 +9,12 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneActionSheet.Choice;
 /** Routes menu actions to the open settings page or an action sheet. */
 final class PhoneScreenMenus {
     private final PhoneScreen rootScreen;
+    private final java.util.Set<Dialog> sheets=new java.util.HashSet<>();
+
+    void dismissSheets(){
+        for(Dialog sheet:new java.util.ArrayList<>(sheets))sheet.dismiss();
+        sheets.clear();
+    }
 
     PhoneScreenMenus(PhoneScreen rootScreen){
         this.rootScreen=rootScreen;
@@ -50,6 +56,10 @@ final class PhoneScreenMenus {
             }
         };
         if(origin!=null)origin.trackOptions(d);
+        else {
+            sheets.add(d);
+            d.setOnDismissListener(ignored->sheets.remove(d));
+        }
         PhoneActionSheet.show(rootScreen.host,d,title,names,selected,playlistCount,rootScreen.settingsPages!=null,
                 rootScreen.largeText,rootScreen.options.highContrast,guarded);
     }

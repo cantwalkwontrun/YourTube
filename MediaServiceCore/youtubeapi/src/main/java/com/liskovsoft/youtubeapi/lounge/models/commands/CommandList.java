@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Maps a Lounge event batch to commands and their payloads. */
 public class CommandList {
     @JsonPath("$[*]")
     private List<CommandItem> mCommands;

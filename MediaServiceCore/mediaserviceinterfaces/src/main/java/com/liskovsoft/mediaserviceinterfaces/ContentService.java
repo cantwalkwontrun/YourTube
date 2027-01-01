@@ -6,6 +6,7 @@ import io.reactivex.Observable;
 
 import java.util.List;
 
+/** Retrieves browse, search and subscription feeds and manages history. */
 public interface ContentService {
     List<MediaGroup> getSearch(String searchText);
     List<MediaGroup> getSearch(String searchText, int options);

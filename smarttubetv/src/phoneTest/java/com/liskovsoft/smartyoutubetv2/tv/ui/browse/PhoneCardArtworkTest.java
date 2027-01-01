@@ -41,6 +41,48 @@ public class PhoneCardArtworkTest {
         return video;
     }
 
+    @Test public void attachedPortraitDefersGlideAndClearsItOnRelease(){
+        Activity activity=Robolectric.buildActivity(Activity.class).setup().get();
+        ChannelPicture picture=new ChannelPicture(activity);
+        picture.useArtworkWindow();
+        Video item=video(117);
+        item.authorImageUrl=item.cardImageUrl;
+        picture.bind(item,"@Example");
+        activity.setContentView(picture);
+        assertTrue(picture.isAttachedToWindow());
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"observing"));
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"hasRequest"));
+        picture.setArtworkActive(true);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue((boolean)ReflectionHelpers.getField(picture,"hasRequest"));
+        picture.setArtworkActive(false);
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"hasRequest"));
+        assertNull(((ImageView)picture.getChildAt(1)).getDrawable());
+    }
+
+    @Test public void portraitFollowsThumbnailWindowAndReentersAfterJump(){
+        PhoneFeedLayout feed=new PhoneFeedLayout(screen.host,true);
+        ChannelPicture picture=new ChannelPicture(screen.host);
+        PhoneFeedLayout.Card params=new PhoneFeedLayout.Card();
+        params.height=100;
+        params.artwork(()->{},()->{});
+        params.portrait(picture);
+        picture.bind(video(1),"Example");
+        feed.addView(picture,params);
+        feed.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),0);
+        feed.layout(0,0,360,100);
+        feed.updateArtwork(1000,200);
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"active"));
+        feed.updateArtwork(0,200);
+        assertTrue((boolean)ReflectionHelpers.getField(picture,"active"));
+        feed.updateArtwork(1000,200);
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"active"));
+        feed.updateArtwork(0,200);
+        assertTrue((boolean)ReflectionHelpers.getField(picture,"active"));
+        feed.removeView(picture);
+        assertFalse((boolean)ReflectionHelpers.getField(picture,"active"));
+    }
+
     @Test public void historyReleasesOnlyTheReplacedRows(){
         screen.page=3;
         screen.videos.add(video(1));
@@ -67,6 +109,10 @@ public class PhoneCardArtworkTest {
         ViewGroup row=(ViewGroup)screen.feed.getChildAt(0);
         ImageView image=(ImageView)((FrameLayout)row.getChildAt(0)).getChildAt(0);
         Map<?,?> badges=ReflectionHelpers.getStaticField(SponsorBadge.class,"views");
+        // History defers artwork until the row enters the measured viewport.
+        assertNull(image.getTag(R.id.mobile_thumbnail_wait));
+        row.layout(0,0,360,120);
+        screen.feed.updateArtwork(0,400);
         assertNotNull(image.getTag(R.id.mobile_thumbnail_wait));
         assertTrue(badges.containsKey(image));
 

@@ -717,6 +717,19 @@ public class PhoneWatchTest {
         assertSame(view,ui.getPlayer());
     }
 
+    @Test public void advancingPlaybackDismissesThePreviousDescription(){
+        android.app.Dialog sheet=new android.app.Dialog(host);
+        sheet.show();
+        screen.playerWindow.descriptionSheet=new java.lang.ref.WeakReference<>(sheet);
+        screen.discussionUi.watchId="abcdefghijk";
+        Video next=Video.from("abcdefghij2");
+        next.title="Next";
+        next.author="Channel";
+        screen.watchPage.watchDetails(next);
+        assertFalse(sheet.isShowing());
+        assertNull(screen.playerWindow.descriptionSheet);
+    }
+
     private void bind(boolean live, boolean offline) throws Exception {
         Video video=Video.from("abcdefghijk");
         video.title="Test title";

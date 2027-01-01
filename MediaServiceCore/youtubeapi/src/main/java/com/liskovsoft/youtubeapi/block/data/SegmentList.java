@@ -4,6 +4,7 @@ import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
 import java.util.List;
 
+/** Groups the reported segments returned for a video. */
 public class SegmentList {
     @JsonPath(value = "$", objectArray = true)
     private List<Segment> mSegments;

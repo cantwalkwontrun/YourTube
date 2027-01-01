@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.browse.v1.models.guide;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Describes a destination offered by the navigation guide. */
 public class GuideItem {
     @JsonPath("$.title")
     private String mTitle;

@@ -22,10 +22,10 @@ import androidx.leanback.app.RowsSupportFragment;
 import androidx.leanback.media.PlayerAdapter;
 import androidx.leanback.widget.ArrayObjectAdapter;
 import androidx.leanback.widget.ClassPresenterSelector;
-import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.ListRow;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import androidx.leanback.widget.ListRowPresenter;
-import androidx.leanback.widget.ObjectAdapter;
 import androidx.leanback.widget.OnItemViewSelectedListener;
 import androidx.leanback.widget.Presenter;
 import androidx.leanback.widget.Row;
@@ -71,13 +71,9 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
-import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
-import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.PhoneScreen;
-import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.GridFragmentHelper;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.misc.ProgressBarManager;
@@ -95,11 +91,7 @@ import com.liskovsoft.googlecommon.common.helpers.YouTubeHelper;
 
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Plays selected video, loads playlist and related videos, and delegates playback to
@@ -109,14 +101,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private static final String TAG = PlaybackFragment.class.getSimpleName();
     private static final String SELECTED_VIDEO_ID = "SelectedVideoId";
     private static final int UPDATE_DELAY_MS = 100;
-    private static final int SUGGESTIONS_START_INDEX = 1;
+    private VideoCardPresenter mCardPresenter;
+    private ShortsCardPresenter mShortsPresenter;
+    private final PlaybackSuggestions mSuggestions = new PlaybackSuggestions();
     private VideoPlayerGlue mPlayerGlue;
-    // A replacement fragment can serve a controller still holding the previous timeline.
-    private static final AtomicLong TIMELINE_REVISIONS = new AtomicLong();
-    long marksRevision = TIMELINE_REVISIONS.incrementAndGet();
-    List<SeekBarSegment> marks = Collections.emptyList();
-    private final List<SeekBarSegment> chapterMarks = new ArrayList<>();
-    private final List<SeekBarSegment> sponsorMarks = new ArrayList<>();
+    private final PlaybackTimeline timeline = new PlaybackTimeline();
     androidx.leanback.widget.PlaybackSeekDataProvider previews() {
         return mPlayerGlue==null?null:mPlayerGlue.getSeekProvider();
     }
@@ -133,9 +122,6 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private AudioFocusScreensaverListener mFocusScreensaver;
     private ArrayObjectAdapter mRowsAdapter;
     private ListRowPresenter mRowPresenter;
-    private VideoCardPresenter mCardPresenter;
-    private ShortsCardPresenter mShortsPresenter;
-    private Map<Integer, VideoGroupObjectAdapter> mVideoGroupAdapters;
     private ExoPlayerController mExoPlayerController;
     private ExoPlayerInitializer mPlayerInitializer;
     private SubtitleManager mSubtitleManager;
@@ -161,7 +147,6 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private DoubleTapPlayerAdapter mDoubleTapPlayerAdapter;
     private YouTubeOverlay mYouTubeOverlay;
     private Boolean mIsControlsShownPreviously;
-    private Video mPendingFocus;
     private String mSelectedVideoId;
 
     @Override
@@ -173,7 +158,6 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         mSelectedVideoId = savedInstanceState != null ? savedInstanceState.getString(SELECTED_VIDEO_ID, null) : null;
-        mVideoGroupAdapters = new HashMap<>();
         mBackgroundManager = getLeanbackActivity().getBackgroundManager();
         mBackgroundManager.setBackgroundColor(ContextCompat.getColor(getContext(), R.color.player_background));
         mPlayerInitializer = new ExoPlayerInitializer(getContext());
@@ -489,6 +473,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void destroyPlayerObjects() {
+        mSuggestions.detach();
         setAdapter(null); // PlayerGlue->LeanbackPlayerAdapter->Context memory leak fix
         if (mRowsAdapter != null) {
             mRowsAdapter.clear();
@@ -842,6 +827,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // player controls row
         mRowsAdapter.add(mPlayerGlue.getControlsRow());
 
+        mSuggestions.attach(mRowsAdapter, mRowsSupportFragment, mRowPresenter, mCardPresenter, mShortsPresenter);
         setAdapter(mRowsAdapter);
     }
 
@@ -851,7 +837,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             protected void onBindRowViewHolder(RowPresenter.ViewHolder holder, Object item) {
                 super.onBindRowViewHolder(holder, item);
 
-                focusPendingSuggestedItem(holder);
+                mSuggestions.focusPendingSuggestedItem(holder);
             }
 
             @Override
@@ -860,16 +846,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
                 updatePlayerBackground();
 
-                // Don't select the pending item here because multiple items will be focused.
-                //if (selected) {
-                //    focusPendingSuggestedItem();
-                //}
             }
         };
-        mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
-
         mCardPresenter = new VideoCardPresenter();
         mShortsPresenter = new ShortsCardPresenter();
+        mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
     }
 
     private void setupEventListeners() {
@@ -921,17 +902,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         private void checkScrollEnd(Video item) {
-            for (VideoGroupObjectAdapter adapter : mVideoGroupAdapters.values()) {
-                int index = adapter.indexOf(item);
-
-                if (index != -1) {
-                    int size = adapter.size();
-                    if (index > (size - 4)) {
-                        mPlaybackPresenter.onScrollEnd(item);
-                    }
-                    break;
-                }
-            }
+            if (mSuggestions.nearEnd(item)) mPlaybackPresenter.onScrollEnd(item);
         }
     }
 
@@ -1073,33 +1044,26 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void setSeekBarSegments(List<SeekBarSegment> segments) {
-        chapterMarks.clear();
-        if (segments == null) sponsorMarks.clear();
-        else chapterMarks.addAll(segments);
+        timeline.setSeekBarSegments(segments);
         refreshMarks();
     }
 
     @Override
     public void setSponsorMarkers(List<SeekBarSegment> segments) {
-        sponsorMarks.clear();
-        if (segments != null) sponsorMarks.addAll(segments);
+        timeline.setSponsorMarkers(segments);
         refreshMarks();
     }
 
     public List<SeekBarSegment> timelineMarks() {
-        return marks;
+        return timeline.timelineMarks();
     }
 
     public long timelineRevision() {
-        return marksRevision;
+        return timeline.timelineRevision();
     }
 
     private void refreshMarks() {
-        List<SeekBarSegment> combined = new ArrayList<>(sponsorMarks.size() + chapterMarks.size());
-        combined.addAll(sponsorMarks);
-        combined.addAll(chapterMarks);
-        marks = combined.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(combined);
-        marksRevision = TIMELINE_REVISIONS.incrementAndGet();
+        List<SeekBarSegment> marks = timelineMarks();
         if (mPlayerGlue != null) {
             mPlayerGlue.setSeekBarSegments(null);
             if (!marks.isEmpty()) mPlayerGlue.setSeekBarSegments(new ArrayList<>(marks));
@@ -1203,7 +1167,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return mExoPlayerController == null ? -1 : mExoPlayerController.bufferPercent();
     }
 
-    boolean playRequested() {
+    public boolean playRequested() {
         boolean engine = getPlayWhenReady();
         if (mPlaybackPresenter == null || mPlaybackPresenter.getPlayer() != this ||
                 getVideo() != mPlaybackPresenter.getVideo()) return engine;
@@ -1624,184 +1588,33 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void updateSuggestions(VideoGroup group) {
-        if (mRowsAdapter == null) {
-            Log.e(TAG, "Related videos row not initialized yet.");
-            return;
-        }
-
-        if (group == null || group.isEmpty()) {
-            Log.e(TAG, "Suggestions row is empty!");
-            return;
-        }
-
-        if (group.getAction() == VideoGroup.ACTION_SYNC) {
-            VideoGroupObjectAdapter adapter = mVideoGroupAdapters.get(group.getId());
-            if (adapter != null) {
-                adapter.sync(group);
-            }
-            return;
-        } else if (group.getAction() == VideoGroup.ACTION_REPLACE) {
-            VideoGroupObjectAdapter adapter = mVideoGroupAdapters.get(group.getId());
-            if (adapter != null) {
-                adapter.clear();
-                adapter.add(group);
-                return;
-            }
-        }
-
-        VideoGroupObjectAdapter existingAdapter = GridFragmentHelper.findRelatedAdapter(getContext(), mVideoGroupAdapters, group, this::freeze);
-
-        if (existingAdapter == null) {
-            HeaderItem rowHeader = new HeaderItem(group.getTitle());
-            int videoGroupId = group.getId(); // Create unique int from category.
-
-            VideoGroupObjectAdapter videoGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : mCardPresenter);
-
-            mVideoGroupAdapters.put(videoGroupId, videoGroupAdapter);
-
-            ListRow row = new ListRow(rowHeader, videoGroupAdapter);
-
-            int newPosition = group.getPosition() + SUGGESTIONS_START_INDEX;
-            if (group.getPosition() == -1 || newPosition > mRowsAdapter.size()) {
-                mRowsAdapter.add(row);
-            } else {
-                mRowsAdapter.add(newPosition, row);
-            }
-        } else {
-            Log.d(TAG, "Continue row %s %s", group.getTitle(), System.currentTimeMillis());
-
-            freeze(true);
-
-            existingAdapter.add(group); // continue
-
-            freeze(false);
-        }
+        mSuggestions.updateSuggestions(getContext(), group);
     }
 
     @Override
     public void removeSuggestions(VideoGroup group) {
-        if (group == null) {
-            return;
-        }
-
-        VideoGroupObjectAdapter adapter = mVideoGroupAdapters.get(group.getId());
-
-        if (adapter != null) {
-            if (group.isQueue) adapter.clear();
-            else adapter.remove(group);
-
-            if (adapter.isEmpty()) {
-                int position = getSuggestionsIndex(group);
-                if (position != -1) {
-                    mVideoGroupAdapters.remove(group.getId());
-                    mRowsAdapter.removeItems(position + SUGGESTIONS_START_INDEX, 1);
-                }
-            }
-        }
+        mSuggestions.removeSuggestions(group);
     }
 
     @Override
     public int getSuggestionsIndex(VideoGroup group) {
-        if (mRowsAdapter == null) {
-            Log.e(TAG, "Related videos row not initialized yet.");
-            return -1;
-        }
-
-        VideoGroupObjectAdapter existingAdapter = mVideoGroupAdapters.get(group.getId());
-
-        int index = getRowAdapterIndex(existingAdapter);
-
-        return index != -1 ? index - SUGGESTIONS_START_INDEX : -1;
-    }
-
-    private int getRowAdapterIndex(VideoGroupObjectAdapter adapter) {
-        int index = -1;
-
-        for (int i = 0; i < mRowsAdapter.size(); i++) {
-            Object row = mRowsAdapter.get(i);
-
-            if (row instanceof ListRow) {
-                ObjectAdapter current = ((ListRow) row).getAdapter();
-
-                if (current == adapter) {
-                    index = mRowsAdapter.indexOf(row);
-                    break;
-                }
-            }
-        }
-
-        return index;
+        return mSuggestions.getSuggestionsIndex(group);
     }
 
     @Override
     public VideoGroup getSuggestionsByIndex(int rowIndex) {
-        if (getVideo() == null || !getVideo().hasVideo()) {
-            return null;
-        }
-
-        // NOTE: skip first row. It's PlaybackControlsRow
-        int realIndex = rowIndex + SUGGESTIONS_START_INDEX;
-        Object row = mRowsAdapter != null && mRowsAdapter.size() > realIndex ? mRowsAdapter.get(realIndex) : null;
-
-        VideoGroup result = null;
-
-        if (row instanceof ListRow) {
-            VideoGroupObjectAdapter adapter = (VideoGroupObjectAdapter) ((ListRow) row).getAdapter();
-            result = VideoGroup.from(adapter.getAll());
-        }
-
-        return result;
+        if (getVideo() == null || !getVideo().hasVideo()) return null;
+        return mSuggestions.getSuggestionsByIndex(rowIndex);
     }
 
     @Override
     public void focusSuggestedItem(int index) {
-        if (mRowsSupportFragment != null) {
-            ViewHolder vh = mRowsSupportFragment.getRowViewHolder(SUGGESTIONS_START_INDEX);
-            // Skip PlaybackRowPresenter.ViewHolder
-            if (vh instanceof ListRowPresenter.ViewHolder) {
-                ((ListRowPresenter.ViewHolder) vh).getGridView().setSelectedPosition(index);
-            }
-        }
+        mSuggestions.focusSuggestedItem(index);
     }
 
     @Override
     public void focusSuggestedItem(Video video) {
-        if (mPendingFocus != null || video == null || video.getGroup() == null) {
-            return;
-        }
-
-        mPendingFocus = video;
-
-        focusPendingSuggestedItem(null);
-    }
-
-    private void focusPendingSuggestedItem(ViewHolder holder) {
-        if (mPendingFocus == null || mPendingFocus.getGroup() == null || mRowsSupportFragment == null) {
-            return;
-        }
-
-        VideoGroupObjectAdapter existingAdapter = mVideoGroupAdapters.get(mPendingFocus.getGroup().getId());
-
-        if (existingAdapter == null) {
-            mPendingFocus = null; // probably a leftover from the previous player instance
-            return;
-        }
-
-        ViewHolder rowViewHolder;
-
-        if (holder != null && holder.getRow() instanceof ListRow && ((ListRow) holder.getRow()).getAdapter() == existingAdapter) {
-            rowViewHolder = holder;
-        } else {
-            int rowIndex = getRowAdapterIndex(existingAdapter);
-            rowViewHolder = mRowsSupportFragment.getRowViewHolder(rowIndex);
-        }
-
-        // Skip PlaybackRowPresenter.ViewHolder
-        if (rowViewHolder instanceof ListRowPresenter.ViewHolder) {
-            int index = existingAdapter.indexOf(mPendingFocus);
-            ((ListRowPresenter.ViewHolder) rowViewHolder).getGridView().setSelectedPosition(index);
-            mPendingFocus = null;
-        }
+        mSuggestions.focusSuggestedItem(video);
     }
 
     @Override
@@ -1811,32 +1624,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void clearSuggestions() {
-        if (mRowsAdapter != null && mRowsAdapter.size() > 1) {
-            mRowsAdapter.removeItems(SUGGESTIONS_START_INDEX, mRowsAdapter.size() - 1);
-        }
-
-        mVideoGroupAdapters.clear();
-        mPendingFocus = null;
+        mSuggestions.clearSuggestions();
     }
 
     @Override
     public boolean isSuggestionsEmpty() {
-        // Ignore first row. It's player controls row.
-        return mRowsAdapter == null || mRowsAdapter.size() <= SUGGESTIONS_START_INDEX;
-    }
-
-    /**
-     * Disable scrolling on partially updated rows. This prevent controls from misbehaving.
-     */
-    private void freeze(boolean freeze) {
-        // Disable scrolling on partially updated rows. This prevent controls from misbehaving.
-        if (mRowPresenter != null && mRowsSupportFragment != null) {
-            ViewHolder vh = mRowsSupportFragment.getRowViewHolder(mRowsSupportFragment.getSelectedPosition());
-            // Skip PlaybackRowPresenter.ViewHolder
-            if (vh instanceof ListRowPresenter.ViewHolder) {
-                mRowPresenter.freeze(vh, freeze);
-            }
-        }
+        return mSuggestions.isSuggestionsEmpty();
     }
 
     /* End PlayerController */

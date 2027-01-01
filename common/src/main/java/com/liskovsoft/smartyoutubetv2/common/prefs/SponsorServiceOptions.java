@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 
+/** Keeps SponsorBlock service choices separate from individual category actions. */
 public final class SponsorServiceOptions {
     private SponsorServiceOptions(){}
     private static final String TRACK="sb.count", REMEMBER="sb.remember", HIDDEN="sb.hidden";

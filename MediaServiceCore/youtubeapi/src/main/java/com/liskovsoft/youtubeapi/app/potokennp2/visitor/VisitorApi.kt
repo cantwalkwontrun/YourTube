@@ -7,6 +7,7 @@ import retrofit2.http.Body
 import retrofit2.http.Headers
 import retrofit2.http.POST
 
+/** Declares the request for a visitor identity. */
 @WithGson
 internal interface VisitorApi {
     @Headers(

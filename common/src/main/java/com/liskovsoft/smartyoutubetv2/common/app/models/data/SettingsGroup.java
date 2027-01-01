@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.data;
 
 import java.util.List;
 
+/** Groups selectable settings by category for the browse grid. */
 public class SettingsGroup {
     private List<SettingsItem> mItems;
     private BrowseSection mCategory;

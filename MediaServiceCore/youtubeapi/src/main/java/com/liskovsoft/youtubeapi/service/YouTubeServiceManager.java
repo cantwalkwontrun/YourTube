@@ -22,6 +22,7 @@ import com.liskovsoft.youtubeapi.service.internal.FormatInfoWrapper;
 
 import io.reactivex.disposables.Disposable;
 
+/** Full invalidation resets the playback client. Format-only invalidation retains it. */
 public class YouTubeServiceManager implements ServiceManager {
     private static final String TAG = YouTubeServiceManager.class.getSimpleName();
     private static YouTubeServiceManager sInstance;

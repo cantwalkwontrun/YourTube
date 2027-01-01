@@ -30,6 +30,35 @@ final class PhoneScreenLayout {
         this.rootScreen=rootScreen;
     }
 
+    HorizontalScrollView strip(HorizontalScrollView strip,LinearLayout content){
+        strip.setFillViewport(true);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.addView(content,-2,-1);
+        return strip;
+    }
+
+    /** Watch pages scroll the metadata, leaving playback fixed. Browsing uses direct feed children. */
+    void bindFeed(){
+        ScrollView scroll=rootScreen.scroll;
+        PhoneFeedLayout feed=rootScreen.feed;
+        scroll.setBackgroundColor(PhoneUi.BG);
+        feed.setBackgroundColor(PhoneUi.BG);
+        feed.setGravity(Gravity.TOP);
+        scroll.setFillViewport(true);
+        if(rootScreen.playback==null)scroll.addView(feed,-1,-2);
+        else {
+            LinearLayout watch=rootScreen.row();
+            watch.setOrientation(LinearLayout.VERTICAL);
+            watch.addView(rootScreen.transport,-1,-2);
+            watch.addView(feed,-1,-2);
+            scroll.addView(watch,-1,-2);
+        }
+        feed.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->rootScreen.feedWindow.prepareMoreCards());
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t>ob-ot)rootScreen.feedWindow.prepareMoreCards();
+        });
+    }
+
     LinearLayout toolbar(Activity a){
         // Keep every action reachable on a narrow cover screen, including the
         // optional update and profile buttons. On wider screens the logo flexes.

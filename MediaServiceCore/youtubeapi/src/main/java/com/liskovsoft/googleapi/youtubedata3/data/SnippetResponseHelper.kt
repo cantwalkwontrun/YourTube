@@ -4,6 +4,7 @@ private const val TYPE_VIDEO = "youtube#video"
 private const val TYPE_CHANNEL = "youtube#channel"
 private const val TYPE_PLAYLIST = "youtube#playlist"
 
+/** Extracts display data from the available snippet fields. */
 internal fun SnippetWrapper.getTitle(): String? = snippet?.title
 internal fun SnippetWrapper.getVideoId(): String? = if (isVideo()) id else null
 internal fun SnippetWrapper.getChannelId(): String? = snippet?.channelId ?: id

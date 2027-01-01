@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.AttributeSet;
 import androidx.preference.MultiSelectListPreference;
 
+/** Supplies string choices to the Leanback list dialog. */
 public class StringListPreference extends MultiSelectListPreference {
     public StringListPreference(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
         super(context, attrs, defStyleAttr, defStyleRes);

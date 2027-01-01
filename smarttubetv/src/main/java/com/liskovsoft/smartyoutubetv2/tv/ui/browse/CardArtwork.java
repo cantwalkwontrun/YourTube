@@ -9,6 +9,7 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
 import com.liskovsoft.smartyoutubetv2.common.utils.YourTubeMotion;
 
+/** Uses a cache-only preview while the primary request can fall back to the original image. */
 final class CardArtwork {
     private CardArtwork() {}
 

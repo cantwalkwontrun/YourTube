@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.videoinfo.models;
 
 import com.liskovsoft.googlecommon.common.converters.jsonpath.JsonPath;
 
+/** Provides a live playlist URL and optional seek preview information. */
 public class VideoInfoHls {
     @JsonPath("$.streamingData.hlsManifestUrl")
     private String mHlsManifestUrl;

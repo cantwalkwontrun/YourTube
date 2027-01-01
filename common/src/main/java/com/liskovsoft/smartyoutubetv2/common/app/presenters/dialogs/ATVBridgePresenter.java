@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs;
 import android.content.Context;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 
+/** Supplies the Android TV package details for bridge installation. */
 public class ATVBridgePresenter extends BridgePresenter {
     private static final Integer[] ATV_YOUTUBE_PKG_HASH = {-1}; // always reinstall
     private static final String ATV_YOUTUBE_PKG_NAME = "com.google.android.youtube.tv";

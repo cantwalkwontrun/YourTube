@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
+/** Distinguishes network failures from other errors when choosing a recovery message. */
 public final class ConnectionFailure {
     public static boolean isNetwork(Throwable failure) {
         for (int i=0; failure!=null && i<12; i++,failure=failure.getCause()) {

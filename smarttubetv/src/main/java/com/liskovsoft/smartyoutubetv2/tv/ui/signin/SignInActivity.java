@@ -34,6 +34,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/** Displays activation codes and opens the approval page in a browser. */
 public class SignInActivity extends LeanbackActivity implements SignInView {
     private static final String WAITING = "Waiting for approval…\nThis screen closes automatically.";
     private static final String NO_BROWSER = "Couldn’t open a browser.\nUse another device to sign in.";
